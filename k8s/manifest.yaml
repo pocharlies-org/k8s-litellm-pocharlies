@@ -288,23 +288,48 @@ data:
         output_cost_per_token: 0
         supports_function_calling: true
         disable_background_health_check: true
-    # ── Audio: Whisper STT + OmniVoice TTS (OSS passthrough; for CloudBlue & clients) ──
+    # ── Audio: STT + OmniVoice TTS (OSS passthrough; for CloudBlue & clients) ──
     # One LiteLLM key now covers chat + embeddings + STT + TTS. Backends are ClusterIP-only;
     # LiteLLM stays the single public, key-authed, budgeted front door (no separate exposure).
-    # DGX-1966 (28-11): lo que transcribe es Parakeet-TDT 0.6B v3 (WER 0,213 y 36 ms de
-    # mediana contra 0,225 y 928 ms de Whisper, 48 frases). `stt-turbo` y `whisper-1` se
-    # QUEDAN con su nombre a proposito: son la superficie que piden los clientes (LibreChat,
-    # Studio, los scripts) — renombrarlos es un breaking change aparte. Son alias del mismo
-    # backend; el nombre del motor es `stt-parakeet`.
-    - model_name: stt-parakeet
+    #
+    # STT: DOS PUERTAS POR PAPEL, no por motor (DGX-2023, Dani 01-12). Los consumidores
+    # piden el papel y este bloque decide el motor: cambiar de motor es tocar `api_base`
+    # aqui, nada mas.
+    #  - `stt`      — la precisa. Whisper large-v3-turbo (`llm/stt-turbo`, dgx1). Todo lo
+    #                 que no es audio en directo: Plaud, voicelab, stt-mcp, notas de voz.
+    #  - `stt-vivo` — la rapida. Parakeet-TDT 0.6B v3 (`llm/stt-parakeet`, RTX de ubuntu),
+    #                 parciales en 30-95 ms. Solo audio en directo: Nova y Jarvis.
+    # Regla de Dani 29-11: Whisper por defecto, Parakeet solo en directo (en las pruebas
+    # Whisper es mas preciso; la latencia solo importa en el directo).
+    # `stt-turbo` y `whisper-1` son alias de `stt` (los piden 16 keys de fuera: LibreChat,
+    # Orca, Codex…; renombrarlos rompe a terceros) y `stt-parakeet` lo es de `stt-vivo`.
+    # La diarizacion (`/v1/audio/diarizations`) no es ruta de LiteLLM: sigue siendo la
+    # unica llamada directa a `stt-turbo` (Plaud y omnivoice-audio).
+    - model_name: stt
       litellm_params:
-        model: openai/nvidia/parakeet-tdt-0.6b-v3
-        api_base: http://stt-parakeet.llm.svc.cluster.local:8000/v1
+        model: openai/whisper-large-v3
+        api_base: http://stt-turbo.llm.svc.cluster.local:8000/v1
         api_key: not-used
         num_retries: 0   # INFRA-1243: sin reintento, salta ya al respaldo de mac-casa
       model_info:
         mode: audio_transcription
-    - model_name: stt-turbo             # alias histórico -> stt-parakeet (DGX-1966)
+    - model_name: stt-turbo             # alias de `stt`
+      litellm_params:
+        model: openai/whisper-large-v3
+        api_base: http://stt-turbo.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        num_retries: 0
+      model_info:
+        mode: audio_transcription
+    - model_name: whisper-1             # alias OpenAI-SDK de `stt`
+      litellm_params:
+        model: openai/whisper-large-v3
+        api_base: http://stt-turbo.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        num_retries: 0
+      model_info:
+        mode: audio_transcription
+    - model_name: stt-vivo
       litellm_params:
         model: openai/nvidia/parakeet-tdt-0.6b-v3
         api_base: http://stt-parakeet.llm.svc.cluster.local:8000/v1
@@ -312,7 +337,7 @@ data:
         num_retries: 0
       model_info:
         mode: audio_transcription
-    - model_name: whisper-1             # alias OpenAI-SDK -> stt-parakeet (DGX-1966)
+    - model_name: stt-parakeet          # alias de `stt-vivo`
       litellm_params:
         model: openai/nvidia/parakeet-tdt-0.6b-v3
         api_base: http://stt-parakeet.llm.svc.cluster.local:8000/v1
@@ -1641,7 +1666,7 @@ data:
     # documentado arriba para los residentes y los `or-*`).
     #
     # NO ENTRAN, y no es un olvido: audio (`qwen-audio-3.0-tts-plus`,
-    # `-realtime-plus`) — el STT/TTS de esta casa son `stt-turbo` y `omnivoice-tts`,
+    # `-realtime-plus`) — el STT/TTS de esta casa son `stt`/`stt-vivo` y `omnivoice-tts`,
     # arriba —, e imagen (`wan2.7-image`, `wan2.7-image-pro`), competencia del
     # dashboard DGX (skills `dgx-image-apis` y `video-generation`), no del router de
     # LLM. Si algun dia entran, van con `mode: image_generation` como los
@@ -3537,11 +3562,14 @@ data:
         - bge-m3-embedding: ["bge-m3-mac"]
         - bge-reranker: ["bge-reranker-mac"]
         - bge-reranker-v2-m3: ["bge-reranker-mac"]
-        # DGX-1966: el respaldo de mac-casa sigue siendo Whisper (es lo que corre en el
-        # Mac: services/mac-casa-ia-respaldo). El alias nuevo hereda el mismo respaldo.
-        - stt-parakeet: ["stt-turbo-mac"]
+        # DGX-2023: las dos puertas STT y sus alias caen a mac-casa, que corre Whisper
+        # (services/mac-casa-ia-respaldo). Para `stt-vivo` es un ultimo recurso mas lento,
+        # no un gemelo: mejor tarde que sin texto.
+        - stt: ["stt-turbo-mac"]
         - stt-turbo: ["stt-turbo-mac"]
         - whisper-1: ["stt-turbo-mac"]
+        - stt-vivo: ["stt-turbo-mac"]
+        - stt-parakeet: ["stt-turbo-mac"]
         # INFRA-269: el grupo de prueba del model_list (infra1081-fallback-probe)
         # NO añade arista aqui: el grafo global es lista blanca del owner
         # (tests/test_tooling_profile_contract.py) y la ráfaga C1 declara su
@@ -14961,7 +14989,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-38078fe23fbe
+        config.k8s.e-dani.com/revision: config-3208dc494609
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15952,7 +15980,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-38078fe23fbe
+        config.k8s.e-dani.com/revision: config-3208dc494609
         plan-gateway/revision: plan-gateway-a02fe0f10009
     spec:
       enableServiceLinks: false
