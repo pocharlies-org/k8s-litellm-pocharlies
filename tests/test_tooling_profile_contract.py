@@ -185,11 +185,13 @@ def test_proxy_fallbacks_never_leave_local_models():
         "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],
         "bge-reranker-v2-m3": ["bge-reranker-mac"],
+        # DGX-2023: las dos puertas STT (`stt`, `stt-vivo`) y sus alias caen al Whisper
+        # de mac-casa (hardware propio; para `stt-vivo` es un último recurso, no un
+        # gemelo). Misma clase de arista que las de INFRA-1243.
+        "stt": ["stt-turbo-mac"],
         "stt-turbo": ["stt-turbo-mac"],
         "whisper-1": ["stt-turbo-mac"],
-        # DGX-1966: el alias nuevo del motor que transcribe hereda el mismo respaldo de
-        # mac-casa (hardware propio; allí corre Whisper — es un último recurso, no un
-        # gemelo idéntico). Misma clase de arista que las de INFRA-1243.
+        "stt-vivo": ["stt-turbo-mac"],
         "stt-parakeet": ["stt-turbo-mac"],
     }
     assert graph == PERMITIDAS, (
