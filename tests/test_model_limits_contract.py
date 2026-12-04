@@ -122,15 +122,13 @@ def test_qwen38_flash_next_publica_su_nombre_directo_solo_en_su_backend(desplieg
     `qwen38-flash-next` nombra un modelo concreto y tiene que ir a ese servidor o
     fallar en duro.
 
-    DGX-852: «ese servidor» son DOS motores del MISMO checkpoint (el par TP=2 y el
-    TP=1 de dgx3), cada uno con su Service. Lo que sigue prohibido es un tercero que
-    no sea del residente, y que el nombre directo pierda el Service del par — es el
-    que lleva las etiquetas del pool que usan `tooling` y el arbitro.
+    DGX-2066 (04-12-2026): el TP=1 de dgx3 de DGX-852 se retiro; «ese servidor»
+    vuelve a ser solo el par TP=2, el Service que lleva las etiquetas del pool que
+    usan `tooling` y el arbitro.
     """
     bases = [e["litellm_params"]["api_base"]
              for n, e in despliegues if n == QWEN38_FLASH_NEXT]
-    assert len(bases) == 2, f"el nombre directo debe servirse en los dos motores: {bases}"
-    assert "qwen38-flash-next.llm.svc.cluster.local" in " ".join(bases)
+    assert bases == ["http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"], bases
     otros = {
         n: e["litellm_params"]["api_base"]
         for n, e in despliegues
