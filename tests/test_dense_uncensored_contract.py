@@ -87,8 +87,8 @@ def test_qwen_direct_name_is_not_a_capability_alias():
 
 
 def test_los_dos_backends_locales_y_sus_formas_de_exclusion():
-    """Los backends locales de chat: el residente (desde DGX-852, dos motores: el
-    par dgx2+dgx1 y el TP=1 de dgx3), su copia abliterada, el alias de capacidad
+    """Los backends locales de chat: el residente (el par dgx2+dgx1; el TP=1 de dgx3
+    de DGX-852 se retiro en DGX-2066), su copia abliterada, el alias de capacidad
     --que no nombra nodo-- y `correo-clasificador`.
 
     Actualizado 2026-08-13 (ventana RHO backend-sync): eran 4. Se retiraron
@@ -102,14 +102,12 @@ def test_los_dos_backends_locales_y_sus_formas_de_exclusion():
     """
     por_backend = _backends_chat_locales()
     assert {b for bs in por_backend.values() for b in bs} == {
-        "dgx1+dgx2", "dgx3", "profile-resident"}
+        "dgx1+dgx2", "profile-resident"}
     assert "qwen38-27b" not in por_backend
-    # DGX-852 (14-10-2026): el nombre directo lo sirven los DOS motores del 2+1 — el
-    # par dgx2+dgx1 y el TP=1 de dgx3, mismo checkpoint y mismo sello `refusal:λ`.
-    assert por_backend["qwen38-flash-next"] == {"dgx1+dgx2", "dgx3"}
-    assert por_backend["qwen38-flash-next-uncensored"] == {"dgx1+dgx2", "dgx3"}
-    # `correo-clasificador` sigue SOLO en el par: es una llamada corta de 6 s y el
-    # ancla de la que hereda no puede llevarla al TP=1 sin llevarse el resto.
+    # DGX-2066 (04-12-2026): el TP=1 de dgx3 se retira; el nombre directo y su
+    # abliterado vuelven a ser solo del par.
+    assert por_backend["qwen38-flash-next"] == {"dgx1+dgx2"}
+    assert por_backend["qwen38-flash-next-uncensored"] == {"dgx1+dgx2"}
     assert por_backend["correo-clasificador"] == {"dgx1+dgx2"}
     # (SC-384) `qwen35-4b` retirado: era el unico chat en la RTX.
     # El alias de capacidad no nombra un nodo a proposito: lo resuelve el perfil.

@@ -391,8 +391,7 @@ RESIDENT_FAMILY = frozenset(
 VLLM_METRICS_URLS = tuple(
     u.strip() for u in os.environ.get(
         "SESSION_ROUTER_VLLM_METRICS_URL",
-        "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,"
-        "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics",
+        "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics",
     ).split(",") if u.strip()
 )
 VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", RESIDENT_MODEL)
@@ -414,6 +413,9 @@ _vllm_queue = {"waiting": None, "running": None, "since": None, "read_at": None}
 # DGX-1291 (25-10-2026, Dani): 8,5 -> 10,5 con el TP=2 a 10 secuencias a prueba con
 # auditoría a 24 h (k8s-ai-pocharlies#217); el desborde salta a 15 y `local_slots` del
 # panel con él — manda el menor, así que con el 13 viejo las 3 plazas nuevas no se usan.
+# DGX-2066 (04-12-2026, Dani): 10,5 -> 10. dgx3 sale del pool (pasa a Qwen4-35B-A3B):
+# el desborde salta a las 10 del TP=2 y el `local_slots` del panel, si sigue en 15,
+# queda por encima (manda el menor).
 
 
 def _parse_slots(raw):
@@ -423,7 +425,7 @@ def _parse_slots(raw):
         return ()
 
 
-VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10"))
 _vllm_up = {}  # url -> time.monotonic() de su ultima lectura buena de /metrics
 # DGX-974: la ultima lectura de CADA motor, url -> (waiting, running, read_at), y
 # cuantas peticiones nuevas le ha dado ESTE pod desde esa lectura: el reparto de
@@ -2577,6 +2579,8 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
 # re-prefría el contexto entero (25-30 s medidos a 64K). Criterio de Dani: UN
 # solo pool, cada conversacion clavada a UN backend, y las nuevas repartidas por
 # capacidad.
+# DGX-2066 (04-12-2026): el TP=1 de dgx3 se retiro y el pool queda con un solo
+# backend (tp2); el filtro se conserva tal cual para cuando vuelva un segundo motor.
 #
 # Espejo de `alibaba_account_filter` con estado PROPIO: otra familia de claves,
 # otros pesos y otro TTL. No se cruzan nunca — la misma sid puede vivir en la

@@ -726,12 +726,26 @@ def test_valvula_no_muda_una_conversacion_con_contexto(router_mod, stuck, inflig
         assert env.writes == [(SID, "alibaba" if desborda else "local")]
 
 
+POOL_DE_DOS = ("http://motor-a.llm.svc.cluster.local:8000/metrics",
+               "http://motor-b.llm.svc.cluster.local:8000/metrics")
+
+
+def test_el_pool_de_produccion_es_solo_el_par_tp2(fresh_mod):
+    """DGX-2066 (04-12-2026, Dani): dgx3 sale del residente (pasa a Qwen4-35B-A3B):
+    la valvula lee un solo /metrics, el del par TP=2, con sus 10 plazas."""
+    assert fresh_mod.VLLM_METRICS_URLS == (
+        "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics",)
+    assert fresh_mod.VLLM_SLOTS == (10,)
+
+
 @pytest.mark.parametrize("vivos, umbral", [((0, 1), 15), ((0,), 10), ((1,), 5)])
-def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
+def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, monkeypatch, vivos, umbral):
     """DGX-897: con el panel de techo a 24, Alibaba entra a la suma de los `--max-num-seqs`
-    de los servidores que contestan: DGX-1291 (25-10) 15 con los dos (10+5), 10 solo el
-    TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h)."""
-    up = [router_mod.VLLM_METRICS_URLS[i] for i in vivos]
+    de los servidores que contestan. El mecanismo admite N motores; produccion tiene uno
+    desde DGX-2066, asi que se prueba sobre un pool sintetico de dos (10 + 5)."""
+    monkeypatch.setattr(router_mod, "VLLM_METRICS_URLS", POOL_DE_DOS)
+    monkeypatch.setattr(router_mod, "VLLM_SLOTS", (10, 5))
+    up = [POOL_DE_DOS[i] for i in vivos]
     for inflight, desborda in ((umbral - 1, False), (umbral, True)):
         env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=inflight, up=up)
         assert env.run(_data()) is desborda, (vivos, inflight)
@@ -1837,8 +1851,9 @@ def test_sondeo_de_vllm_alimenta_la_capacidad(router_src):
     assert '_kv_capacity["tokens"] = capacity' in router_src
 
 
-def test_el_sondeo_suma_cola_y_capacidad_sobre_los_dos_backends(fresh_mod):
-    """DGX-852: el residente es 2 + 1 y la valvula decide sobre el POOL.
+def test_el_sondeo_suma_cola_y_capacidad_sobre_los_dos_backends(fresh_mod, monkeypatch):
+    """DGX-852: la valvula decide sobre el POOL (desde DGX-2066 produccion tiene un
+    solo motor; el mecanismo se prueba sobre un pool sintetico de dos).
 
     Un ciclo con las DOS URL contestando = suma de colas y suma de KV. Con una
     caida se suma SIN esa y el ciclo sigue (un motor muerto no puede apagar el
@@ -1848,8 +1863,8 @@ def test_el_sondeo_suma_cola_y_capacidad_sobre_los_dos_backends(fresh_mod):
     backend que no publica /metrics no le mandas contexto nuevo.
     """
     m = fresh_mod
-    assert len(m.VLLM_METRICS_URLS) == 2, m.VLLM_METRICS_URLS
-    tp2, tp1 = m.VLLM_METRICS_URLS
+    monkeypatch.setattr(m, "VLLM_METRICS_URLS", POOL_DE_DOS)
+    tp2, tp1 = POOL_DE_DOS
 
     def cuerpo(waiting, running, kv):
         return (
