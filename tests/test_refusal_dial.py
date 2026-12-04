@@ -189,7 +189,8 @@ class DialTest(unittest.TestCase):
         try:
             # El default de produccion: el par TP=2 (el TP=1 de dgx3 de DGX-852
             # se retiro en DGX-2066).
-            self.assertEqual(len(ns["_load_refusal_runtimes"]()), 1)
+            # DGX-2066 (04-12): dos filas — el par TP=2 y el motor de dgx3 (el TP=1 de DGX-852 se retiro).
+            self.assertEqual(len(ns["_load_refusal_runtimes"]()), 2)
         finally:
             del os.environ["LITELLM_REFUSAL_RUNTIMES"]
 
@@ -259,7 +260,9 @@ class DialTest(unittest.TestCase):
         # en el panel.
         real = ns["REFUSAL_RUNTIMES_DEFAULT"]
         # DGX-2066 (04-12-2026): el TP=1 de dgx3 (DGX-852) se retiro con su dial.
-        self.assertEqual([r["key"] for r in real], ["qwen38-flash-next"])
+        # DGX-2066 (04-12): entra el motor de dgx3, con su propio lambda medido (no el de arriba: son
+        # direcciones de rechazo sobre bases distintas).
+        self.assertEqual([r["key"] for r in real], ["qwen38-flash-next", "qwen4-35b-a3b"])
         self.assertEqual(real[0]["on_lambda"], 1.0)
         self.assertNotIn("deepseek", json.dumps(real).lower())
         self.assertNotIn("27b", json.dumps(real).lower())

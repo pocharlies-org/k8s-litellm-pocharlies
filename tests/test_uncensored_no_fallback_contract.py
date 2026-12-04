@@ -42,6 +42,10 @@ MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 UNCENSORED_NAMES = (
     "tooling-uncensored",
     "qwen38-flash-next-uncensored",
+    # DGX-2066 (04-12): la ruta abliterada de dgx3. Estar aqui es lo que le quita el fallback: el sello
+    # `refusal:<L>` es una extension de nuestro vLLM, y caer a otro proveedor seria perderlo en silencio.
+    # No hay adonde caer de todas formas: en Alibaba no existe este checkpoint.
+    "qwen4-35b-uncensored",
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
 )
 

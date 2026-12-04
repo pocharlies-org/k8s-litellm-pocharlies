@@ -101,8 +101,10 @@ def test_los_dos_backends_locales_y_sus_formas_de_exclusion():
     model_list: el perfil `creative` llevaba retirado desde el 21-09.
     """
     por_backend = _backends_chat_locales()
+    # DGX-2066 (04-12): `dgx3` es el motor de Qwen4-35B-A3B (un GPU, TP=1) — otro hardware, no otro nombre
+    # del mismo sitio.
     assert {b for bs in por_backend.values() for b in bs} == {
-        "dgx1+dgx2", "profile-resident"}
+        "dgx1+dgx2", "profile-resident", "dgx3"}
     assert "qwen38-27b" not in por_backend
     # DGX-2066 (04-12-2026): el TP=1 de dgx3 se retira; el nombre directo y su
     # abliterado vuelven a ser solo del par.

@@ -63,6 +63,13 @@ ALIAS_LOCALES = {
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
+    # DGX-2066 (04-12): los dos nombres del motor de dgx3. SI ven, y es decision propia y medida, no
+    # heredada: el checkpoint radix trae la torre (333 tensores `model.visual.*`, `vision_config` depth 27,
+    # `language_model_only: false`) y el Deployment la deja puesta (k8s-ai#315) porque Dani usa este modelo
+    # tambien con imagenes y video. Con False, `_vision_target` desviaria la imagen a otro sitio.
+    # La prueba en vivo es la peticion con imagen por LiteLLM (C6 de DGX-2066).
+    "qwen4-35b",
+    "qwen4-35b-uncensored",
 }
 
 
