@@ -493,6 +493,16 @@ contracts:
       sin ligadura sticky (decision `burst_alibaba`, o
       `burst_alibaba_degradado` si Alibaba esta en cooldown). Sellada
       (company.alibaba=false), `-uncensored` y alibaba.overflow=false ganan.
+      Since 2026-12-04 (DGX-2066) the routing surface gains a second local
+      backend, on dgx3: `qwen4-35b` and `qwen4-35b-uncensored` (model
+      `qwen4-35b-a3b`, one GB10, TP=1). Additive: no alias renamed or removed,
+      no field of this config changed shape. Both declare
+      `supports_vision: true` — the served checkpoint carries its vision tower
+      (333 `model.visual.*` tensors, `language_model_only: false`) and the
+      production Deployment keeps it — so `_vision_target` may route images to
+      them; `max_input_tokens` is 1048576, which is what the engine actually
+      serves. Neither has a fallback chain, so a dashboard that shows
+      "degradable" per alias must read `fallbacks`, not infer it from the name.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de

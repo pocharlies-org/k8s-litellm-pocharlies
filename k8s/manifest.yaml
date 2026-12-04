@@ -761,9 +761,11 @@ data:
         max_input_tokens: 1048576
         max_output_tokens: 16384
         supports_function_calling: true
-        # El motor arranca con --language-model-only: no baja la torre de vision, asi que aqui no hay
-        # imagen que entrar. Declararlo true seria prometer un 200 con la imagen ignorada.
-        supports_vision: false
+        # VE: el checkpoint radix trae la torre (333 tensores `model.visual.*`, `vision_config` depth 27 /
+        # hidden 1152 / out 2048, `language_model_only: false` en su config.json, y `model.visual*` en el
+        # `quantization_config.ignore` -> va en BF16) y el Deployment de produccion la deja puesta
+        # (k8s-ai#315): Dani usa este modelo tambien con imagenes y video.
+        supports_vision: true
         supports_reasoning: true
         # Menu medido en vivo contra este motor (tabla en 50-entrega.md de DGX-2066), no heredado del qwen38.
         supported_reasoning_efforts: [none, low, medium, xhigh]
@@ -792,7 +794,8 @@ data:
         max_input_tokens: 1048576
         max_output_tokens: 16384
         supports_function_calling: true
-        supports_vision: false
+        # Mismo motor y misma torre que su gemelo censurado: no es decision nueva, es la misma.
+        supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
@@ -15033,7 +15036,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4a33e9e3960f
+        config.k8s.e-dani.com/revision: config-eee3e2b6d251
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16015,7 +16018,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4a33e9e3960f
+        config.k8s.e-dani.com/revision: config-eee3e2b6d251
         plan-gateway/revision: plan-gateway-a02fe0f10009
     spec:
       enableServiceLinks: false
