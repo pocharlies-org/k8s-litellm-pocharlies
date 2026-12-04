@@ -1007,6 +1007,14 @@ contracts:
       `completion_tokens` arrives it wins and the window resets (the scales
       differ). It never replaces `completion_tokens`. Pinned by
       tests/test_active_request_metrics_contract.py.
+      Since 2026-12-04 (DGX-2066) there is a SECOND abliterated backend, on dgx3:
+      `qwen4-35b` (seal `refusal:0`) and `qwen4-35b-uncensored` (seal
+      `refusal:<lambda>`, its own measured lambda, NOT the 1.0 of
+      qwen38-flash-next-uncensored — two refusal directions on two different bases).
+      Same rules as the qwen38 pair: the seal wins over the runtime's global dial, the
+      alias has no fallback chain and answers 503 when its engine is not healthy, and
+      its runtime row in REFUSAL_RUNTIMES_DEFAULT is what the panel dials. Additive:
+      no field renamed or removed.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema

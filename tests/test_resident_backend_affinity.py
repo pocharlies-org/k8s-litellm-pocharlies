@@ -368,7 +368,9 @@ def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
     con_id = [i for i in ids if i]
     assert len(con_id) == len(set(con_id)), f"ids duplicados: {con_id}"
     gemelos = [i for i in con_id if i.endswith(GEM)]
-    assert len(gemelos) == 2, gemelos          # residente y abliterado, en el par TP=2
+    # DGX-2066 (04-12): cuatro, no dos. El par de dgx3 (`qwen4-35b-tp1` y su abliterado) se suma al del
+    # TP=2: son motores distintos y la regla es que ningun id se repita, no que haya solo una pareja.
+    assert len(gemelos) == 4, gemelos
     assert "correo-clasificador" in con_id     # y el clasificador, clavado a SI
 
 

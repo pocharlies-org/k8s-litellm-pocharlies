@@ -63,6 +63,12 @@ ALIAS_LOCALES = {
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
+    # DGX-2066 (04-12): los dos nombres del motor de dgx3. NO ven: el Deployment arranca con
+    # --language-model-only (no baja la torre de vision), y a diferencia de los demas esto no se hereda de
+    # ninguna ancla — es decision propia y medida (un `true` ahi haria que _vision_target mandara aqui una
+    # imagen que el motor ignora).
+    "qwen4-35b",
+    "qwen4-35b-uncensored",
 }
 
 
