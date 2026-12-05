@@ -1489,6 +1489,29 @@ contracts:
       priority_by_alias (-5, uso personal). Se crea por /key/generate; su valor
       vive en el Mac (~/.codex/auth.json, por codex login --with-api-key),
       nunca en git.
+  - id: dgx.litellm.virtual-key.orca-atlantic.v1
+    # kind allowlist: la superficie es la key virtual por key_alias, listada en
+    # la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS).
+    kind: allowlist
+    value: orca-atlantic
+    anchor: codex-mac,orca-atlantic
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      DGX-2078 (05-12-2026, Dani). Clave virtual de LiteLLM de los agentes que
+      lanza Orca en el pod `orca-paseo-0` (ns paseo): es la que monta el secret
+      `orca-paseo-litellm` (LITELLM_API_KEY y ANTHROPIC_BASE_URL
+      https://litellm.lan.e-dani.com). Su alias real es `orca-atlantic`, no
+      `orca` — medido con /key/info sobre la key del secret. Entra en
+      LITELLM_UNCENSORED_ALLOWED_KEYS para poder pedir
+      `qwen38-flash-next-uncensored` (antes 403 "this key may not request the
+      abliterated route", medido). Su allowlist de la BD ya lista modelos
+      concretos — no `models: []` —, luego no abre superficie de catalogo. El
+      valor vive en el Secret del StatefulSet (ns paseo), nunca en git. Retirar
+      el alias de la puerta deja a los agentes de Orca otra vez sin ruta
+      abliterada.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
