@@ -15140,7 +15140,11 @@ spec:
             # `whatsapp-mcp/sauvage-verificacion-diaria` (auditoria diaria de la cara
             # visible, INFRA-745) con `qwen38-flash-next-uncensored`; sin ella el hook
             # denegaba la ruta abliterada y el job fallaba desde su creacion.
-            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac" }
+            # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
+            # DGX-2078 (Dani 05-12): `orca-atlantic`, la key que montan los agentes que
+            # lanza Orca (secret `orca-paseo-litellm` del statefulset `orca-paseo`, ns
+            # paseo). Su alias real es `orca-atlantic`, no `orca` — medido con /key/info.
+            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic" }
             # (SC-384) LITELLM_QWEN35_4B_FAST_ALLOWED_KEYS retirado: el lane
             # `qwen35-4b-fast` ya no existe.
             # Directorio del token OAuth de la cuenta Grok (alias grok-*, modulo
