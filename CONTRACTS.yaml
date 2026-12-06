@@ -157,9 +157,8 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
-      model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
+      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" (sufijo del
+      model_info.id estable `<grupo>-kN`); SET NX = gana el primero. <api-key-hash>
       = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
@@ -1802,6 +1801,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-06 (DGX-2086): la tercera cuenta se retira — fuera los doce `-k3`,
+      su ExternalSecret, el env `DASHSCOPE_API_KEY_3` y el `k3` del balanceador
+      (`ALIBABA_EXTRA_KEY_ENVS` y `ACCOUNT_ENVS`).
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -1842,8 +1844,13 @@ contracts:
     role: publisher
     files:
       - k8s/manifest.yaml
-    status: active
+    status: removed
+    approved_by: dani 2026-12-06 (la cuenta correo@e-dani.com se dejo de usar)
     note: >-
+      2026-12-06 (DGX-2086): RETIRADA. Ya no hay ExternalSecret `litellm-alibaba-3`,
+      env `DASHSCOPE_API_KEY_3` ni `-k3`; el hook (`ALIBABA_EXTRA_KEY_ENVS`) y el
+      plan-gateway (`ACCOUNT_ENVS`) reparten solo k1 y k2. Un pin vivo que diga
+      "k3" se muda a la otra cuenta en la siguiente eleccion (alibaba_account_filter).
       2026-11-27 (DGX-1912). Tercera cuenta del Token Plan de Alibaba Model
       Studio (correo@e-dani.com), mismo patron que
       dgx.litellm.alibaba-second-account.v1: ExternalSecret `litellm-alibaba-3`
@@ -1997,8 +2004,8 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
-      2026-11-27, DGX-1912, aditivo). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k1|k2` (k3 desde
+      2026-11-27, DGX-1912, hasta su retirada el 06-12-2026, DGX-2086). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
       desconocido, 400), sin ella prueba las dos en el orden del sorteo y devuelve
