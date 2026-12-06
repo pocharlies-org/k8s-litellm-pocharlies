@@ -3567,7 +3567,7 @@ data:
       claude-atlantic-compania:
         default: -5       # sin clase: uso personal de Dani
         company: 5        # sesion de la compania: por delante del lote, detras del resto
-      # INFRA-1633: el segundo servidor Orca (pod orca-paseo, ns paseo), que lanza Claude Code sobre el home de Paseo.
+      # INFRA-1633: el servidor Orca (pod orca-atlantic, ns paseo; INFRA-1686), que lanza Claude Code sobre el home de Paseo.
       # Mismo mapa que claude-atlantic para que su gasto se pueda comparar con el de Paseo sin cambiar prioridades.
       orca-atlantic:
         default: -5
@@ -15142,7 +15142,7 @@ spec:
             # denegaba la ruta abliterada y el job fallaba desde su creacion.
             # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
             # DGX-2078 (Dani 05-12): `orca-atlantic`, la key que montan los agentes que
-            # lanza Orca (secret `orca-paseo-litellm` del statefulset `orca-paseo`, ns
+            # lanza Orca (secret `orca-atlantic-litellm` del statefulset `orca-atlantic`, ns
             # paseo). Su alias real es `orca-atlantic`, no `orca` — medido con /key/info.
             - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic" }
             # (SC-384) LITELLM_QWEN35_4B_FAST_ALLOWED_KEYS retirado: el lane
