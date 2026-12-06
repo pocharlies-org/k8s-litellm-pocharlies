@@ -3,14 +3,14 @@
 Medido el 20-10-2026: litellm mandaba `user-agent: litellm/1.105.1` y descartaba
 `anthropic-beta: claude-code-20250219` (fuera de su lista). Dos piezas lo arreglan:
 
-  1. Los 8 deployments `claude-acct-*` del manifiesto llevan `headers:` con el
+  1. Los deployments `claude-acct-*` del manifiesto llevan `headers:` con el
      user-agent y la familia `x-stainless-*` de Claude Code (el proxy reenvia
      `anthropic-beta` y `x-*` del cliente, pero NO el user-agent ni x-stainless).
   2. session_router amplia la lista de betas del manager de litellm in-process
      (las tres que Claude Code manda y litellm no conoce) y re-amplia tras un
      reload, que vacia la cache.
   3. Las cabeceras las genera dev/claude_fingerprints.py con UN perfil de maquina por
-     cuenta (ocho huellas distintas) y CLAUDE_CLI_VERSION como unica fuente de la
+     cuenta (una huella distinta por cuenta) y CLAUDE_CLI_VERSION como unica fuente de la
      version. Antes de subir el CLI se captura su cabecera real con
      dev/capture_claude_cli_headers.py; si el manifiesto va detras, fallan los tests.
   4. Y no solo el config con el que arranca el proceso: test_el_cable_... mide lo que
@@ -42,9 +42,10 @@ def _deployments():
     raise AssertionError("no encuentro el ConfigMap litellm-config")
 
 
-def test_los_ocho_deployments_claude_llevan_las_cabeceras_oficiales():
+def test_los_deployments_claude_llevan_las_cabeceras_oficiales():
     deps = _deployments()
-    assert len(deps) == 8, f"se esperaban 8 cuentas claude, hay {len(deps)}"
+    assert len(deps) == len(fp.CUENTAS), (
+        f"se esperaban {len(fp.CUENTAS)} cuentas claude (las de claude_fingerprints.py), hay {len(deps)}")
     for dep in deps:
         headers = dep["litellm_params"].get("headers") or {}
         assert headers.get("user-agent", "").startswith("claude-cli/"), dep["model_info"]["id"]
@@ -63,8 +64,8 @@ def test_el_user_agent_va_atras_del_cli_instalado():
             f"(captura real con dev/capture_claude_cli_headers.py y corre --write)")
 
 
-def test_los_ocho_fingerprints_son_distintos_y_verosimiles():
-    """Ocho cuentas con la misma huella no son un fleet de usuarios: cada perfil es una maquina."""
+def test_los_fingerprints_son_distintos_y_verosimiles():
+    """Cuentas con la misma huella no son un fleet de usuarios: cada perfil es una maquina."""
     huellas = {}
     for dep in _deployments():
         headers = dep["litellm_params"].get("headers") or {}

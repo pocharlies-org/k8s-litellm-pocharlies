@@ -611,9 +611,9 @@ contracts:
     status: active
     note: >-
       Mismas betas que v1. Cambia como se producen las cabeceras: las fija
-      dev/claude_fingerprints.py con UN perfil de maquina por cuenta (los 8
+      dev/claude_fingerprints.py con UN perfil de maquina por cuenta (las
       claude-acct-* salen con huellas distintas: OS, arch, node y sdk distintos,
-      porque ocho suscripciones con la misma huella byte a byte no son un fleet de
+      porque suscripciones con la misma huella byte a byte no son un fleet de
       usuarios) y el user-agent va atado a CLAUDE_CLI_VERSION, unica fuente de la
       version. Antes de subir el CLI se captura su cabecera real con
       dev/capture_claude_cli_headers.py (sink local + CLAUDE_CONFIG_DIR aparte,
@@ -637,6 +637,9 @@ contracts:
       x-stainless-* (node v26.12.1, sdk 0.128.0) y las 10 betas de 2.1.327 ya las
       conoce el manager de litellm (CLAUDE_OFFICIAL_BETAS no cambia). Solo sube la
       version del user-agent. Aditivo: misma forma, sin .vN+1.
+      2026-12-06 (DGX-2087): la cuenta info (claude-acct-info) sale del pool —
+      su organizacion rechaza OAuth con 403 oauth_org_not_allowed — y con ella
+      su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema
@@ -675,6 +678,10 @@ contracts:
       key y reescribe el pin (cuenta como `moves`), y la conversacion sigue en la
       nueva cuenta tambien para modelos que no son Mythos. Valor, forma y TTL de
       la clave: sin cambios.
+      2026-12-06 (DGX-2087): con info retirada del model_list, el filtro ya no la
+      ve (`order` se queda con las cuentas que el Router declara) y una sesion
+      clavada en ella muda a otra en la siguiente peticion. Valor, forma y TTL: sin
+      cambios.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
     # LITELLM_*_ALLOWED_KEYS), con consumidor fuera del manifiesto: lo que decide es a

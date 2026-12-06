@@ -2477,36 +2477,10 @@ data:
     # sk-ant-oat de la cuenta (ExternalSecret litellm-claude-cuentas): litellm lo manda
     # como Bearer con la beta oauth. Coste 0: es suscripcion, la cuota la cuenta
     # Anthropic (claude_quota.py la lee de sus cabeceras). Sin health check: gastaria
-    # cuota de las 8 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
-    # otro proveedor.
-    - model_name: "claude-*"
-      litellm_params:
-        model: "anthropic/claude-*"
-        api_key: os.environ/CLAUDE_OAT_INFO
-        # DGX-1189: la peticion debe parecer del cliente oficial. `anthropic-beta` y
-        # CONTRACT: dgx.litellm.claude-official-headers.v2
-        # `x-app` ya los reenvia el proxy desde el cliente; `user-agent` y la familia
-        # `x-stainless-*` no llegan solos: los fija dev/claude_fingerprints.py con un
-        # perfil de maquina por cuenta (los 8 son distintos a proposito). Al subir el
-        # CLI: captura real con dev/capture_claude_cli_headers.py, sube
-        # CLAUDE_CLI_VERSION y corre --write.
-        headers:
-          user-agent: "claude-cli/2.1.327 (external, cli)"
-          x-app: cli
-          anthropic-dangerous-direct-browser-access: "true"
-          x-stainless-arch: x64
-          x-stainless-lang: js
-          x-stainless-os: Linux
-          x-stainless-package-version: 0.128.0
-          x-stainless-retry-count: "0"
-          x-stainless-runtime: node
-          x-stainless-runtime-version: v26.12.1
-          x-stainless-timeout: "600"
-      model_info:
-        id: claude-acct-info
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-        disable_background_health_check: true
+    # cuota de las 7 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
+    # otro proveedor. La octava (info, info@e-dani.com) se retiro el 06-12-2026
+    # (DGX-2087): su organizacion rechaza OAuth (403 oauth_org_not_allowed) y las
+    # sesiones que caian en ella veian «la cuenta de Claude esta dada de baja».
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
@@ -14487,7 +14461,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e77091e79083
+        config.k8s.e-dani.com/revision: config-6abe4de05f2b
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15373,8 +15347,6 @@ spec:
     creationPolicy: Owner
     deletionPolicy: Retain
   data:
-    - secretKey: CLAUDE_OAT_INFO
-      remoteRef: { key: j3ptb3nrf63j73n5mc4ffzxbwu, property: token }  # claude-cuenta-info
     - secretKey: CLAUDE_OAT_CORREO
       remoteRef: { key: nffams536xdgzykcsluhpz6bq4, property: token }  # claude-cuenta-correo
     - secretKey: CLAUDE_OAT_EDANI
@@ -15470,7 +15442,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e77091e79083
+        config.k8s.e-dani.com/revision: config-6abe4de05f2b
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
