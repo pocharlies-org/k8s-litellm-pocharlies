@@ -1746,6 +1746,18 @@ contracts:
       (residente, tooling, alibaba-*, or-*); sin embeddings, audio, imagen ni
       video. Renombrar o retirar el alias deja sin copiloto al side panel y
       obliga a quitarlo de LITELLM_OPENROUTER_ALLOWED_KEYS en el mismo push.
+      2026-12-06 (INFRA-458): ampliada la allowlist (POST /key/update, sólo altas,
+      nunca bajas — INFRA-217) para que el picker del copiloto muestre los alias de
+      chat ya servidos que faltaban: `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`,
+      `alibaba-q4-max`, `alibaba-q37-plus`, `alibaba-q37-max`, `alibaba-q36-flash`
+      (`alibaba-ds41f1017` ya estaba). El picker es espejo de /v1/models filtrado por
+      supportsChat en la extensión (model-catalog.ts), no está curado aquí: el alias no
+      se alcanza hasta que entra en la key (precedente INFRA-431). Los `gpt-6.2-*` son
+      puente chatgpt (mode responses con /v1/chat/completions), los `alibaba-*` mode
+      chat; todos pasan el filtro. Sin renombres → sin .vN+1. La allowlist vive en la
+      Postgres de LiteLLM (no hay rollback por Git): la lista previa (19 alias) queda
+      en el PR. `qwen4-35b` (DGX-2066, PR #397) NO se añade hasta estar fusionado y en
+      el ConfigMap vivo. Tope 30 USD / 30d sin subir (alibaba-q4-max consume el pack).
   - id: dgx.litellm.alibaba-pack-pricing.v1
     kind: schema
     # `cache_read_input_token_cost` es el literal nuevo de la superficie: los
