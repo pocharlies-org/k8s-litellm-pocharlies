@@ -94,7 +94,7 @@ CLAVES_CABLE = ("user-agent", "x-app", "x-stainless-arch", "x-stainless-lang", "
 
 
 def despliegues_claude() -> list[dict]:
-    """Los 8 deployments `claude-acct-*` tal y como estan en el ConfigMap del manifiesto."""
+    """Los deployments `claude-acct-*` tal y como estan en el ConfigMap del manifiesto."""
     import yaml
     for doc in yaml.safe_load_all(MANIFIESTO.read_text()):
         if doc and doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "litellm-config":
@@ -127,7 +127,7 @@ def cable(timeout_s: int = 240) -> int:
     for d in deps:
         p = dict(d["litellm_params"])
         # El sink hace de api.anthropic.com y la clave es de mentira (una prueba del cable
-        # no gasta cuota de las 8 cuentas), pero con FORMA de la de verdad: con un
+        # no gasta cuota de las cuentas), pero con FORMA de la de verdad: con un
         # sk-ant-oat litellm presenta `authorization: Bearer` + la beta oauth, y es justo
         # lo que sale en produccion. Medido el 01-11 en el pod.
         p.update(api_base=f"http://127.0.0.1:{puerto}", api_key="sk-ant-oat01-cable")
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--claude", default=None, help="ruta del binario a analizar (por defecto el instalado)")
     ap.add_argument("--cable", action="store_true",
-                    help="prueba del egress: los 8 deployments del manifiesto contra un sink "
+                    help="prueba del egress: los deployments claude-acct-* del manifiesto contra un sink "
                          "que hace de api.anthropic.com (necesita litellm; correr en el pod)")
     args = ap.parse_args(argv)
 
