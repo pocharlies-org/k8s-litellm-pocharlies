@@ -16,6 +16,10 @@
 
 Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
 
+**Bots de Orca** (DGX-2093): cada bot pide con su key (alias = nombre del bot) y los casos y agentes sueltos con
+`orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
+copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
+
 **`chatgpt-token-keeper`** (DGX-1053) es el renovador **canónico** del token OAuth de la cuenta ChatGPT Plus de Dani y el
 **único escritor** del Secret `litellm-chatgpt-token`: lo crea desde la semilla de 1Password (ExternalSecret
 `litellm-chatgpt-oauth`, item `litellm` campo `CHATGPT_OAUTH_AUTH_JSON`) y lo renueva con 72 h de margen sobre 240 h. Los pods

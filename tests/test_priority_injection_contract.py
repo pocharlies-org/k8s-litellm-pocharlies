@@ -28,6 +28,18 @@ def _configmap():
 ROUTER_SRC = _configmap()["data"]["session_router.py"]
 STRIP_SRC = _configmap()["data"]["litellm_strip_params.py"]
 CONFIG_YAML = yaml.safe_load(_configmap()["data"]["config.yaml"])
+# DGX-2093: los bots de Orca con key propia (alias = nombre exacto del bot, doc/claves-bots-orca.md).
+ORCA_BOTS = ("pm", "plataforma", "ops", "Supervisor", "it", "security", "cto", "comercial", "messages",
+             "analista", "publisher", "soporte-skirmshop", "Sauvage", "designer", "ux", "secretaria")
+
+
+def test_bots_de_orca_pasan_la_puerta_uncensored_como_orca_atlantic():
+    # La puerta compara el alias exacto (con mayusculas): Supervisor y Sauvage tal cual.
+    docs = [d for d in yaml.safe_load_all(MANIFEST.read_text()) if d]
+    dep = next(d for d in docs if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
+    env = {e["name"]: e.get("value") for c in dep["spec"]["template"]["spec"]["containers"] for e in c.get("env", [])}
+    allowed = set(env["LITELLM_UNCENSORED_ALLOWED_KEYS"].split(","))
+    assert {"orca-atlantic", *ORCA_BOTS} <= allowed
 
 
 def _router():
@@ -334,6 +346,8 @@ def test_el_mapa_vive_en_config_yaml():
         "claude-atlantic-compania": {"default": -5, "company": 5},
         # INFRA-1633: el segundo servidor Orca (Claude Code sobre el home de Paseo), mismo mapa.
         "orca-atlantic": {"default": -5, "company": 5},
+        # DGX-2093: una key por bot de Orca, mismo mapa que orca-atlantic.
+        **{b: {"default": -5, "company": 5} for b in ORCA_BOTS},
     }
     # DGX-601: lo uncensored no tiene alternativa -> nivel propio, por delante.
     assert CONFIG_YAML["priority_uncensored"] == -20
