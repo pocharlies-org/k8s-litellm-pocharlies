@@ -2748,6 +2748,11 @@ data:
       # cada block/unblock/rotate escribe en LiteLLM_AuditLog quien y con que key
       # admin (litellm/proxy/management_helpers/audit_logs.py).
       store_audit_logs: true
+      # DGX-2104 (07-12-2026): la cache de keys vive tambien en valkey
+      # (general_settings.coordination_redis), para que conceder o retirar un modelo
+      # a una key valga en todas las replicas en el siguiente request y no "hasta 1 h
+      # en la otra replica". Sin esto, /key/update solo invalida el pod que atendio.
+      enable_redis_auth_cache: true
       success_callback:
       - db
       - prometheus
@@ -2830,6 +2835,21 @@ data:
       # tarda hasta 1 h en la otra replica; revocacion urgente = borrarla y reiniciar
       # los pods de litellm.
       user_api_key_cache_ttl: 3600
+      # DGX-2104 (07-12-2026): la cache de keys es POR POD y sin capa compartida, asi
+      # que un POST /key/update solo invalida la entrada del pod que atiende la
+      # peticion; las demas replicas siguen sirviendo la allowlist vieja hasta que
+      # expire la TTL. Medido ese dia: con `qwen4-35b` concedido a 28 keys, una
+      # replica devolvia 403 key_model_access_denied y la otra 200 para la misma key
+      # (23 vs 24 modelos), hasta 40 min despues del alta. Con valkey compartida +
+      # `enable_redis_auth_cache` (litellm_settings), /key/update borra la entrada
+      # en las dos capas y cada replica la relee de la DB al siguiente request.
+      # La TTL de 1 h se queda: protege la autenticacion sin DB (DGX-1099) y
+      # funciona igual con la entrada en valkey.
+      coordination_redis:
+        host: litellm-valkey.litellm.svc.cluster.local
+        port: 6379
+        # El pod ya recibe este secret (SESSION_ROUTER_*); no se duplica.
+        password: os.environ/SESSION_ROUTER_REDIS_PASSWORD
       # 2026-08-14: con 4 replicas, Prisma sin limite son ~98 conexiones por pod
       # = ~400, que es EXACTAMENTE el max_connections de postgres-shared.
       # 25 x 4 = 100 deja 300 al resto de tenants. Se fija aqui y no en el DSN a
@@ -14511,7 +14531,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9a36c41d4822
+        config.k8s.e-dani.com/revision: config-f58f89167340
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15495,7 +15515,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9a36c41d4822
+        config.k8s.e-dani.com/revision: config-f58f89167340
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
