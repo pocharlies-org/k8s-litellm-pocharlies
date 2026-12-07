@@ -728,6 +728,38 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
+    # DGX-2104 (07-12-2026, Dani): Qwen4-35B-A3B, TEMPORALMENTE servido por el lab
+    # de dgx3 (`ai-lab/qwen4-lab`, Infernix con model-id `qwen4-lab`) porque la GPU
+    # es del banco DGX-2090/DGX-2101 y el motor de produccion `llm/qwen4-35b-a3b`
+    # esta a 0 replicas (DGX-2090). Cuando la GPU vuelva, este api_base SE REPUNTA
+    # al Service de produccion (http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1)
+    # sin cambiar el alias: por eso el id lleva el sufijo `-lab`. El lab es
+    # efimero: si el banco se apaga, el alias falla a la vista (sin fallback, como
+    # los demas nombres directos sin gemelo en la nube).
+    - model_name: qwen4-35b
+      litellm_params:
+        model: openai/qwen4-lab
+        api_base: http://qwen4-lab.ai-lab.svc.cluster.local:8000/v1
+        api_key: not-used
+        # 600 como los residentes sin fallback: no hay a donde caer.
+        timeout: 600
+        # 8 = el `--max-concurrency` del lab.
+        max_parallel_requests: 8
+      model_info:
+        id: qwen4-35b-lab
+        mode: chat
+        backend: dgx3
+        # Ventana del lab (GET /v1/models del motor: max_model_len 262144).
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        # Infernix arranca con --language-model-only y sin torre de vision.
+        supports_vision: false
+        supports_reasoning: true
+        # El health-check de fondo manda max_tokens=16 y este motor piensa: content
+        # vacio con 200 y el bucle lo apunta como unhealthy.
+        disable_background_health_check: true
+        <<: *resident_never_cools
     # 26-09-2026: `qwen38-27b` / `qwen38-27b-uncensored` RETIRADOS (orden del
     # owner). El perfil `creative` esta retirado desde el 21-09 y su Deployment
     # `vllm-qwen38-27b-uncensored` vive a 0 replicas desde entonces; spend logs
@@ -14479,7 +14511,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f5d6db6c4903
+        config.k8s.e-dani.com/revision: config-9a36c41d4822
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15463,7 +15495,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f5d6db6c4903
+        config.k8s.e-dani.com/revision: config-9a36c41d4822
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
