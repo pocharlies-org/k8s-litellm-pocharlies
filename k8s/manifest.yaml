@@ -1023,7 +1023,9 @@ data:
     #     renombrada desde `claude-x86`, DGX-1395 — y `claude-mac`), `hermes`,
     #     `hindsight`, `studio-chatgpt` (motores de imagen del DGX Studio, DGX-1077) y
     #     `nova`, `jarvis` y `voz-duplex` (voz GPT-Live, DGX-1779; Nova entra hoy con
-    #     `voz-duplex`, su key propia `nova` es la de INFRA-1251).
+    #     `voz-duplex`, su key propia `nova` es la de INFRA-1251) y `orca-atlantic` con
+    #     sus 16 keys por bot (DGX-1942: el Codex que lanza Orca pide `gpt-6.2-sol` con
+    #     su `LITELLM_API_KEY` y recibia 403; las por bot son de DGX-2093).
     #     La key `sauvage-shield` lleva `gpt-5.6-luna` escrito en su allowlist
     #     desde antes de la purga del 21-08 y lo heredaria sola al volver el alias: el
     #     gate la para. Cualquier key nueva, igual.
@@ -14755,7 +14757,12 @@ spec:
             # `gpt-*` del gateway; sus models de la BD ya se actualizaron por /key/update.
             # DGX-1942 (orden de Dani 27-11-2026): `codex-mac`, la key del Codex del MacBook de casa
             # (Orca), con los mismos models que `claude-atlantic`, gpt-* incluidos.
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac" }
+            # DGX-1942 (07-12-2026): `orca-atlantic` y sus 16 keys por bot (DGX-2093). El Codex
+            # que lanza Orca pide con la `LITELLM_API_KEY` del daemon y recibia 403 en `gpt-6.2-sol`;
+            # medido con la key del proceso y con la del bot `pm`.
+            # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
+            # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
