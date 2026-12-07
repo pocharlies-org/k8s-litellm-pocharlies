@@ -1507,8 +1507,8 @@ contracts:
     status: active
     note: >-
       DGX-2078 (05-12-2026, Dani). Clave virtual de LiteLLM de los agentes que
-      lanza Orca en el pod `orca-paseo-0` (ns paseo): es la que monta el secret
-      `orca-paseo-litellm` (LITELLM_API_KEY y ANTHROPIC_BASE_URL
+      lanza Orca en el pod `orca-atlantic-0` (ns paseo): es la que monta el secret
+      `orca-atlantic-litellm` (LITELLM_API_KEY y ANTHROPIC_BASE_URL
       https://litellm.lan.e-dani.com). Su alias real es `orca-atlantic`, no
       `orca` — medido con /key/info sobre la key del secret. Entra en
       LITELLM_UNCENSORED_ALLOWED_KEYS para poder pedir
