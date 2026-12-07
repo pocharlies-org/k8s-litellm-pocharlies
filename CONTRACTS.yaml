@@ -157,9 +157,8 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
-      model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
+      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" (sufijo del
+      model_info.id estable `<grupo>-kN`); SET NX = gana el primero. <api-key-hash>
       = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
@@ -612,9 +611,9 @@ contracts:
     status: active
     note: >-
       Mismas betas que v1. Cambia como se producen las cabeceras: las fija
-      dev/claude_fingerprints.py con UN perfil de maquina por cuenta (los 8
+      dev/claude_fingerprints.py con UN perfil de maquina por cuenta (las
       claude-acct-* salen con huellas distintas: OS, arch, node y sdk distintos,
-      porque ocho suscripciones con la misma huella byte a byte no son un fleet de
+      porque suscripciones con la misma huella byte a byte no son un fleet de
       usuarios) y el user-agent va atado a CLAUDE_CLI_VERSION, unica fuente de la
       version. Antes de subir el CLI se captura su cabecera real con
       dev/capture_claude_cli_headers.py (sink local + CLAUDE_CONFIG_DIR aparte,
@@ -638,6 +637,9 @@ contracts:
       x-stainless-* (node v26.12.1, sdk 0.128.0) y las 10 betas de 2.1.327 ya las
       conoce el manager de litellm (CLAUDE_OFFICIAL_BETAS no cambia). Solo sube la
       version del user-agent. Aditivo: misma forma, sin .vN+1.
+      2026-12-06 (DGX-2087): la cuenta info (claude-acct-info) sale del pool —
+      su organizacion rechaza OAuth con 403 oauth_org_not_allowed — y con ella
+      su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema
@@ -676,6 +678,10 @@ contracts:
       key y reescribe el pin (cuenta como `moves`), y la conversacion sigue en la
       nueva cuenta tambien para modelos que no son Mythos. Valor, forma y TTL de
       la clave: sin cambios.
+      2026-12-06 (DGX-2087): con info retirada del model_list, el filtro ya no la
+      ve (`order` se queda con las cuentas que el Router declara) y una sesion
+      clavada en ella muda a otra en la siguiente peticion. Valor, forma y TTL: sin
+      cambios.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
     # LITELLM_*_ALLOWED_KEYS), con consumidor fuera del manifiesto: lo que decide es a
@@ -1512,6 +1518,30 @@ contracts:
       valor vive en el Secret del StatefulSet (ns paseo), nunca en git. Retirar
       el alias de la puerta deja a los agentes de Orca otra vez sin ruta
       abliterada.
+  - id: dgx.litellm.virtual-key.orca-bots.v1
+    # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
+    # en la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS) y en
+    # priority_by_alias.
+    kind: allowlist
+    value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
+    anchor: orca-atlantic,pm,plataforma,ops,Supervisor
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      DGX-2093 (06-12-2026, Dani). Una key virtual por bot de Orca, alias = el
+      nombre exacto del bot (`orca bot list`), para que el panel rotule cada
+      peticion por bot y no todas como `orca-atlantic`. Mismos models que
+      `orca-atlantic` y sin tpm/rpm/presupuesto, como ella; la misma puerta
+      uncensored y el mismo mapa de prioridad. Se crean por /key/generate y se
+      siembran en 1Password (item `k8s-pocharlies/orca-bots-litellm`, un campo
+      por bot) — lo hace security con doc/claves-bots-orca.md —; llegan al pod de
+      Orca por el ExternalSecret `orca-bots-litellm` de k8s-orca-pocharlies y el
+      shim de claude elige la del bot por el `name` de su bot.json. Un bot sin
+      key sigue con `orca-atlantic`. El bot `openmontage` no esta: ese alias ya
+      es de otra key y LiteLLM exige alias unicos. Retirar un alias de aqui deja
+      a ese bot sin ruta abliterada y con la prioridad por defecto.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
@@ -1740,6 +1770,18 @@ contracts:
       (residente, tooling, alibaba-*, or-*); sin embeddings, audio, imagen ni
       video. Renombrar o retirar el alias deja sin copiloto al side panel y
       obliga a quitarlo de LITELLM_OPENROUTER_ALLOWED_KEYS en el mismo push.
+      2026-12-06 (INFRA-458): ampliada la allowlist (POST /key/update, sólo altas,
+      nunca bajas — INFRA-217) para que el picker del copiloto muestre los alias de
+      chat ya servidos que faltaban: `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`,
+      `alibaba-q4-max`, `alibaba-q37-plus`, `alibaba-q37-max`, `alibaba-q36-flash`
+      (`alibaba-ds41f1017` ya estaba). El picker es espejo de /v1/models filtrado por
+      supportsChat en la extensión (model-catalog.ts), no está curado aquí: el alias no
+      se alcanza hasta que entra en la key (precedente INFRA-431). Los `gpt-6.2-*` son
+      puente chatgpt (mode responses con /v1/chat/completions), los `alibaba-*` mode
+      chat; todos pasan el filtro. Sin renombres → sin .vN+1. La allowlist vive en la
+      Postgres de LiteLLM (no hay rollback por Git): la lista previa (19 alias) queda
+      en el PR. `qwen4-35b` (DGX-2066, PR #397) NO se añade hasta estar fusionado y en
+      el ConfigMap vivo. Tope 30 USD / 30d sin subir (alibaba-q4-max consume el pack).
   - id: dgx.litellm.alibaba-pack-pricing.v1
     kind: schema
     # `cache_read_input_token_cost` es el literal nuevo de la superficie: los
@@ -1802,6 +1844,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-06 (DGX-2086): la tercera cuenta se retira — fuera los doce `-k3`,
+      su ExternalSecret, el env `DASHSCOPE_API_KEY_3` y el `k3` del balanceador
+      (`ALIBABA_EXTRA_KEY_ENVS` y `ACCOUNT_ENVS`).
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -1842,8 +1887,13 @@ contracts:
     role: publisher
     files:
       - k8s/manifest.yaml
-    status: active
+    status: removed
+    approved_by: dani 2026-12-06 (la cuenta correo@e-dani.com se dejo de usar)
     note: >-
+      2026-12-06 (DGX-2086): RETIRADA. Ya no hay ExternalSecret `litellm-alibaba-3`,
+      env `DASHSCOPE_API_KEY_3` ni `-k3`; el hook (`ALIBABA_EXTRA_KEY_ENVS`) y el
+      plan-gateway (`ACCOUNT_ENVS`) reparten solo k1 y k2. Un pin vivo que diga
+      "k3" se muda a la otra cuenta en la siguiente eleccion (alibaba_account_filter).
       2026-11-27 (DGX-1912). Tercera cuenta del Token Plan de Alibaba Model
       Studio (correo@e-dani.com), mismo patron que
       dgx.litellm.alibaba-second-account.v1: ExternalSecret `litellm-alibaba-3`
@@ -1928,7 +1978,7 @@ contracts:
       del proxy litellm 1.100.0 que una clave top-level desconocida en
       config.yaml se ignora sin error, por eso el mapa es top-level. ADITIVO (INFRA-364, 2026-10-01): alias `brain: 20`, la prioridad mas
       baja de todas (detras de hermes-batch: 10); `brain` entra tambien en
-      DEFAULT_BOT_KEYS y en NO_FALLBACK_KEY_ALIASES (no degrada a Alibaba). ADITIVO (DGX-589, 2026-10-05): el valor inyectado se sella tambien en la fila de /internal/active-requests (`priority`, dgx.litellm.active-requests.v1), para que el panel /inferencia ordene la cola estimada sin copiar `priority_by_alias`. ADITIVO (DGX-601, 2026-10-06): el valor del mapa puede ser ENTERO (como siempre) o MAPA por clase de sesion (`{default: int, "<x-claude-class>": int}`), y el config gana una clave top-level `priority_uncensored` que manda sobre el mapa cuando el destino resuelto es uncensored (`_is_uncensored`). El campo que sale hacia vLLM es el mismo `priority` (int) y el gate del residente no cambia; `claude-local` pasa a `{default: -5, company: 5}` y lo uncensored a -20. Forma rara en un valor => ese alias no inyecta (fail-open de siempre). ADITIVO (INFRA-940, 2026-10-18): alias `hindsight: 20` (Hindsight, que sustituye al brain), la misma prioridad que `brain`; el campo y el gate no cambian. ADITIVO (INFRA-988, 2026-10-24): alias `analisis: 20` (extraccion y resumen de CDM), la misma prioridad que `brain` e `hindsight`; el campo y el gate no cambian. ADITIVO (SKIRM-400, 2026-11-07): alias `skirmbooks: -10` y `skirmbooks-ui: -10` (facturas de Skirmbooks: el backend con su key propia y la UI con la suya), a la par que el chat; el campo y el gate no cambian. ADITIVO (SKIRM-400, 2026-11-07): alias `synapse: -5` (los adapters de Synapse), por delante del lote y de la compania y detras del chat y de las facturas; el campo y el gate no cambian. ADITIVO (SC-5043, 2026-11-08, Dani): alias `voz-duplex: -30` (voz en tiempo real, Nova en Meet), el nivel mas urgente de todo el mapa, por delante incluso de `priority_uncensored` (-20); el campo y el gate no cambian. ADITIVO (INFRA-1251, 2026-11-10, Dani): alias `nova: -30` (Nova, con key propia separada de `voz-duplex`, que queda para las pruebas de mac-casa), al mismo nivel que `voz-duplex`; el campo y el gate no cambian. ADITIVO (INFRA-1633, 2026-11-27): alias `orca-atlantic: {default: -5, company: 5}` (el segundo servidor Orca, que lanza Claude Code sobre el home de Paseo), el mismo mapa que `claude-atlantic`; el campo y el gate no cambian.
+      DEFAULT_BOT_KEYS y en NO_FALLBACK_KEY_ALIASES (no degrada a Alibaba). ADITIVO (DGX-589, 2026-10-05): el valor inyectado se sella tambien en la fila de /internal/active-requests (`priority`, dgx.litellm.active-requests.v1), para que el panel /inferencia ordene la cola estimada sin copiar `priority_by_alias`. ADITIVO (DGX-601, 2026-10-06): el valor del mapa puede ser ENTERO (como siempre) o MAPA por clase de sesion (`{default: int, "<x-claude-class>": int}`), y el config gana una clave top-level `priority_uncensored` que manda sobre el mapa cuando el destino resuelto es uncensored (`_is_uncensored`). El campo que sale hacia vLLM es el mismo `priority` (int) y el gate del residente no cambia; `claude-local` pasa a `{default: -5, company: 5}` y lo uncensored a -20. Forma rara en un valor => ese alias no inyecta (fail-open de siempre). ADITIVO (INFRA-940, 2026-10-18): alias `hindsight: 20` (Hindsight, que sustituye al brain), la misma prioridad que `brain`; el campo y el gate no cambian. ADITIVO (INFRA-988, 2026-10-24): alias `analisis: 20` (extraccion y resumen de CDM), la misma prioridad que `brain` e `hindsight`; el campo y el gate no cambian. ADITIVO (SKIRM-400, 2026-11-07): alias `skirmbooks: -10` y `skirmbooks-ui: -10` (facturas de Skirmbooks: el backend con su key propia y la UI con la suya), a la par que el chat; el campo y el gate no cambian. ADITIVO (SKIRM-400, 2026-11-07): alias `synapse: -5` (los adapters de Synapse), por delante del lote y de la compania y detras del chat y de las facturas; el campo y el gate no cambian. ADITIVO (SC-5043, 2026-11-08, Dani): alias `voz-duplex: -30` (voz en tiempo real, Nova en Meet), el nivel mas urgente de todo el mapa, por delante incluso de `priority_uncensored` (-20); el campo y el gate no cambian. ADITIVO (INFRA-1251, 2026-11-10, Dani): alias `nova: -30` (Nova, con key propia separada de `voz-duplex`, que queda para las pruebas de mac-casa), al mismo nivel que `voz-duplex`; el campo y el gate no cambian. ADITIVO (INFRA-1633, 2026-11-27): alias `orca-atlantic: {default: -5, company: 5}` (el segundo servidor Orca, que lanza Claude Code sobre el home de Paseo), el mismo mapa que `claude-atlantic`; el campo y el gate no cambian. ADITIVO (DGX-2093, 2026-12-06, Dani): un alias por bot de Orca (`pm`, `plataforma`, `ops`, `Supervisor`, `it`, `security`, `cto`, `comercial`, `messages`, `analista`, `publisher`, `soporte-skirmshop`, `Sauvage`, `designer`, `ux`, `secretaria`), cada uno con el mapa de `orca-atlantic` `{default: -5, company: 5}`; el campo y el gate no cambian.
   - id: dgx.litellm.stream-options-guard.v1
     kind: schema
     value: stream_options
@@ -1997,8 +2047,8 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
-      2026-11-27, DGX-1912, aditivo). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k1|k2` (k3 desde
+      2026-11-27, DGX-1912, hasta su retirada el 06-12-2026, DGX-2086). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
       desconocido, 400), sin ella prueba las dos en el orden del sorteo y devuelve

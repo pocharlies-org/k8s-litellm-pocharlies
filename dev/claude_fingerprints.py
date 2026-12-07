@@ -1,11 +1,13 @@
-"""Fingerprints de cliente oficial de los 8 deployments `claude-acct-*` (DGX-1189).
+"""Fingerprints de cliente oficial de los deployments `claude-acct-*` (DGX-1189).
 
 Un solo sitio donde vive la version del CLI y la maquina de cada cuenta. Al subir
 Claude Code: se captura una cabecera real del CLI nuevo
 (`python3 -I dev/capture_claude_cli_headers.py`), se ajustan los perfiles si hace
-falta, se cambia CLAUDE_CLI_VERSION y `--write` regenera los 8 bloques del manifiesto.
+falta, se cambia CLAUDE_CLI_VERSION y `--write` regenera los bloques del manifiesto.
+La cuenta info (info@e-dani.com) se retiro el 06-12-2026 (DGX-2087): su
+organizacion rechaza OAuth con 403 oauth_org_not_allowed.
 
-Por que por cuenta y no uno para las ocho: ocho suscripciones con la misma huella
+Por que por cuenta y no uno para todas: suscripciones con la misma huella
 byte a byte (mismo OS, mismo arch, mismo node) no es un fleet de usuarios, y el
 `user-agent` decia 2.1.304 con betas de 2.1.312. Cada perfil es una maquina real
 de la casa con su version de node y de sdk instaladas.
@@ -24,7 +26,6 @@ CLAUDE_CLI_VERSION = "2.1.327"  # la del CLI instalado; se comprueba con capture
 
 # (sufijo de CLAUDE_OAT_, id del deployment, (os, arch, node, sdk, timeout_s))
 CUENTAS = (
-    ("INFO", "claude-acct-info", ("Linux", "x64", "v26.12.1", "0.128.0", "600")),  # medida el 31-10
     ("CORREO", "claude-acct-correo", ("Linux", "x64", "v24.10.0", "0.126.0", "600")),
     ("EDANI", "claude-acct-edani", ("MacOS", "arm64", "v22.14.0", "0.128.0", "600")),
     ("WORK_PERSONAL", "claude-acct-work-personal", ("Linux", "arm64", "v26.2.0", "0.127.0", "900")),
@@ -70,7 +71,7 @@ def render(perfil: tuple[str, str, str, str, str], version: str = CLAUDE_CLI_VER
 
 
 def sync(texto: str, version: str = CLAUDE_CLI_VERSION) -> tuple[str, list[str]]:
-    """Sustituye los 8 bloques `headers:` anclados en su `CLAUDE_OAT_<CUENTA>`."""
+    """Sustituye los bloques `headers:` anclados en su `CLAUDE_OAT_<CUENTA>`."""
     cambios, cursor = [], 0
     for sufijo, dep_id, perfil in CUENTAS:
         ancla = f"api_key: os.environ/CLAUDE_OAT_{sufijo}"
@@ -94,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="sale 1 si el manifiesto no esta sincronizado")
     ap.add_argument("--write", action="store_true", help="reescribe los bloques del manifiesto")
-    ap.add_argument("--print", action="store_true", help="imprime los 8 fingerprints")
+    ap.add_argument("--print", action="store_true", help="imprime los fingerprints")
     args = ap.parse_args(argv)
 
     if args.print:

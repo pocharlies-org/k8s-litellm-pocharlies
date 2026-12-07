@@ -16,6 +16,10 @@
 
 Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
 
+**Bots de Orca** (DGX-2093): cada bot pide con su key (alias = nombre del bot) y los casos y agentes sueltos con
+`orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
+copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
+
 **`chatgpt-token-keeper`** (DGX-1053) es el renovador **canónico** del token OAuth de la cuenta ChatGPT Plus de Dani y el
 **único escritor** del Secret `litellm-chatgpt-token`: lo crea desde la semilla de 1Password (ExternalSecret
 `litellm-chatgpt-oauth`, item `litellm` campo `CHATGPT_OAUTH_AUTH_JSON`) y lo renueva con 72 h de margen sobre 240 h. Los pods
@@ -23,7 +27,8 @@ de `litellm` lo montan en solo lectura en `CHATGPT_TOKEN_DIR`: el provider `chat
 refresh token, así que dos réplicas renovando revocarían la sesión. Sin RWX/NFS (SC-381). Re-login: cabecera del fichero.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta, con
+**Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
+(la octava, info, se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
 su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
@@ -42,7 +47,8 @@ despachado por `Agent` pide el `model:` de git).
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
 (`PLAN_GATEWAY_TOKEN_<NOMBRE>`): **Studio** (dgx-infra, `control-nexus`) y **omnivoice** (k8s-ai, ns `llm`); galan no lo
 consume (cuelga de omnivoice). Depende de `session_router.draw_account` (selector), del panel (pesos `alibaba_account_weights`
-vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`litellm-alibaba-3` (las tres keys) y `plan-gateway-tokens`. Contrato
+vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2` (las dos keys del Token Plan desde la retirada
+de la tercera cuenta, DGX-2086) y `plan-gateway-tokens`. Contrato
 `dgx.alibaba.plan-gateway.v1`. El chat sigue yendo por el proxy :4000, nunca por el gateway.
 
 ## 2. Dependencias, en ambos sentidos
