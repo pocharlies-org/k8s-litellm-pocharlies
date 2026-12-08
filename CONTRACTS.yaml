@@ -886,6 +886,13 @@ contracts:
       `synapse` key — joins the sealed set like `skirmbooks-ui`: invoice text never
       reaches the cloud twin; with the resident busy it waits ahead of the batch at
       priority -10 instead. Guarded by tests/test_skirmbooks_no_fallback_contract.py.
+      ADDITIVE (SC-7517, 2026-12-08, Dani: «La visión siempre en local. Nunca a
+      Alibaba»): `jarvis` joins the sealed set. A Jarvis client with the camera on
+      sent 3,523 frames to `alibaba-q38-flash` in 6 h. The capacity valve no longer
+      diverts it (model-routing `overflow_exempt.keys`); the seal closes the other
+      path, TOOLING_FALLBACKS and the Router edge with the resident down: Jarvis
+      vision fails in plain sight instead of leaving the house. Guarded by
+      tests/test_jarvis_no_fallback_contract.py.
       Since 2026-09-25 it can be switched off at runtime, without a deploy,
       from the /inferencia panel (ALIBABA · TOKEN PLAN, field
       alibaba.tooling_fallback of /api/model-routing/config): off, the list is
