@@ -18,6 +18,9 @@
 #     servidas por el residente — válvula de presupuesto KV, 27-09-2026) y
 #     las claves de nacimiento `session-router:albind:<sid>` (SETNX, TTL 24 h:
 #     desde cuándo la sesión está ligada a Alibaba — regla de retorno).
+#     En la misma Valkey viven las concesiones de los topes de Orca
+#     (`orca-limites:*`, SC-7587), pero son de orca_limits.py: aquí solo se
+#     sanea su campo de config (_sanitize_orca_limites).
 #     Prohibido INCR/DECR/ZSET: no hay contador aquí. RELAJACIÓN DEL MANDATO
 #     (27-09-2026, lo pidió Dani): el HASH NO es un contador — cada entrada
 #     la ESCRIBE el propio pod que enruta (HSET, idempotente por sid, con su
@@ -487,6 +490,25 @@ def _sanitize_claude_gate(raw):
     }
 
 
+# SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
+# dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n}}. Enteros >= 0
+# (un bool no es entero); 0, ausente o inválido = sin tope, y ausente entero = todo sin tope. Aquí
+# solo se sanea; los hace cumplir orca_limits.py (Valkey con concesiones, espera de turno).
+def _orca_tope(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _sanitize_orca_limites(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+    return {
+        "por_mesa": _orca_tope(raw.get("por_mesa")),
+        "orca_total": _orca_tope(raw.get("orca_total")),
+        "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
+                         if isinstance(k, str) and k.strip() and _orca_tope(v)},
+    }
+
+
 def _key_alias(data):
     """Alias de la virtual key que hizo la petición (metadata o litellm_metadata,
     según la ruta — mismo criterio que _claude_class). None si no hay."""
@@ -544,6 +566,7 @@ DEFAULT_CONFIG = {
     "alibaba_return_after_s": DEFAULT_ALIBABA_RETURN_AFTER_S,
     "bot_keys": list(DEFAULT_BOT_KEYS),
     "claude_accounts": {},
+    "orca_limites": _sanitize_orca_limites(None),
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -805,6 +828,7 @@ def _sanitize(raw):
         if isinstance(bots, list) else list(DEFAULT_BOT_KEYS)
     )
     config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
+    config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     return config
 
 

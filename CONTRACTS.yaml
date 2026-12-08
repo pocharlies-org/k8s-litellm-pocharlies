@@ -529,6 +529,18 @@ contracts:
       claude_accounts (0-100; ausente o basura = 100, sin tope propio). Solo
       cuenta para modelos Fable: la cuenta con seven_day_fable vigente
       (dgx.litellm.claude-quota.v1) >= salto_fable pasa de salto. Sin .vN+1.
+      2026-12-08 (SC-7587, Dani): campo ADITIVO orca_limites =
+      {"por_mesa": n, "orca_total": n, "modelos_pago": {"<model_name>": n}}:
+      topes de peticiones EN VUELO de Orca (dgx.orca.mesa-header.v1) por mesa,
+      de Orca entera y por modelo FINAL (tras session_router; claves =
+      model_name de LiteLLM). Enteros >= 0; un bool, un negativo, un float o
+      basura = 0; 0 = sin tope; ausente = todo sin tope (el default, sin I/O).
+      Lo sanea session_router._sanitize_orca_limites y lo hace cumplir
+      orca_limits.py con concesiones caducables en litellm-valkey: por encima
+      de un tope la peticion espera turno (hasta 600 s) y entonces 429. Un
+      cambio del panel lo ven al instante las peticiones nuevas y, las que ya
+      esperan, en su siguiente despertar. Sin .vN+1. Productor: dgx-infra
+      (panel). Pinned by tests/test_orca_limits_contract.py.
       Con DGX-1099 tambien cambia lo que hace session_plans[sid]=claude (y
       default_plan/sticky=claude): si la key de la peticion tiene cuentas en
       claude_accounts, el residente se reescribe a SESSION_ROUTER_CLAUDE_PLAN_MODEL
@@ -1091,6 +1103,31 @@ contracts:
       dgx.model-routing.config.v1): no 403 on an explicit alibaba-* and no disable_fallbacks seal. Every other role
       keeps the switch. Forgeable like the class header: it only widens that one exception. Pinned by
       tests/test_session_routing_contract.py::test_el_rol_it_de_la_compania_conserva_alibaba_con_el_interruptor_apagado.
+  - id: dgx.orca.mesa-header.v1
+    # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
+    kind: schema
+    value: x-orca-mesa
+    role: consumer
+    files:
+      - k8s/manifest.yaml
+      - tests/test_orca_limits_contract.py
+    status: active
+    note: >-
+      2026-12-08 (SC-7587, Dani: topes de concurrencia de Orca configurables en el panel). Request header
+      stamped by the Orca claude shim (k8s-orca-pocharlies k8s-paseo/configmap-shim-claude.yaml, PR #81,
+      2af7fb2f) on every request Orca sends: value = the mesa name in lowercase (`cto`, `tech-lead`,
+      `supervisor`…) or `worker` for the workers a mesa launches. orca_limits.py (ConfigMap litellm-config,
+      imported by the strip_params hook) reads it like x-company-rol (case-insensitive key from headers,
+      metadata.headers or litellm_metadata.headers; value stripped and lowercased) and counts the request
+      against the `orca_limites` of dgx.model-routing.config.v2: por_mesa per mesa (not `worker`),
+      orca_total across all of Orca, modelos_pago per FINAL model. A request whose virtual key is a mesa's
+      own key (dgx.litellm.virtual-key.orca-bots.v1, env LITELLM_ORCA_MESA_KEYS) counts as that mesa with
+      or without the header, so a mesa cannot skip its cap by dropping it. A value that is not a name
+      ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key = not Orca: neither counted
+      nor held (Dani's chats, Paseo, Hermes). Over a cap the request WAITS its turn (woken by a release, up
+      to 600 s) and then gets 429 with the cap that held it. Forgeable by any keyed client: the only effect
+      is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
+      a real Valkey, tests/integration/orca_limits_valkey.py.
   - id: dgx.litellm.refusal-probe-stamp.v1
     # Claves que el hook escribe en spend_logs_metadata de LiteLLM_SpendLogs y
     # que lee por SQL el panel de refusal. Mismo kind que class-header: es una
@@ -1558,7 +1595,7 @@ contracts:
   - id: dgx.litellm.virtual-key.orca-bots.v1
     # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
     # en las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y
-    # LITELLM_CHATGPT_ALLOWED_KEYS) y en priority_by_alias.
+    # LITELLM_CHATGPT_ALLOWED_KEYS), en priority_by_alias y en LITELLM_ORCA_MESA_KEYS.
     kind: allowlist
     value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
     anchor: orca-atlantic,pm,plataforma,ops,Supervisor
@@ -1582,6 +1619,12 @@ contracts:
       (07-12-2026, Dani): los mismos alias entran en
       LITELLM_CHATGPT_ALLOWED_KEYS, para que el Codex de cada bot pueda pedir
       los `gpt-*` (medido: `pm` recibia el mismo 403 que `orca-atlantic`).
+      SC-7587 (08-12-2026, Dani): la misma lista va en LITELLM_ORCA_MESA_KEYS
+      (orca_limits.py): una peticion con la key de un bot cuenta como esa mesa
+      (alias en minusculas) en los topes de Orca aunque no traiga x-orca-mesa
+      (dgx.orca.mesa-header.v1). Un bot fuera de esa env solo cuenta por la
+      cabecera. tests/test_orca_limits_contract.py exige que la env sea
+      exactamente este value.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
