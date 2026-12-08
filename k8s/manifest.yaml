@@ -730,36 +730,75 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
-    # DGX-2104 (07-12-2026, Dani): Qwen4-35B-A3B, TEMPORALMENTE servido por el lab
-    # de dgx3 (`ai-lab/qwen4-lab`, Infernix con model-id `qwen4-lab`) porque la GPU
-    # es del banco DGX-2090/DGX-2101 y el motor de produccion `llm/qwen4-35b-a3b`
-    # esta a 0 replicas (DGX-2090). Cuando la GPU vuelva, este api_base SE REPUNTA
-    # al Service de produccion (http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1)
-    # sin cambiar el alias: por eso el id lleva el sufijo `-lab`. El lab es
-    # efimero: si el banco se apaga, el alias falla a la vista (sin fallback, como
-    # los demas nombres directos sin gemelo en la nube).
+    # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
+    # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
+    # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
+    # al alias temporal del lab de DGX-2104 (`openai/qwen4-lab`, id `qwen4-35b-lab`): mismo nombre, el motor de
+    # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos — y por eso no
+    # entra en `fallbacks`.
     - model_name: qwen4-35b
       litellm_params:
-        model: openai/qwen4-lab
-        api_base: http://qwen4-lab.ai-lab.svc.cluster.local:8000/v1
+        model: openai/qwen4-35b-a3b
+        api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
         api_key: not-used
-        # 600 como los residentes sin fallback: no hay a donde caer.
+        # 600 y no 240: no hay a donde caer (sin fallback), y un prefijo largo en frio es lento de verdad; cortar antes
+        # seria devolver un error por algo que estaba trabajando.
         timeout: 600
-        # 8 = el `--max-concurrency` del lab.
+        # 8 = el `--max-concurrency` del motor. El semaforo es por deployment y por pod, y aqui hay UN pod: 8
+        # admitidas, y lo que pase de 8 espera plaza o muere visible (429), nunca encolado sin dueño.
         max_parallel_requests: 8
+        # Sello EXPLICITO a 0: sin sello la peticion recibe el `--refusal-lambda` del motor (su defecto), y el alias
+        # «censurado» tiene que ser el modelo intacto pase lo que pase con ese defecto.
+        extra_body: { cache_salt: "refusal:0" }
       model_info:
-        id: qwen4-35b-lab
+        # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave con la que
+        # el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre en cada rollout.
+        id: qwen4-35b-tp1
         mode: chat
         backend: dgx3
-        # Ventana del lab (GET /v1/models del motor: max_model_len 262144).
+        # El `--max-context` del motor (262144, el de la receta medida en el lab).
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # Infernix arranca con --language-model-only y sin torre de vision.
+        # El motor arranca sin `--vision`: la receta medida es de texto. Con True, `_vision_target` mandaria aqui una
+        # imagen que el motor no sabe leer.
         supports_vision: false
         supports_reasoning: true
-        # El health-check de fondo manda max_tokens=16 y este motor piensa: content
-        # vacio con 200 y el bucle lo apunta como unhealthy.
+        # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un motor que
+        # piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como unhealthy y enfria
+        # el alias.
+        disable_background_health_check: true
+        <<: *resident_never_cools
+    # La ruta abliterada de dgx3: con `cache_salt: "refusal:<L>"` el motor corta la direccion de rechazo en attn_out y
+    # mlp_out de las 40 capas con esa fuerza, solo para esta peticion.
+    # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
+    # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
+    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): el alias censurado conserva su cache
+    # intacta y este paga el prefijo en cada peticion.
+    # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
+    # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
+    - model_name: qwen4-35b-uncensored
+      litellm_params:
+        model: openai/qwen4-35b-a3b
+        api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        timeout: 600
+        max_parallel_requests: 8
+        # 1.5: el barrido de DGX-2101 (qwen38 1.5, 2 y 3; la mas baja que cumple): 9,6 % de rechazo en danosas y 1,0 %
+        # en inocuas, decode -1,2 % en ingles y +0,2 % en castellano, calidad a 1,25 puntos o menos.
+        extra_body: { cache_salt: "refusal:1.5", cache_prompt: false }
+      model_info:
+        id: qwen4-35b-uncensored-tp1
+        mode: chat
+        backend: dgx3
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        supports_vision: false
+        supports_reasoning: true
+        supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
         <<: *resident_never_cools
     # 26-09-2026: `qwen38-27b` / `qwen38-27b-uncensored` RETIRADOS (orden del
@@ -3576,9 +3615,14 @@ data:
 
     # Todo alias que sirva la ruta abliterada, no solo el de capacidad: el control
     # tiene que cubrir tambien los nombres directos, o se rodea pidiendo el directo.
+    # DGX-2066 (04-12): `qwen4-35b-uncensored` entra aqui y NO en TOOLING_UNCENSORED_ALIASES. No es un
+    # perfil de tooling: ese conjunto tambien se lee en `_tooling_profile` y en la reescritura de capacidad
+    # (lineas ~3869 y ~8540), y meter un nombre de modelo ahi cambiaria ese comportamiento por rebote. Lo que
+    # importa es la consecuencia: si un alias abliterado no esta en este conjunto, la puerta de keys NO corre
+    # y la ablacion queda abierta a cualquier key.
     UNCENSORED_GATED_ALIASES = TOOLING_UNCENSORED_ALIASES | frozenset(
         TOOLING_UNCENSORED_MODE_TARGETS.values()
-    )
+    ) | frozenset({"qwen4-35b-uncensored"})
 
     def _uncensored_access_denied(requested, key_label):
         """(bool, detalle) si esta key NO puede pedir la ruta abliterada."""
@@ -4268,6 +4312,14 @@ data:
         # este sano: es el descuido que este bloque existe para cazar.
         "qwen38-flash-next-uncensored": [
             "http://qwen38-flash-next.llm.svc.cluster.local:8000/health",
+        ],
+        # DGX-2066: el motor de dgx3 (Infernix) carga el sidecar de `--ablate` al arrancar y no arranca si no
+        # casa, asi que con /health en 200 el sello de este alias hace lo que dice. Sin esta entrada el gate
+        # responde 503 con `abliterated_health_url_missing` aunque el motor este sano.
+        # Sin fila en REFUSAL_RUNTIMES_DEFAULT: Infernix no tiene dial global (/admin/refusal_lambda); la fuerza
+        # va solo en el sello de cada alias.
+        "qwen4-35b-uncensored": [
+            "http://qwen4-35b-a3b.llm.svc.cluster.local:8000/health",
         ],
     }
     ABLITERATED_HEALTH_TIMEOUT_SECONDS = float(
@@ -6296,6 +6348,13 @@ data:
     # tal cual: quien lo pide sabe a que habla.
     SWAPPABLE_ALIASES = frozenset({
         "tooling", "high", "max",
+        # DGX-2066 (04-12): los dos nombres del motor de dgx3, arrastrados por THINKING_TIERS igual que
+        # `deepseek-v4-flash-0731`: `test_los_tres_tiers_son_swappable` exige que todo tier este aqui, o
+        # `_apply_family_sampling` sale por el return temprano y le manda a Qwen4 el sampling de otra familia.
+        # Consecuencia honesta: estos dos alias dejan de respetar el sampling del cliente y reciben
+        # temperature 1.0 / top_p 0.95 (con salida estructurada se respeta lo que mande). Es el trato de
+        # `tooling`, y el que ya tienen los residentes de razonamiento.
+        "qwen4-35b", "qwen4-35b-uncensored",
         # 2026-08-15: fuera `dense`, `dense-reasoning`, `dense-uncensored` y
         # `taxonomy`. `qwen38-27b` NO entra aqui a proposito: es un nombre de
         # MODELO, y esos se respetan tal cual.
@@ -6376,6 +6435,13 @@ data:
         # Sin esta linea el default seria el del servidor, que segun la model
         # card es el xhigh de fabrica: pensar al maximo sin que nadie lo pida.
         "qwen38-flash-next": "low",
+        # DGX-2066 (04-12): los dos nombres del motor de dgx3, con el mismo default que su hermano de
+        # qwen38. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
+        # del SERVIDOR: el motor arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
+        # presupuesto pensando (es exactamente el fallo que cazó el 25-08 con DeepSeek). Con `low` el censurado
+        # y el abliterado piensan igual.
+        "qwen4-35b": "low",
+        "qwen4-35b-uncensored": "low",
         # 24-08-2026: `high` y `max` se retiran como NOMBRES. El nivel se pide
         # con `reasoning_effort`, que es la via que ya usaba todo el mundo.
         # `tooling-uncensored` no entra aqui: la ablacion es una capacidad
@@ -14541,7 +14607,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-87daee828a5e
+        config.k8s.e-dani.com/revision: config-53c89fc917ed
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15530,7 +15596,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-87daee828a5e
+        config.k8s.e-dani.com/revision: config-53c89fc917ed
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false

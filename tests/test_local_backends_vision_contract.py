@@ -63,6 +63,10 @@ ALIAS_LOCALES = {
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
+    # DGX-2066 (08-12): los dos nombres del motor de dgx3 (Infernix). Declaran que NO ven: el motor arranca sin
+    # --vision porque la receta medida es de texto; la torre se enciende con su propia fila de bench.
+    "qwen4-35b",
+    "qwen4-35b-uncensored",
 }
 
 

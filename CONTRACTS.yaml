@@ -492,6 +492,16 @@ contracts:
       sin ligadura sticky (decision `burst_alibaba`, o
       `burst_alibaba_degradado` si Alibaba esta en cooldown). Sellada
       (company.alibaba=false), `-uncensored` y alibaba.overflow=false ganan.
+      Since 2026-12-08 (DGX-2066) the routing surface gains a second local
+      backend, on dgx3: `qwen4-35b` and `qwen4-35b-uncensored` (model
+      `qwen4-35b-a3b`, Infernix on one GB10). `qwen4-35b` already existed
+      pointing at the dgx3 lab (DGX-2104, id `qwen4-35b-lab`); it now points at
+      the production Service with id `qwen4-35b-tp1`. Additive: no alias
+      renamed or removed, no field of this config changed shape. Both declare
+      `supports_vision: false` (the engine starts without `--vision`) and
+      `max_input_tokens` 262144, its `--max-context`. Neither has a fallback
+      chain, so a dashboard that shows "degradable" per alias must read
+      `fallbacks`, not infer it from the name.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -1020,6 +1030,16 @@ contracts:
       `completion_tokens` arrives it wins and the window resets (the scales
       differ). It never replaces `completion_tokens`. Pinned by
       tests/test_active_request_metrics_contract.py.
+      Since 2026-12-08 (DGX-2066) there is a SECOND abliterated backend, on dgx3:
+      `qwen4-35b` (seal `refusal:0`) and `qwen4-35b-uncensored` (seal
+      `refusal:<lambda>`, its own measured lambda, NOT the 1.0 of
+      qwen38-flash-next-uncensored — two refusal directions on two different bases).
+      The engine is Infernix: it reads the same seal per request but has no global
+      dial (/admin/refusal_lambda), so it has NO row in REFUSAL_RUNTIMES_DEFAULT: the
+      panel does not dial it and its requests carry no `refusal_lambda` /
+      `refusal_runtime` in spend_logs_metadata (the alias name says which seal it
+      went with). The abliterated alias has no fallback chain and answers 503 when
+      its engine is not healthy. Additive: no field renamed or removed.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema
