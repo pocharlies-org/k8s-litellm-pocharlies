@@ -50,11 +50,12 @@ sys.modules.setdefault("litellm", types.ModuleType("litellm"))
 sys.modules.setdefault("litellm.proxy", types.ModuleType("litellm.proxy"))
 sys.modules["litellm.proxy.proxy_server"] = proxy_server
 
-# El registro REAL de produccion tiene un solo runtime desde que se retiro
-# DeepSeek (2026-09-01). El mecanismo sigue siendo N-runtime, y sus invariantes
-# --que cada uno sella SU lambda, con su cache y su TTL, sin contaminar al
-# otro-- necesitan dos para poder fallar. Se inyecta el segundo por el override
-# de entorno, que es la via soportada. El registro de verdad se fija aparte, en
+# El registro REAL de produccion tiene dos runtimes desde DGX-852, los dos del
+# MISMO modelo y con la misma lambda (1.0). El mecanismo es N-runtime, y sus
+# invariantes --que cada uno sella SU lambda, con su cache y su TTL, sin
+# contaminar al otro-- necesitan dos con lambdas distintas para poder fallar.
+# Se inyectan por el override de entorno, que es la via soportada. El registro
+# de verdad se fija aparte, en
 # `test_el_registro_real_de_produccion_es_el_backend_con_capa`, que lee
 # REFUSAL_RUNTIMES_DEFAULT sin override.
 SYNTH = [
