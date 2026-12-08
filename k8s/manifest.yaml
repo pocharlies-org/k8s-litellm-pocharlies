@@ -352,6 +352,7 @@ data:
         api_key: not-used
       model_info:
         mode: audio_speech
+        health_check_voice: narrador_zodiaco_es
     - model_name: tts-1               # OpenAI-SDK-compatible alias -> same OmniVoice backend
       litellm_params:
         model: openai/omnivoice
@@ -359,6 +360,7 @@ data:
         api_key: not-used
       model_info:
         mode: audio_speech
+        health_check_voice: narrador_zodiaco_es
     # ── RESIDENTES LOCALES: ESTATICOS DESDE 2026-08-18 ──────────────────────────
     #
     # Hasta hoy estos alias NO estaban aqui: los registraba en runtime el
@@ -14533,7 +14535,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-65bce9bcd7d9
+        config.k8s.e-dani.com/revision: config-ec0bd4680853
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15522,7 +15524,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-65bce9bcd7d9
+        config.k8s.e-dani.com/revision: config-ec0bd4680853
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
