@@ -1587,7 +1587,7 @@ contracts:
   - id: dgx.litellm.virtual-key.orca-bots.v1
     # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
     # en las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y
-    # LITELLM_CHATGPT_ALLOWED_KEYS) y en priority_by_alias.
+    # LITELLM_CHATGPT_ALLOWED_KEYS), en priority_by_alias y en LITELLM_ORCA_MESA_KEYS.
     kind: allowlist
     value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
     anchor: orca-atlantic,pm,plataforma,ops,Supervisor
