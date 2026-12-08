@@ -1,6 +1,6 @@
 """19-10-2026: la familia residente NUNCA aparca en el Router. Router REAL de la imagen pineada.
 
-El model_list y el router_settings salen del manifiesto (no copiados): los `-tpN` del residente,
+El model_list y el router_settings salen del manifiesto (no copiados): los cuatro gemelos `-tpN`,
 `correo-clasificador` y los perfiles `tooling`. Cada fallo pasa por los dos caminos del Router que
 pueden aparcar una deployment, con los mismos `cooldown_time` que usa en produccion:
   1. el fallo de la llamada (`Router.deployment_callback_on_failure`): `cooldown_time` de la deployment;
@@ -22,8 +22,9 @@ from litellm.router_utils.router_callbacks.track_deployment_metrics import (
 )
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-# DGX-2066 (04-12-2026): los `-tp1` de dgx3 se retiraron; queda el par TP=2.
-FAMILIA = ("qwen38-flash-next-tp2", "qwen38-flash-next-uncensored-tp2", "correo-clasificador")
+FAMILIA = ("qwen38-flash-next-tp2", "qwen38-flash-next-tp1",
+           "qwen38-flash-next-uncensored-tp2", "qwen38-flash-next-uncensored-tp1",
+           "correo-clasificador")
 VECES = 60
 
 

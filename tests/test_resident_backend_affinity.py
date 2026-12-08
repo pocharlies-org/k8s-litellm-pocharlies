@@ -345,20 +345,30 @@ def test_el_hook_encadena_los_dos_filtros_y_estampa_antes_de_priority():
     assert stamp < STRIP_SRC.index("apply_priority", stamp), "el sid tiene que estar antes de priority"
 
 
-def test_cada_alias_del_residente_tiene_un_solo_motor():
-    """DGX-2066 (04-12-2026, Dani): el TP=1 de dgx3 se retira y cada alias de la
-    familia vuelve a un solo deployment, el del par TP=2 (id `-tp2`, 5 por pod)."""
+def test_los_gemelos_del_residente_solo_difieren_en_el_motor():
+    """El TP=1 es el MISMO modelo con el MISMO sello `refusal:λ`, el MISMO timeout
+    y el MISMO cooldown: se heredan por ancla YAML. Un valor explicito puesto en
+    un gemelo y no en el otro es exactamente como dos nombres dejan de significar
+    lo mismo, y aqui se ve."""
     por_alias = {}
     for e in _config()["model_list"]:
         if e["model_name"] in FAMILIA:
             por_alias.setdefault(e["model_name"], []).append(e)
-    assert set(por_alias) == set(FAMILIA)
     for alias, entradas in por_alias.items():
-        assert len(entradas) == 1, f"{alias}: {len(entradas)} motores"
-        (e,) = entradas
-        assert e["model_info"]["id"].endswith("-tp2"), e["model_info"]["id"]
-        assert e["litellm_params"]["max_parallel_requests"] == 5
-        assert "qwen38-flash-next.llm.svc" in e["litellm_params"]["api_base"]
+        assert len(entradas) == 2, f"{alias} no tiene sus dos motores"
+        a, b = entradas
+        pa, pb = dict(a["litellm_params"]), dict(b["litellm_params"])
+        ia, ib = dict(a["model_info"]), dict(b["model_info"])
+        assert pa.pop("api_base") != pb.pop("api_base"), f"{alias}: los dos al mismo Service"
+        assert ia.pop("id") != ib.pop("id"), f"{alias}: los dos gemelos con el mismo id"
+        assert ia.pop("backend") != ib.pop("backend"), f"{alias}: los dos en el mismo nodo"
+        # DGX-897: el tope por pod es lo otro que cambia, el `--max-num-seqs` de cada motor
+        # entre las dos replicas del proxy (TP=2 10, TP=1 5 — DGX-1291; antes 8 y 5, DGX-955h).
+        topes = {a["model_info"]["id"][-3:]: pa.pop("max_parallel_requests"),
+                 b["model_info"]["id"][-3:]: pb.pop("max_parallel_requests")}
+        assert topes == {"tp2": 5, "tp1": 3}, f"{alias}: topes por pod {topes}"
+        assert pa == pb, f"{alias}: litellm_params divergen entre gemelos"
+        assert ia == ib, f"{alias}: model_info diverge entre gemelos"
 
 
 def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
@@ -368,21 +378,24 @@ def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
     con_id = [i for i in ids if i]
     assert len(con_id) == len(set(con_id)), f"ids duplicados: {con_id}"
     gemelos = [i for i in con_id if i.endswith(GEM)]
-    # DGX-2066 (04-12): cuatro, no dos. El par de dgx3 (`qwen4-35b-tp1` y su abliterado) se suma al del
-    # TP=2: son motores distintos y la regla es que ningun id se repita, no que haya solo una pareja.
-    assert len(gemelos) == 4, gemelos
+    # DGX-2131 (08-12): seis. El par del TP=2, el gemelo TP=1 de qwen38 en dgx3 (DGX-852, vuelve como modo de
+    # dgx3_mode) y el par de Qwen4 en dgx3 (`qwen4-35b-tp1` y su abliterado): motores distintos, ningun id repetido.
+    assert len(gemelos) == 6, gemelos
     assert "correo-clasificador" in con_id     # y el clasificador, clavado a SI
 
 
-def test_el_despliegue_no_apunta_la_valvula_al_tp1_retirado():
-    """DGX-2066: sin env la valvula lee su default, el /metrics del par TP=2; un env
-    que volviera a listar el TP=1 de dgx3 sumaria un motor que ya no existe."""
+def test_la_url_de_metricas_del_despliegue_son_las_dos_del_pool():
+    """El env es la verdad del cluster: si solo lista el TP=2, la valvula ve la
+    mitad de la capacidad y desvia a Alibaba con el residente a medio usar."""
     docs = [d for d in yaml.safe_load_all(MANIFEST.read_text()) if d]
     deploy = next(d for d in docs
                   if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
     env = {e["name"]: e.get("value", "") for e in deploy["spec"]["template"]["spec"]
            ["containers"][0]["env"]}
-    assert "-tp1." not in env.get("SESSION_ROUTER_VLLM_METRICS_URL", "")
+    urls = [u.strip() for u in env["SESSION_ROUTER_VLLM_METRICS_URL"].split(",") if u.strip()]
+    assert len(urls) == 2, urls
+    assert all(u.endswith("/metrics") for u in urls)
+    assert any("-tp1." in u for u in urls), "falta el TP=1"
 
 
 # ── DGX-974: las nuevas, al motor con mas plazas libres ──────────────────────
@@ -401,11 +414,7 @@ def _con_motor(deps):
 
 
 def _carga(pod, tp2, tp1, edad=0.0):
-    """Lo que leyo el sondeo de cada motor, (en marcha, en cola), hace `edad` s.
-
-    DGX-2066: produccion tiene un solo motor; el reparto se prueba sobre el pool
-    de dos que lo motivo (DGX-974), con sus topes de entonces (10 y 5)."""
-    pod.VLLM_METRICS_URLS, pod.VLLM_SLOTS = (URL_TP2, URL_TP1), (10, 5)
+    """Lo que leyo el sondeo de cada motor, (en marcha, en cola), hace `edad` s."""
     t = pod.time.monotonic() - edad
     pod._vllm_by_url.update({URL_TP2: (tp2[1], tp2[0], t), URL_TP1: (tp1[1], tp1[0], t)})
     pod._claims_since_read.clear()

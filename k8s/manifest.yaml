@@ -590,8 +590,50 @@ data:
         # `health_check_skip_disabled_background_models`: un `GET /health` a mano
         # sigue sondeando de verdad (y ese si puede llevar effort/max_tokens a mano).
         disable_background_health_check: true
-    # DGX-2066 (04-12-2026, Dani): el gemelo TP=1 de dgx3 (DGX-852) se retira: dgx3 pasa
-    # entero a Qwen4-35B-A3B y `qwen38-flash-next` vuelve a ser solo el par TP=2.
+    # ── DGX-852: el gemelo TP=1 del residente (dgx3, 14-10-2026) ──────────────
+    #
+    # DGX-2131 (08-12-2026, Dani): DGX-2066 lo retiro y vuelve tal cual, como uno de los
+    # tres modos de dgx3_mode (qwen38-flash-next | Qwen4-35B-A3B | creative, boton de
+    # Fleet). Fuera de ese modo el worker de dgx3 esta a 0: /metrics mudo, `live_backends`
+    # lo saca del reparto y sus sesiones mudan al TP=2, como en cada ventana creative.
+    #
+    # El MISMO modelo en otro motor: `--served-model-name qwen38-flash-next`, el
+    # mismo sello `refusal:λ` y el mismo `/admin/refusal_lambda`, pero cache de
+    # prefijo APARTE. Por eso existe `session_router.resident_backend_filter`:
+    # clava cada conversacion a UN de los dos (alternarlos re-prefria el contexto
+    # entero, 25-30 s medidos a 64K) y manda las NUEVAS al motor con mas plazas
+    # libres en ese momento (DGX-974, 16-10); con empate o sin lectura de /metrics,
+    # por capacidad `tp2=3,tp1=1` (DGX-950; la capacidad es ~3,2M de tokens KV y
+    # 16 secuencias frente a ~1,0M y 8).
+    #
+    # `litellm_params` y `model_info` por ANCLA con su gemelo -- no copiados --
+    # y pisando aqui lo unico que cambia de verdad: `api_base` al Service PROPIO
+    # del TP=1 (los Services `qwen38-flash-next`, `-head` y `tooling` siguen
+    # apuntando solo al head TP=2: dos motores detras de un mismo Service
+    # partirian la conversacion otra vez, que es justo lo que se retiro del
+    # Service de pool el 18-08) y el `id`, la llave del pin y del cooldown.
+    #
+    # Ninguno de los dos gemelos aparca en el Router (`&resident_never_cools`): un
+    # motor caido sale de la rotacion por `live_backends` (/metrics mudo) y las
+    # sesiones clavadas a el mudan por `resident_backend_filter`. La sonda de fondo
+    # sigue sin pinta aqui: `disable_background_health_check: true` se hereda con el
+    # ancla (los dos gemelos, o el bucle de LiteLLM sigue gastando inferencias que no
+    # informan de nada).
+    #
+    # El semaforo se pisa aqui (DGX-955h, 18-10): `max_parallel_requests: 3`, 6
+    # entre las dos replicas del proxy, para 5 slots de ejecucion del TP=1
+    # (`--max-num-seqs 5`): la sexta encola dentro del motor. El ancla lleva 4
+    # (8, el `--max-num-seqs` del TP=2). Se cambia en esta entrada, NUNCA en el
+    # ancla.
+    - model_name: qwen38-flash-next
+      litellm_params:
+        <<: *qwen38_resident_params
+        api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
+        max_parallel_requests: 3
+      model_info:
+        <<: *qwen38_resident_info
+        id: qwen38-flash-next-tp1
+        backend: dgx3
     # ── `correo-clasificador`: el residente con un respaldo que SI llega a tiempo ──
     #
     # 13-10-2026 (DGX-874, epica DGX-869). El clasificador de correo de Synapse (adapter de
@@ -730,6 +772,22 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
+    # DGX-852: gemelo TP=1 del abliterado (dgx3). Mismo sello `refusal:1.0`,
+    # mismo `timeout: 600`, otro motor y otra cache: lo que clava la conversacion
+    # a un servidor es `session_router.resident_backend_filter`, y `qwen38-flash-
+    # next-uncensored` esta en RESIDENT_FAMILY, asi que entra en el pin igual que
+    # su pareja censurada. El ancla se comparte a proposito: si manana cambia el
+    # sello o el tope, cambian los DOS, que es la unica forma de que
+    # «abliterado» siga significando lo mismo en las dos maquinas.
+    - model_name: qwen38-flash-next-uncensored
+      litellm_params:
+        <<: *qwen38_uncensored_params
+        api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
+        max_parallel_requests: 3  # DGX-955h: 6 entre las dos replicas para 5 del TP=1 (la sexta encola en el motor)
+      model_info:
+        <<: *qwen38_uncensored_info
+        id: qwen38-flash-next-uncensored-tp1
+        backend: dgx3
     # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
@@ -3405,6 +3463,7 @@ data:
     TOOLING_MODE_COMPONENTS = {
         "llm-tp": (
             (("dgx1", "deepseek-worker"), ("dgx2", "deepseek-head")),
+            (("dgx3", "qwen38-worker-dgx3"),),
         ),
         "creative": ((("dgx1", "dense-uncensored"),),),
     }
@@ -4310,7 +4369,6 @@ data:
     # mandar la peticion (y el pin de backend la lleva al sano, ver
     # session_router.resident_backend_filter). Condene solo si NINGUNA contesta
     # -- el mismo criterio que el watchdog del cron con sus dos perfiles.
-    # DGX-2066 (04-12-2026): el TP=1 de dgx3 se retiro; queda una URL por destino.
     ABLITERATED_HEALTH_URLS = {
         # 26-09-2026: fuera `qwen38-27b-uncensored` con su alias del model_list.
         # Sin esta entrada _abliterated_target_ready devuelve
@@ -4318,6 +4376,7 @@ data:
         # este sano: es el descuido que este bloque existe para cazar.
         "qwen38-flash-next-uncensored": [
             "http://qwen38-flash-next.llm.svc.cluster.local:8000/health",
+            "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/health",
         ],
         # DGX-2066: el motor de dgx3 (Infernix) carga el sidecar de `--ablate` al arrancar y no arranca si no
         # casa, asi que con /health en 200 el sello de este alias hace lo que dice. Sin esta entrada el gate
@@ -4635,6 +4694,19 @@ data:
             # con la lambda de TP=2 y el panel no podia hablar con el segundo
             # dial. Los dos matches son ahora sufijos de host distintos.
             "api_base_match": "qwen38-flash-next.llm.svc",
+            "on_lambda": 1.0,
+        },
+        {
+            # DGX-852 (14-10-2026): el TP=1 de dgx3. Es el MISMO modelo con la
+            # MISMA capa rank-1 y su propio `/admin/refusal_lambda`, o sea que
+            # tiene dial propio: con un solo registro, conmutar el dial del
+            # residente dejaria al otro motor con el valor viejo mientras el
+            # panel dice que los dos estan en la misma lambda.
+            "key": "qwen38-flash-next-tp1",
+            "label": "Qwen3.8-Flash-Next (TP=1, dgx3)",
+            "admin_url": "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000"
+                         "/admin/refusal_lambda",
+            "api_base_match": "qwen38-flash-next-tp1.llm.svc",
             "on_lambda": 1.0,
         },
     ]
@@ -9412,7 +9484,8 @@ data:
     VLLM_METRICS_URLS = tuple(
         u.strip() for u in os.environ.get(
             "SESSION_ROUTER_VLLM_METRICS_URL",
-            "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics",
+            "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,"
+            "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics",
         ).split(",") if u.strip()
     )
     VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", RESIDENT_MODEL)
@@ -9434,9 +9507,6 @@ data:
     # DGX-1291 (25-10-2026, Dani): 8,5 -> 10,5 con el TP=2 a 10 secuencias a prueba con
     # auditoría a 24 h (k8s-ai-pocharlies#217); el desborde salta a 15 y `local_slots` del
     # panel con él — manda el menor, así que con el 13 viejo las 3 plazas nuevas no se usan.
-    # DGX-2066 (04-12-2026, Dani): 10,5 -> 10. dgx3 sale del pool (pasa a Qwen4-35B-A3B):
-    # el desborde salta a las 10 del TP=2 y el `local_slots` del panel, si sigue en 15,
-    # queda por encima (manda el menor).
 
 
     def _parse_slots(raw):
@@ -9446,7 +9516,7 @@ data:
             return ()
 
 
-    VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10"))
+    VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
     _vllm_up = {}  # url -> time.monotonic() de su ultima lectura buena de /metrics
     # DGX-974: la ultima lectura de CADA motor, url -> (waiting, running, read_at), y
     # cuantas peticiones nuevas le ha dado ESTE pod desde esa lectura: el reparto de
@@ -11621,8 +11691,6 @@ data:
     # re-prefría el contexto entero (25-30 s medidos a 64K). Criterio de Dani: UN
     # solo pool, cada conversacion clavada a UN backend, y las nuevas repartidas por
     # capacidad.
-    # DGX-2066 (04-12-2026): el TP=1 de dgx3 se retiro y el pool queda con un solo
-    # backend (tp2); el filtro se conserva tal cual para cuando vuelva un segundo motor.
     #
     # Espejo de `alibaba_account_filter` con estado PROPIO: otra familia de claves,
     # otros pesos y otro TTL. No se cruzan nunca — la misma sid puede vivir en la
@@ -12511,6 +12579,8 @@ data:
     # en su tarjeta y el panel no podia cruzarlas con la cola de su motor.
     SERVER_BY_SERVICE = {
         "qwen38-flash-next": "qwen38-flash-next-head",
+        # DGX-906: el TP=1 de dgx3 del 2+1; sin el, sus peticiones salian «not attributed».
+        "qwen38-flash-next-tp1": "qwen38-flash-next-worker-dgx3",
     }
 
 
@@ -15018,7 +15088,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b916c06eaad5
+        config.k8s.e-dani.com/revision: config-a743f8a04959
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15161,6 +15231,15 @@ spec:
             # desvío pero no lo evita. Quien no debe desviarse nunca es el
             # interactivo: para eso está `overflow_exempt` (panel), no T.
             - { name: SESSION_ROUTER_WAIT_TOLERANCE_S, value: "20" }
+            # DGX-852 (14-10-2026): el residente es 2+1 — dos vLLM independientes
+            # sirviendo el mismo modelo. La válvula de cola y el presupuesto de KV
+            # se leen en TODOS los backends y se SUMAN (el env admite lista por
+            # comas): con una sola URL el TP=1 de dgx3 sería invisible para el
+            # router, que creería que el pool tiene 3,2M de KV y 16 secuencias
+            # cuando son 4,2M y 24. Si un backend deja de responder, la suma se
+            # hace con lo que contesta: el presupuesto APRIETA hacia Alibaba, que
+            # es la dirección segura.
+            - { name: SESSION_ROUTER_VLLM_METRICS_URL, value: "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics" }
             - name: LITELLM_MASTER_KEY
               valueFrom: { secretKeyRef: { name: litellm-secrets, key: LITELLM_MASTER_KEY } }
             # Langfuse native callback (LLM tracing). Points at the in-cluster web
@@ -16014,7 +16093,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b916c06eaad5
+        config.k8s.e-dani.com/revision: config-a743f8a04959
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false

@@ -302,6 +302,14 @@ contracts:
       SESSION_ROUTER_VLLM_SLOTS default 10,5 -> 10. El pool queda con UN backend (tp2) y
       el filtro se conserva para N motores. Clave y valor del pin sin cambios.
 
+      DGX-2131 (2026-12-08, Dani): vuelve el TP=1 de dgx3 como uno de los tres modos de
+      dgx3_mode (qwen38-flash-next | Qwen4-35B-A3B | creative, boton de Fleet). Vuelven los
+      dos `-tp1`, su dial, sus URL de /metrics y /health, la alternativa de dgx3 en la
+      admision y SESSION_ROUTER_VLLM_SLOTS 10,5: lo que retiro DGX-2066, tal cual. Con dgx3
+      en Qwen4 o en creative el TP=1 esta a 0 y sale del reparto por `live_backends`
+      (/metrics mudo), como en cada ventana creative de antes. Clave y valor del pin sin
+      cambios.
+
       Publisher y lector: session_router.resident_backend_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments, DESPUES del filtro de cuenta
@@ -943,9 +951,9 @@ contracts:
       Consumed by dgx-infra services/dashboard/api/litellm_active.py and
       api/routes_hud.py: the /inferencia cards put each live request on its
       engine card by `server_id` (MUST equal the card's srv.id, e.g.
-      `qwen38-flash-next-head`; the TP=1 Service `qwen38-flash-next-tp1` mapped to
-      `qwen38-flash-next-worker-dgx3` from 2026-10-15 until DGX-2066 retired it on
-      2026-12-04) and derive the per-request phase
+      `qwen38-flash-next-head`; the TP=1 Service `qwen38-flash-next-tp1` maps to
+      `qwen38-flash-next-worker-dgx3` since 2026-10-15, retired by DGX-2066 on 2026-12-04
+      and back with DGX-2131 on 2026-12-08 as a dgx3_mode mode) and derive the per-request phase
       (queue/prefill vs decode) from `ttft_ms`, `completion_tokens` and the
       live `output_speed_tps`. Fields are additive; null means "not
       measured", never zero. Since 2026-09-23 the resident is measured live
