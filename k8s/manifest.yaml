@@ -3311,6 +3311,12 @@ data:
         import session_router
     except Exception:  # pragma: no cover
         session_router = None
+    # SC-7587: topes de concurrencia de Orca (por mesa, total y por modelo de pago), mismo trato:
+    # sin el módulo montado no hay topes y el proxy no muere por el import.
+    try:
+        import orca_limits
+    except Exception:  # pragma: no cover
+        orca_limits = None
 
     # 25-09-2026: `cache_control` de `/v1/messages` NO llega a Alibaba (cache IMPLICITA).
     #
@@ -5367,6 +5373,16 @@ data:
             except Exception as e:
                 log.debug("track_end %s error: %s", source, e)
             return
+
+    def _orca_liberar(payload):
+        """SC-7587: suelta el hueco de Orca de la peticion (idempotente; sin hueco, nada)."""
+        if orca_limits is None:
+            return
+        for tracking_id in _tracking_id_candidates(payload):
+            try:
+                orca_limits.liberar(tracking_id)
+            except Exception as e:
+                log.debug("orca_liberar error: %s", e)
 
     def _fallback_hop_from_payload(payload):
         """(original_model_group, model_group) si ESTE intento es un fallback
@@ -8515,6 +8531,18 @@ data:
                     if isinstance(model_call_details["litellm_params"]["metadata"], dict):
                         model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id
 
+            # SC-7587: topes de concurrencia de Orca (orca_limits.py). Aqui y no antes:
+            # data["model"] ya es el FINAL (tras session_router) y el hueco se apunta con el
+            # _tracking_id que los hooks de exito, fin de stream y fallo usan para soltarlo. Y
+            # ANTES del tracker a proposito: una peticion que espera turno no esta en vuelo, y la
+            # valvula del residente (session_router._inflight_resident) cuenta sus filas. Sin
+            # cabecera x-orca-mesa ni key de mesa no hace nada. Lleno => espera turno; agotada
+            # la espera, 429 diciendo que tope la freno.
+            if orca_limits is not None:
+                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id)
+                if _orca_tope is not None:
+                    raise HTTPException(status_code=429, detail=_orca_tope)
+
             # ── Sello de lambda para el HISTORICO (LiteLLM_SpendLogs) ─────────────
             #
             # Se escribe en `data`, que es lo que el proxy propaga, NO en el
@@ -8736,6 +8764,7 @@ data:
             # Fase B: veredicto de la sonda del vLLM, si el backend la trae.
             _stamp_refusal_probe(data, response)
             _track_end_from_payload(data, "proxy_success")
+            _orca_liberar(data)
             return None
 
         async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
@@ -8807,6 +8836,9 @@ data:
                     except Exception as e:
                         log.debug("refusal_text stream final stamp error: %s", e)
                 _track_end_from_payload(request_data, "streaming_iterator")
+                # SC-7587: fin del stream, tambien si el cliente corta (la cancelacion pasa
+                # por este finally); el hueco se suelta en segundo plano.
+                _orca_liberar(request_data)
 
         async def async_post_call_failure_hook(
             self,
@@ -8816,6 +8848,7 @@ data:
             traceback_str=None,
         ):
             _track_end_from_payload(request_data, "proxy_failure")
+            _orca_liberar(request_data)
             # SC-174: si el mensaje que litellm puso es el `OpenAIException - .`
             # degenerado (cuerpo de upstream en forma FastAPI que get_error_message
             # de v1.96.0 no sabe leer), se RECONSTRUYE con el motivo real de
@@ -9003,6 +9036,9 @@ data:
     #     servidas por el residente — válvula de presupuesto KV, 27-09-2026) y
     #     las claves de nacimiento `session-router:albind:<sid>` (SETNX, TTL 24 h:
     #     desde cuándo la sesión está ligada a Alibaba — regla de retorno).
+    #     En la misma Valkey viven las concesiones de los topes de Orca
+    #     (`orca-limites:*`, SC-7587), pero son de orca_limits.py: aquí solo se
+    #     sanea su campo de config (_sanitize_orca_limites).
     #     Prohibido INCR/DECR/ZSET: no hay contador aquí. RELAJACIÓN DEL MANDATO
     #     (27-09-2026, lo pidió Dani): el HASH NO es un contador — cada entrada
     #     la ESCRIBE el propio pod que enruta (HSET, idempotente por sid, con su
@@ -9474,6 +9510,25 @@ data:
         }
 
 
+    # SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
+    # dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n}}. Enteros >= 0
+    # (un bool no es entero); 0, ausente o inválido = sin tope, y ausente entero = todo sin tope. Aquí
+    # solo se sanea; los hace cumplir orca_limits.py (Valkey con concesiones, espera de turno).
+    def _orca_tope(value):
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+    def _sanitize_orca_limites(raw):
+        raw = raw if isinstance(raw, dict) else {}
+        pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+        return {
+            "por_mesa": _orca_tope(raw.get("por_mesa")),
+            "orca_total": _orca_tope(raw.get("orca_total")),
+            "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
+                             if isinstance(k, str) and k.strip() and _orca_tope(v)},
+        }
+
+
     def _key_alias(data):
         """Alias de la virtual key que hizo la petición (metadata o litellm_metadata,
         según la ruta — mismo criterio que _claude_class). None si no hay."""
@@ -9531,6 +9586,7 @@ data:
         "alibaba_return_after_s": DEFAULT_ALIBABA_RETURN_AFTER_S,
         "bot_keys": list(DEFAULT_BOT_KEYS),
         "claude_accounts": {},
+        "orca_limites": _sanitize_orca_limites(None),
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -9792,6 +9848,7 @@ data:
             if isinstance(bots, list) else list(DEFAULT_BOT_KEYS)
         )
         config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
+        config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
         return config
 
 
@@ -14286,6 +14343,360 @@ data:
 
 
     proxy_handler_instance = ChatGPTQuota()
+  orca_limits.py: |
+    # SC-7587 (08-12-2026, Dani): «Quiero que sea configurable en el panel: cuántas peticiones a la
+    # vez por mesa, Orca entera cuántas simultáneas, y en los modelos de pago cuántas simultáneas por
+    # modelo.» Este módulo lo hace cumplir; lo importa litellm_strip_params.py (no es un callback).
+    #
+    # QUIÉN ES ORCA. La mesa de una petición sale de:
+    #   1. su virtual key, si es la de una mesa (alias en LITELLM_ORCA_MESA_KEYS, las keys por bot de
+    #      dgx.litellm.virtual-key.orca-bots.v1): mesa = el alias en minúsculas, traiga o no cabecera,
+    #      para que una mesa no se salte su tope quitándosela;
+    #   2. si no, la cabecera x-orca-mesa (dgx.orca.mesa-header.v1) que pone el shim de Orca: la mesa
+    #      sin key propia o `worker` para los workers que lanzan las mesas (van con `orca-atlantic`).
+    #   Sin las dos no es Orca (chats de Dani, Paseo, Hermes…): ni cuenta ni espera, y sin I/O.
+    # QUÉ TOPES: `orca_limites` de /api/model-routing/config (campo ADITIVO de
+    #   dgx.model-routing.config.v2, saneado en session_router._sanitize_orca_limites):
+    #     por_mesa      en vuelo de CADA mesa (`worker` no es mesa);
+    #     orca_total    en vuelo de todo Orca (mesas + workers);
+    #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router).
+    #   0 o ausente = sin tope; todos a 0 = el módulo no toca Valkey.
+    # CÓMO CUENTA (varias réplicas): concesiones con caducidad en el Valkey del router
+    #   (session_router._redis()). Un conjunto ordenado por dimensión (orca-limites:total,
+    #   :mesa:<m>, :modelo:<m>), miembro = _tracking_id de la petición, puntuación = cuándo caduca en
+    #   la hora del SERVIDOR Valkey (sin relojes de pod). Adquirir es un Lua atómico que poda lo
+    #   caducado, mira cada tope y, si caben todos, apunta la concesión en todas. Mientras hay
+    #   topes, cuenta en todas las dimensiones de la petición aunque la suya esté a 0, para que un
+    #   tope que se enciende vea a las que ya vuelan. Este pod renueva sus concesiones cada
+    #   RENOVAR_S; un pod que muere deja de renovar y sus huecos vuelven solos a los CONCESION_S.
+    #   Una que nadie suelta deja de renovarse a los RETENCION_MAX_S (fuga acotada).
+    # ESPERA, NO 429: lleno => espera turno SIN sondeo. Soltar publica en el canal
+    #   orca-limites:libre; un único suscriptor por pod despierta a sus esperas, que reintentan en
+    #   orden de llegada (FIFO dentro del pod; entre pods, el primero que llega). La red es la
+    #   caducidad más próxima de la dimensión que frena. A los ESPERA_MAX_S, 429 con el tope.
+    # SOLTAR: en éxito, fin de stream (también si el cliente corta) y fallo, desde los hooks de
+    #   proxy de strip_params; en segundo plano, porque un stream cortado vive en un ámbito
+    #   cancelado donde no se puede esperar a nada.
+    # FAIL-OPEN: Valkey caído o lento => pasa sin contar, con un warning por minuto.
+    import asyncio
+    import logging
+    import os
+    import random
+    import re
+    import time
+
+    import session_router
+
+    log = logging.getLogger("orca_limits")
+
+    # CONTRACT: dgx.orca.mesa-header.v1
+    MESA_HEADER = "x-orca-mesa"
+    WORKER = "worker"
+    _MESA_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+    # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1 — las keys propias de las mesas (env del Deployment).
+    MESA_KEYS = frozenset(
+        k.strip().lower() for k in os.environ.get("LITELLM_ORCA_MESA_KEYS", "").split(",") if k.strip()
+    )
+    # Las rutas de generación con hooks de éxito/stream/fallo por petición. Fuera quedan embeddings,
+    # imagen, audio y el websocket de Responses, que no los tienen y dejarían el hueco cogido.
+    CALL_TYPES = frozenset({"acompletion", "atext_completion", "anthropic_messages", "aresponses"})
+
+    PREFIJO = "orca-limites:"
+    CANAL = PREFIJO + "libre"
+    CONCESION_S = 60          # sin renovar, el hueco vuelve solo a los 60 s (pod muerto)
+    RENOVAR_S = 20            # tres renovaciones por concesión: un tropiezo de Valkey no la pierde
+    RETENCION_MAX_S = 1800    # una petición que nadie suelta deja de renovarse a los 30 min
+    ESPERA_MAX_S = 600        # esperando turno, 10 min y 429 (Claude Code y Codex reintentan los 429)
+    OP_TIMEOUT_S = 0.5        # adquirir va en el camino de la petición
+    BG_TIMEOUT_S = 2.0        # soltar y renovar van en segundo plano
+    SUSCRIBIR_S = 1.0         # lo que una espera aguarda a que el suscriptor esté dentro
+    LATIDO_S = 30.0           # lectura del canal: sin mensajes, se vuelve a leer (y PING de salud)
+
+    # Poda lo caducado y, si cabe en TODAS las dimensiones, apunta la concesión en todas.
+    # KEYS = dimensiones; ARGV = id, concesión en ms, tope de cada dimensión (0 = cuenta sin frenar).
+    # Devuelve {0,0,0} si entra, o {i, en vuelo, ms hasta la caducidad más próxima} de la que frena.
+    LUA_ADQUIRIR = """
+    local t = redis.call('TIME')
+    local ahora = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+    local id = ARGV[1]
+    local ms = tonumber(ARGV[2])
+    for i, k in ipairs(KEYS) do
+      redis.call('ZREMRANGEBYSCORE', k, '-inf', ahora)
+      local tope = tonumber(ARGV[i + 2])
+      if tope > 0 and not redis.call('ZSCORE', k, id) then
+        local n = redis.call('ZCARD', k)
+        if n >= tope then
+          local primero = redis.call('ZRANGE', k, 0, 0, 'WITHSCORES')
+          return {i, n, tonumber(primero[2]) - ahora}
+        end
+      end
+    end
+    for _, k in ipairs(KEYS) do
+      redis.call('ZADD', k, ahora + ms, id)
+      redis.call('PEXPIRE', k, ms * 2)
+    end
+    return {0, 0, 0}
+    """
+    # Suelta la concesión y, si había algo que soltar, avisa a las esperas de todos los pods.
+    LUA_SOLTAR = """
+    local n = 0
+    for _, k in ipairs(KEYS) do n = n + redis.call('ZREM', k, ARGV[1]) end
+    if n > 0 then redis.call('PUBLISH', ARGV[2], ARGV[1]) end
+    return n
+    """
+    # Renueva las concesiones vivas de este pod (KEYS[i] con ARGV[i + 1]); XX: una ya soltada o
+    # caducada no resucita.
+    LUA_RENOVAR = """
+    local t = redis.call('TIME')
+    local ahora = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+    local ms = tonumber(ARGV[1])
+    for i, k in ipairs(KEYS) do
+      redis.call('ZADD', k, 'XX', ahora + ms, ARGV[i + 1])
+      redis.call('PEXPIRE', k, ms * 2)
+    end
+    return #KEYS
+    """
+
+    _vivas = {}               # _tracking_id -> {"claves": [...], "desde": monotonic}
+    _evento = [None]          # el asyncio.Event que pone la próxima liberación
+    _listo_ev = [None]        # puesto mientras el suscriptor del pod está dentro del canal
+    _suscriptor = [None]
+    _renovador = [None]
+
+
+    def _header(data):
+        """x-orca-mesa en minúsculas, de las tres fuentes de session_router._company_rol (cabeceras de la
+        raíz, de metadata y de litellm_metadata, la de /v1/messages); None si falta o la forma es rara."""
+        try:
+            for meta in (data, data.get("metadata"), data.get("litellm_metadata")):
+                headers = meta.get("headers") if isinstance(meta, dict) else None
+                for key, value in (headers.items() if isinstance(headers, dict) else ()):
+                    if isinstance(key, str) and key.lower() == MESA_HEADER and value:
+                        return str(value).strip().lower() or None
+        except (AttributeError, TypeError):
+            return None
+        return None
+
+
+    def mesa_de(data, key_alias):
+        """La mesa de la petición, `worker`, o None si no es de Orca. Un valor de cabecera que no es un
+        nombre (espacios, otra cosa) cuenta como `worker`: es de Orca, pero no abre una mesa nueva."""
+        alias = str(key_alias or "").strip().lower()
+        if alias in MESA_KEYS:
+            return alias
+        valor = _header(data)
+        if valor is None:
+            return None
+        return valor if _MESA_RE.fullmatch(valor) else WORKER
+
+
+    def _dimensiones(topes, mesa, modelo):
+        """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
+        por_mesa = topes.get("por_mesa") or 0
+        total = topes.get("orca_total") or 0
+        pago = topes.get("modelos_pago") or {}
+        if not (por_mesa or total or any(pago.values())):
+            return []
+        dims = [("orca_total", PREFIJO + "total", total)]
+        if mesa != WORKER:
+            dims.append(("por_mesa", f"{PREFIJO}mesa:{mesa}", por_mesa))
+        if modelo:
+            dims.append((f"modelos_pago[{modelo}]", f"{PREFIJO}modelo:{modelo}", pago.get(modelo, 0)))
+        return dims
+
+
+    def _evento_actual():
+        if _evento[0] is None:
+            _evento[0] = asyncio.Event()
+        return _evento[0]
+
+
+    def _listo():
+        if _listo_ev[0] is None:
+            _listo_ev[0] = asyncio.Event()
+        return _listo_ev[0]
+
+
+    def _despertar():
+        """Despierta a todas las esperas de este pod (reintentan; la que no cabe vuelve a dormir)."""
+        ev = _evento_actual()
+        _evento[0] = asyncio.Event()
+        ev.set()
+
+
+    async def _escuchar():
+        """El suscriptor del pod al canal de huecos libres. Nunca lanza; cae y vuelve con backoff."""
+        espera = 1.0
+        while True:
+            ps = None
+            try:
+                client = await session_router._redis()
+                if client is None:
+                    raise ConnectionError("sin cliente de Valkey")
+                ps = client.pubsub()
+                await ps.subscribe(CANAL)
+                _listo().set()
+                espera = 1.0
+                while True:
+                    if await ps.get_message(ignore_subscribe_messages=True, timeout=LATIDO_S) is not None:
+                        _despertar()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                session_router._warn_throttled(
+                    "orca-suscriptor", f"orca: suscripción a {CANAL} caída ({exc.__class__.__name__}); "
+                    "las esperas tiran de la caducidad")
+            finally:
+                if _listo().is_set():
+                    _listo_ev[0] = asyncio.Event()
+                if ps is not None:
+                    try:
+                        await ps.aclose()
+                    except Exception:  # noqa: BLE001
+                        pass
+            _despertar()  # lo soltado mientras no escuchaba no despertó a nadie
+            await asyncio.sleep(espera + random.random())
+            espera = min(espera * 2, 30.0)
+
+
+    async def _asegurar_suscriptor():
+        if _suscriptor[0] is None or _suscriptor[0].done():
+            _suscriptor[0] = asyncio.create_task(_escuchar())
+        try:
+            await asyncio.wait_for(_listo().wait(), SUSCRIBIR_S)
+        except asyncio.TimeoutError:
+            pass
+
+
+    async def _renovar():
+        """Mientras este pod tenga concesiones, las renueva cada RENOVAR_S; sin ninguna, termina."""
+        while _vivas:
+            await asyncio.sleep(RENOVAR_S)
+            ahora = time.monotonic()
+            for rid in [r for r, v in _vivas.items() if ahora - v["desde"] > RETENCION_MAX_S]:
+                _vivas.pop(rid, None)
+                log.warning("orca: la concesion %s lleva %d s sin soltarse; deja de renovarse y caduca sola",
+                            rid, RETENCION_MAX_S)
+            pares = [(c, rid) for rid, v in _vivas.items() for c in v["claves"]]
+            if not pares:
+                continue
+            try:
+                client = await session_router._redis()
+                if client is None:
+                    raise ConnectionError("sin cliente de Valkey")
+                await asyncio.wait_for(client.eval(
+                    LUA_RENOVAR, len(pares), *[c for c, _ in pares], CONCESION_S * 1000,
+                    *[rid for _, rid in pares]), BG_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001
+                session_router._warn_throttled(
+                    "orca-renovar", f"orca: no se renovaron las concesiones ({exc.__class__.__name__})")
+
+
+    def _asegurar_renovador():
+        if _renovador[0] is None or _renovador[0].done():
+            _renovador[0] = asyncio.create_task(_renovar())
+
+
+    async def _soltar_bg(request_id, claves):
+        try:
+            client = await session_router._redis()
+            if client is None:
+                return
+            await asyncio.wait_for(client.eval(LUA_SOLTAR, len(claves), *claves, request_id, CANAL),
+                                   BG_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 - sin soltar, caduca sola a los CONCESION_S
+            session_router._warn_throttled(
+                "orca-soltar", f"orca: no se solto una concesion ({exc.__class__.__name__}); caduca sola")
+
+
+    async def _intentar(request_id, dims):
+        """None si entra (o si Valkey falla: fail-open); (tope, en vuelo, máximo, ms) si frena."""
+        claves = [c for _, c, _ in dims]
+        try:
+            client = await session_router._redis()
+            if client is None:
+                raise ConnectionError("sin cliente de Valkey")
+            i, n, ms = await asyncio.wait_for(client.eval(
+                LUA_ADQUIRIR, len(claves), *claves, request_id, CONCESION_S * 1000,
+                *[m for _, _, m in dims]), OP_TIMEOUT_S)
+        except asyncio.CancelledError:
+            session_router._schedule(_soltar_bg(request_id, claves))  # por si el servidor la apuntó
+            raise
+        except Exception as exc:  # noqa: BLE001
+            session_router._schedule(_soltar_bg(request_id, claves))
+            session_router._warn_throttled(
+                "orca-adquirir", f"orca: Valkey no responde ({exc.__class__.__name__}); pasa sin tope (fail-open)")
+            return None
+        i = int(i)
+        if i == 0:
+            _vivas[request_id] = {"claves": claves, "desde": time.monotonic()}
+            _asegurar_renovador()
+            return None
+        nombre, _, maximo = dims[i - 1]
+        return nombre, int(n), maximo, max(int(ms), 0)
+
+
+    async def adquirir(data, key_alias, call_type, request_id):
+        """Coge el hueco de la petición, esperando turno si hace falta. None = sigue (contada, sin
+        tope o fail-open); un dict = el detalle del 429 (la espera se agotó)."""
+        if call_type not in CALL_TYPES or not request_id:
+            return None
+        try:
+            mesa = mesa_de(data, key_alias)
+            if mesa is None:
+                return None
+            modelo = str(data.get("model") or "")
+            t0 = time.monotonic()
+            esperando = False
+            while True:
+                evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
+                topes = (await session_router._config()).get("orca_limites") or {}
+                dims = _dimensiones(topes, mesa, modelo)
+                res = await _intentar(request_id, dims) if dims else None
+                if res is None:
+                    if esperando:
+                        log.warning("orca: entra tras %.1f s esperando turno (mesa=%s modelo=%s key=%s)",
+                                    time.monotonic() - t0, mesa, modelo, key_alias)
+                    return None
+                nombre, n, maximo, ms = res
+                esperado = time.monotonic() - t0
+                if not esperando:
+                    esperando = True
+                    log.warning("orca: espera turno, tope %s lleno %d/%d (mesa=%s modelo=%s key=%s)",
+                                nombre, n, maximo, mesa, modelo, key_alias)
+                if esperado >= ESPERA_MAX_S:
+                    log.warning("orca: 429 tras %d s esperando turno, tope %s %d/%d (mesa=%s modelo=%s key=%s)",
+                                ESPERA_MAX_S, nombre, n, maximo, mesa, modelo, key_alias)
+                    return {
+                        "error": "orca_tope_concurrencia",
+                        "tope": nombre, "mesa": mesa, "modelo": modelo, "en_vuelo": n, "maximo": maximo,
+                        "espera_s": ESPERA_MAX_S,
+                        "message": (f"Orca: tope de concurrencia {nombre} lleno ({n} de {maximo} en vuelo; "
+                                    f"mesa {mesa}, modelo {modelo}) tras {ESPERA_MAX_S} s esperando turno. "
+                                    "Los topes de Orca se cambian en el panel."),
+                    }
+                if not _listo().is_set():
+                    await _asegurar_suscriptor()
+                    if _listo().is_set():
+                        continue  # recién dentro: lo soltado antes de suscribirse no despertó a nadie
+                red = min(ESPERA_MAX_S - esperado, ms / 1000.0 + 0.05, CONCESION_S)
+                try:
+                    await asyncio.wait_for(evento.wait(), max(red, 0.05))
+                except asyncio.TimeoutError:
+                    pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - un fallo de este módulo nunca tumba la petición
+            session_router._warn_throttled("orca-adquirir-bug", f"orca: fallo inesperado ({exc!r}); pasa sin tope")
+            return None
+
+
+    def liberar(request_id):
+        """Suelta el hueco de la petición, si lo tiene (idempotente). Síncrono: el Valkey va en
+        segundo plano."""
+        viva = _vivas.pop(request_id, None)
+        if viva is not None:
+            session_router._schedule(_soltar_bg(request_id, viva["claves"]))
 ---
 # Secrets via ExternalSecret (1Password item: litellm)
 # op item edit litellm \
@@ -14607,7 +15018,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-53c89fc917ed
+        config.k8s.e-dani.com/revision: config-b916c06eaad5
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -14868,6 +15279,12 @@ spec:
             # cerrado). Si una suscripcion gana o pierde Mythos, se cambia aqui (y en CONTRACTS.yaml) y rueda el pod.
             # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
             - { name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS, value: "work-personal,works-shared,flash,max,sergio" }
+            # SC-7587 (Dani 08-12): las keys propias de las mesas de Orca (DGX-2093). orca_limits.py
+            # cuenta una peticion con una de ellas como esa mesa (alias en minusculas) aunque no
+            # traiga x-orca-mesa, para que una mesa no se salte su tope quitandose la cabecera. Un
+            # bot nuevo con key propia entra aqui ademas de en las dos puertas de arriba.
+            # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
+            - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
             # DGX-1053: sin token valido, el provider ya no lanza el device login (15 min esperando a un
             # humano, el pod no llegaba a Ready): el alias da 401 y el pod se recupera solo cuando el
@@ -14887,6 +15304,7 @@ spec:
             - { name: config, mountPath: /app/xai_account_provider.py, subPath: xai_account_provider.py, readOnly: true }
             - { name: config, mountPath: /app/chatgpt_quota.py, subPath: chatgpt_quota.py, readOnly: true }
             - { name: config, mountPath: /app/claude_quota.py, subPath: claude_quota.py, readOnly: true }
+            - { name: config, mountPath: /app/orca_limits.py, subPath: orca_limits.py, readOnly: true }
             - { name: xai-oauth, mountPath: /var/run/xai-oauth }
             # DGX-1053: token de la cuenta ChatGPT. Solo lectura a proposito: lo
             # renueva UNICAMENTE el CronJob chatgpt-token-keeper (ver alli por que).
@@ -15596,7 +16014,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-53c89fc917ed
+        config.k8s.e-dani.com/revision: config-b916c06eaad5
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
