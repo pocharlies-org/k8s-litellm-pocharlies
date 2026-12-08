@@ -786,8 +786,9 @@ data:
         api_key: not-used
         timeout: 600
         max_parallel_requests: 8
-        # PENDIENTE (DGX-2101): la lambda medida para este alias (tasa de rechazo por lambda de DGX-2100/DGX-2101).
-        extra_body: { cache_salt: "refusal:PENDIENTE-DGX-2101", cache_prompt: false }
+        # 1.5: el barrido de DGX-2101 (qwen38 1.5, 2 y 3; la mas baja que cumple): 9,6 % de rechazo en danosas y 1,0 %
+        # en inocuas, decode -1,2 % en ingles y +0,2 % en castellano, calidad a 1,25 puntos o menos.
+        extra_body: { cache_salt: "refusal:1.5", cache_prompt: false }
       model_info:
         id: qwen4-35b-uncensored-tp1
         mode: chat
@@ -14606,7 +14607,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-96b333870d1f
+        config.k8s.e-dani.com/revision: config-53c89fc917ed
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15595,7 +15596,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-96b333870d1f
+        config.k8s.e-dani.com/revision: config-53c89fc917ed
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
