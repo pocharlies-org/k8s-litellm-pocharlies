@@ -5531,8 +5531,14 @@ data:
     #               una medida falsa, igual que en `aurora-rca`: sellada, la llamada falla a
     #               la vista y el job `evaluar` no saca ni «verificada» ni «retirada» con el
     #               modelo equivocado. No toca a las demas keys ni al router global.
+    # 08-12-2026 (Dani, SC-7517): `jarvis`. «La visión siempre en local. Nunca a Alibaba»: un
+    #               cliente de Jarvis con la cámara abierta mandó 3.523 fotogramas a
+    #               alibaba-q38-flash en 6 h (VISION_INTERVAL_S=10). La válvula de capacidad
+    #               ya no la desborda (overflow_exempt.keys del model-routing); el sello
+    #               cierra el otro camino, el de TOOLING_FALLBACKS con el residente caído.
+    #               Sin residente, la visión de Jarvis falla a la vista en vez de salir.
     NO_FALLBACK_KEY_ALIASES = frozenset(
-        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks"}
+        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis"}
     )
 
     # Excepciones al sello, por key y por modelo pedido: ese modelo va sin
@@ -14535,7 +14541,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ec0bd4680853
+        config.k8s.e-dani.com/revision: config-87daee828a5e
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15524,7 +15530,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ec0bd4680853
+        config.k8s.e-dani.com/revision: config-87daee828a5e
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
