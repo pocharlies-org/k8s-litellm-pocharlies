@@ -1497,7 +1497,7 @@ contracts:
       nunca en git.
   - id: dgx.litellm.virtual-key.orca-atlantic.v1
     # kind allowlist: la superficie es la key virtual por key_alias, listada en
-    # la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS).
+    # las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y LITELLM_CHATGPT_ALLOWED_KEYS).
     kind: allowlist
     value: orca-atlantic
     anchor: codex-mac,orca-atlantic
@@ -1517,11 +1517,13 @@ contracts:
       concretos — no `models: []` —, luego no abre superficie de catalogo. El
       valor vive en el Secret del StatefulSet (ns paseo), nunca en git. Retirar
       el alias de la puerta deja a los agentes de Orca otra vez sin ruta
-      abliterada.
+      abliterada. DGX-1942 (07-12-2026, Dani): entra tambien en
+      LITELLM_CHATGPT_ALLOWED_KEYS — el Codex que lanza Orca pide `gpt-6.2-sol`
+      con esta key y recibia 403; fuera de la lista, vuelve al 403.
   - id: dgx.litellm.virtual-key.orca-bots.v1
     # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
-    # en la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS) y en
-    # priority_by_alias.
+    # en las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y
+    # LITELLM_CHATGPT_ALLOWED_KEYS) y en priority_by_alias.
     kind: allowlist
     value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
     anchor: orca-atlantic,pm,plataforma,ops,Supervisor
@@ -1541,7 +1543,10 @@ contracts:
       shim de claude elige la del bot por el `name` de su bot.json. Un bot sin
       key sigue con `orca-atlantic`. El bot `openmontage` no esta: ese alias ya
       es de otra key y LiteLLM exige alias unicos. Retirar un alias de aqui deja
-      a ese bot sin ruta abliterada y con la prioridad por defecto.
+      a ese bot sin ruta abliterada y con la prioridad por defecto. DGX-1942
+      (07-12-2026, Dani): los mismos alias entran en
+      LITELLM_CHATGPT_ALLOWED_KEYS, para que el Codex de cada bot pueda pedir
+      los `gpt-*` (medido: `pm` recibia el mismo 403 que `orca-atlantic`).
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
