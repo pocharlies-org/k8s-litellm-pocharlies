@@ -45,7 +45,8 @@ def _install_modules():
     cm = _configmap()
     moddir = "/tmp/affinity-mods"
     os.makedirs(moddir, exist_ok=True)
-    for name in ("session_router.py", "litellm_strip_params.py", "active_request_tracking.py"):
+    for name in ("session_router.py", "litellm_strip_params.py", "active_request_tracking.py",
+                 "orca_limits.py"):
         if name in cm["data"]:
             with open(f"{moddir}/{name}", "w") as f:
                 f.write(cm["data"][name])

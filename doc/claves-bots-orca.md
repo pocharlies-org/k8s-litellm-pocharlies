@@ -12,7 +12,8 @@ usan los casos de la compañía, los agentes sueltos de Orca y cualquier bot que
 3. **Pod**: ExternalSecret `orca-bots-litellm` de `k8s-orca-pocharlies` (`k8s-paseo/`), un `data` por bot, montado en
    el contenedor `orca`; el shim de `claude` toma la del bot por el `name` de su `bot.json` y, si no la hay, la del pod.
 4. **Políticas por alias** (sin ellas la key nueva funciona peor que `orca-atlantic`):
-   - este repo: `priority_by_alias` (mapa `{default: -5, company: 5}`) y `LITELLM_UNCENSORED_ALLOWED_KEYS`
+   - este repo: `priority_by_alias` (mapa `{default: -5, company: 5}`), `LITELLM_UNCENSORED_ALLOWED_KEYS`,
+     `LITELLM_CHATGPT_ALLOWED_KEYS` y `LITELLM_ORCA_MESA_KEYS` (la mesa cuenta en los topes de Orca, SC-7587)
      (contrato `dgx.litellm.virtual-key.orca-bots.v1`);
    - dgx-infra: `claude_accounts` del panel (`company_control.claude_accounts`), la lista del x86 como `orca-atlantic`;
      sin ella, cualquier `claude-*` del bot da «No deployments available».

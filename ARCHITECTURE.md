@@ -20,6 +20,13 @@ Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, 
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
+**Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
+cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`; campo aditivo de
+`dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
+cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni espera. Concesiones caducables en
+`litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
+pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
+
 **`chatgpt-token-keeper`** (DGX-1053) es el renovador **canónico** del token OAuth de la cuenta ChatGPT Plus de Dani y el
 **único escritor** del Secret `litellm-chatgpt-token`: lo crea desde la semilla de 1Password (ExternalSecret
 `litellm-chatgpt-oauth`, item `litellm` campo `CHATGPT_OAUTH_AUTH_JSON`) y lo renueva con 72 h de margen sobre 240 h. Los pods
@@ -70,6 +77,7 @@ de la tercera cuenta, DGX-2086) y `plan-gateway-tokens`. Contrato
 | `plan-gateway` (`plan_gateway.py`, ASGI puro sobre uvicorn + httpx de la imagen del proxy) | DGX-621 | media del Token Plan (imagen, vídeo, voz): LiteLLM no soporta ahí el vídeo asíncrono ni TTS/ASR nativos del plan Team, y `pass_through_endpoints` no reparte ni reintenta ni registra por cuenta. **Excepción razonada** a «proxies a medida»: allowlist de 4 rutas, ~300 líneas, sin estado | un proxy general, un mapa de tareas en Valkey, una fórmula de elección propia |
 | Python 3.12 | CI (`.github/requirements/litellm-contracts.txt`, dependencias bloqueadas) | suite de contratos | — |
 | `dev/session_router.py` | repo | enrutador de sesión/afinidad (hook del proxy) | lógica en el cliente |
+| `orca_limits.py` (inline en `litellm-config`) | SC-7587 | topes de concurrencia de Orca con concesiones en Valkey | `max_parallel_requests` (por pod y por deployment, rechaza) |
 
 ## 4. Componentes compartidos
 
