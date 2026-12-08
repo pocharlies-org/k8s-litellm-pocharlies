@@ -189,12 +189,17 @@ def phase_check():
     assert not mixed, f"{len(mixed)} sesiones mezclaron cuenta"
     # Los grupos esperados, leidos del manifiesto: con el literal (12) este contrato
     # se caia solo por anadir un alias nuevo, que es justo lo que no tenia que hacer.
-    esperado = {m["model_name"] for m in yaml.safe_load(_configmap()["data"]["config.yaml"])["model_list"]
+    model_list = yaml.safe_load(_configmap()["data"]["config.yaml"])["model_list"]
+    esperado = {m["model_name"] for m in model_list
                 if str(m["model_name"]).startswith("alibaba-")}
     assert groups == esperado, f"grupos observados {sorted(groups ^ esperado)}"
     assert len(pods) >= 2
-    # Tres cuentas (DGX-1912): ~1/3 cada una; 0,2 deja margen al azar del hash.
-    assert len(accounts) == 3 and min(accounts.values()) > 0.2 * len(by_session)
+    # Una cuenta por sufijo `-kN` declarado en el manifiesto (hoy k1 y k2; la
+    # tercera se retiro, DGX-2086): reparto parejo, 0,2 deja margen al hash.
+    cuentas = {str(m["model_info"]["id"]).rpartition("-")[2] for m in model_list
+               if str(m["model_name"]).startswith("alibaba-")}
+    assert len(accounts) == len(cuentas), f"cuentas observadas {sorted(accounts)} de {sorted(cuentas)}"
+    assert min(accounts.values()) > 0.2 * len(by_session)
 
 
 if __name__ == "__main__":

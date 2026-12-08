@@ -352,6 +352,7 @@ data:
         api_key: not-used
       model_info:
         mode: audio_speech
+        health_check_voice: narrador_zodiaco_es
     - model_name: tts-1               # OpenAI-SDK-compatible alias -> same OmniVoice backend
       litellm_params:
         model: openai/omnivoice
@@ -359,6 +360,7 @@ data:
         api_key: not-used
       model_info:
         mode: audio_speech
+        health_check_voice: narrador_zodiaco_es
     # ── RESIDENTES LOCALES: ESTATICOS DESDE 2026-08-18 ──────────────────────────
     #
     # Hasta hoy estos alias NO estaban aqui: los registraba en runtime el
@@ -728,57 +730,55 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
-    # DGX-2066 (04-12-2026): Qwen4-35B-A3B NVFP4 en dgx3. UN motor (TP=1, el GPU unico de la maquina),
-    # servido por el Deployment `llm/qwen4-35b-a3b` con el mod de abliteracion rank-1 (las dos direcciones
-    # salen del mismo checkpoint que se baja, revision fijada en k8s-ai). No es gemelo de nadie: no cae a
-    # Alibaba — alli no existe este modelo con estos pesos — y por eso no entra en `fallbacks`.
-    # Contexto 1M medido en el barrido (DGX-2066 C5/C8): 210,9 tok/s totales a concurrencia 8 con MTP de 1
-    # token; TTFT p50 211 ms y TPOT p50 37,5 ms.
+    # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
+    # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
+    # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
+    # al alias temporal del lab de DGX-2104 (`openai/qwen4-lab`, id `qwen4-35b-lab`): mismo nombre, el motor de
+    # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos — y por eso no
+    # entra en `fallbacks`.
     - model_name: qwen4-35b
       litellm_params:
         model: openai/qwen4-35b-a3b
         api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
         api_key: not-used
-        # 600 y no 240: no hay a donde caer (sin fallback), y un prefijo largo en frio sobre 1M de contexto
-        # es lento de verdad; cortar antes seria devolver un error por algo que estaba trabajando.
+        # 600 y no 240: no hay a donde caer (sin fallback), y un prefijo largo en frio es lento de verdad; cortar antes
+        # seria devolver un error por algo que estaba trabajando.
         timeout: 600
-        # 8 = el `--max-num-seqs` del motor. El semaforo es por deployment y por pod, y aqui hay UN pod:
-        # 8 admitidas, y lo que pase de 8 espera plaza o muere visible (429), nunca encolado sin dueño.
+        # 8 = el `--max-concurrency` del motor. El semaforo es por deployment y por pod, y aqui hay UN pod: 8
+        # admitidas, y lo que pase de 8 espera plaza o muere visible (429), nunca encolado sin dueño.
         max_parallel_requests: 8
-        # Sello EXPLICITO a 0, el mismo motivo que en `qwen38-flash-next`: sin sello la peticion hereda el
-        # lambda GLOBAL del motor, y el panel puede moverlo — el alias «censurado» dejaria de serlo sin
-        # que nadie lo pidiera.
+        # Sello EXPLICITO a 0: sin sello la peticion recibe el `--refusal-lambda` del motor (su defecto), y el alias
+        # «censurado» tiene que ser el modelo intacto pase lo que pase con ese defecto.
         extra_body: { cache_salt: "refusal:0" }
       model_info:
-        # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave
-        # con la que el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre
-        # en cada rollout.
+        # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave con la que
+        # el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre en cada rollout.
         id: qwen4-35b-tp1
         mode: chat
         backend: dgx3
-        # 1M: el motor sirve --max-model-len 1048576 y la KV de 24 GiB en FP8 da ~2,14M de tokens, o sea el
-        # contexto entero cabe sin desbordar (medido en el barrido: -0,22 % de decode contra 256K).
-        max_input_tokens: 1048576
+        # El `--max-context` del motor (262144, el de la receta medida en el lab).
+        max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # VE: el checkpoint radix trae la torre (333 tensores `model.visual.*`, `vision_config` depth 27 /
-        # hidden 1152 / out 2048, `language_model_only: false` en su config.json, y `model.visual*` en el
-        # `quantization_config.ignore` -> va en BF16) y el Deployment de produccion la deja puesta
-        # (k8s-ai#315): Dani usa este modelo tambien con imagenes y video.
-        supports_vision: true
+        # El motor arranca sin `--vision`: la receta medida es de texto. Con True, `_vision_target` mandaria aqui una
+        # imagen que el motor no sabe leer.
+        supports_vision: false
         supports_reasoning: true
-        # Menu medido en vivo contra este motor (tabla en 50-entrega.md de DGX-2066), no heredado del qwen38.
+        # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
         supported_reasoning_efforts: [none, low, medium, xhigh]
-        # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un
-        # motor que piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como
-        # unhealthy y enfria el alias. Con el dial y el health de /admin ya hay quien mire al motor.
+        # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un motor que
+        # piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como unhealthy y enfria
+        # el alias.
         disable_background_health_check: true
         <<: *resident_never_cools
-    # La ruta abliterada de dgx3. Con `cache_salt: "refusal:<L>"` el mod rank-1 entra en los dos sitios por
-    # capa (attn_out y mlp_out) de las 40 capas; el sello entra en el hash del bloque de KV, asi que las
-    # peticiones de los dos brazos no comparten prefijo cacheado.
-    # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada
-    # el gate responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
+    # La ruta abliterada de dgx3: con `cache_salt: "refusal:<L>"` el motor corta la direccion de rechazo en attn_out y
+    # mlp_out de las 40 capas con esa fuerza, solo para esta peticion.
+    # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
+    # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
+    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): el alias censurado conserva su cache
+    # intacta y este paga el prefijo en cada peticion.
+    # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
+    # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
     - model_name: qwen4-35b-uncensored
       litellm_params:
         model: openai/qwen4-35b-a3b
@@ -786,16 +786,16 @@ data:
         api_key: not-used
         timeout: 600
         max_parallel_requests: 8
-        extra_body: { cache_salt: "refusal:1.0" }
+        # PENDIENTE (DGX-2101): la lambda medida para este alias (tasa de rechazo por lambda de DGX-2100/DGX-2101).
+        extra_body: { cache_salt: "refusal:PENDIENTE-DGX-2101", cache_prompt: false }
       model_info:
         id: qwen4-35b-uncensored-tp1
         mode: chat
         backend: dgx3
-        max_input_tokens: 1048576
+        max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # Mismo motor y misma torre que su gemelo censurado: no es decision nueva, es la misma.
-        supports_vision: true
+        supports_vision: false
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
@@ -1063,7 +1063,9 @@ data:
     #     renombrada desde `claude-x86`, DGX-1395 — y `claude-mac`), `hermes`,
     #     `hindsight`, `studio-chatgpt` (motores de imagen del DGX Studio, DGX-1077) y
     #     `nova`, `jarvis` y `voz-duplex` (voz GPT-Live, DGX-1779; Nova entra hoy con
-    #     `voz-duplex`, su key propia `nova` es la de INFRA-1251).
+    #     `voz-duplex`, su key propia `nova` es la de INFRA-1251) y `orca-atlantic` con
+    #     sus 16 keys por bot (DGX-1942: el Codex que lanza Orca pide `gpt-6.2-sol` con
+    #     su `LITELLM_API_KEY` y recibia 403; las por bot son de DGX-2093).
     #     La key `sauvage-shield` lleva `gpt-5.6-luna` escrito en su allowlist
     #     desde antes de la purga del 21-08 y lo heredaria sola al volver el alias: el
     #     gate la para. Cualquier key nueva, igual.
@@ -1780,44 +1782,6 @@ data:
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q4-max
-      litellm_params:
-        model: openai/qwen4-max
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q4-max-k3
-        name: Qwen4 Max · gama alta (Alibaba)
-        description: Qwen4-Max - texto + razonamiento + vision. El mayor del plan.
-        mode: chat
-        backend: alibaba-model-studio
-        # CONTRACT: dgx.litellm.alibaba-pack-pricing.v1
-        # Prorrateo de `alibaba-q38-max` (ver cabecera de la seccion) SIN factor: el -80 %
-        # de promo del preview (leido en la consola el 11-11, Dani) se va con el preview,
-        # fuera del catalogo del plan desde el 25-11. NO es el descuento nocturno — ese no
-        # se modela porque LiteLLM no varia tarifa por hora; este es el precio vigente.
-        input_cost_per_token: 0.00000017639273
-        cache_read_input_token_cost: 0.00000003527855
-        output_cost_per_token: 0.00000052917818
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        supported_reasoning_efforts: [none, low, medium, xhigh]
-        disable_background_health_check: true
     # ── El gemelo cloud del residente. UN alias, y por el plano OpenAI ───────
     #
     # Alibaba publica este modelo en DOS planos y la pregunta legitima es por que
@@ -1953,54 +1917,6 @@ data:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q38-flash
-      litellm_params:
-        model: openai/qwen3.8-flash
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q38-flash-k3
-        name: Qwen3.8 Flash · gemelo cloud del residente
-        description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000001322945
-        cache_read_input_token_cost: 0.00000000264589
-        output_cost_per_token: 0.00000004145229
-        # 20-09-2026: la otra mitad del cooldown asimetrico (ver `qwen38-flash-next`).
-        # Este aparca CORTO porque es el ULTIMO recurso: si se expulsa a este y el
-        # residente sigue caido, no queda a donde ir y la peticion muere. Un 429 o un
-        # corte de red de Alibaba no debe dejarnos 15 min sin red de seguridad. 60 s
-        # basta para no martillear a un upstream que dice que no, y es lo bastante
-        # corto para que la red vuelva enseguida.
-        # (Un `Retry-After` suyo manda sobre esto: si Alibaba pide mas, se le da.)
-        cooldown_time: 60
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        # 12-10-2026 (DGX-842): al dia del menu que el 23-09 ya tenian el residente y
-        # su espejo del primer proxy: none/low/medium/xhigh, la receta oficial de Model
-        # Studio (help/en/model-studio/qwen-api-via-openai-responses). La sonda del 21-09
-        # trato ruido de 6 muestras como niveles y anunciaba `high` y `max`, que son
-        # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
-        # solo se retiran de la oferta, no de la traduccion.
-        supported_reasoning_efforts: [none, low, medium, xhigh]
-        disable_background_health_check: true
     - model_name: alibaba-q38-max
       litellm_params:
         model: openai/qwen3.8-max
@@ -2057,47 +1973,6 @@ data:
         order: 2
       model_info:
         id: alibaba-q38-max-k2
-        name: Qwen3.8 Max · gama alta (Alibaba)
-        description: Qwen3.8-Max - texto + razonamiento + vision. El mayor del plan.
-        mode: chat
-        backend: alibaba-model-studio
-        # CONTRACT: dgx.litellm.alibaba-pack-pricing.v1
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000017639273
-        cache_read_input_token_cost: 0.00000003527855
-        output_cost_per_token: 0.00000052917818
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        # 12-10-2026 (DGX-842): al dia del menu que el 23-09 ya tenian el residente y
-        # su espejo del primer proxy: none/low/medium/xhigh, la receta oficial de Model
-        # Studio (help/en/model-studio/qwen-api-via-openai-responses). La sonda del 21-09
-        # trato ruido de 6 muestras como niveles y anunciaba `high` y `max`, que son
-        # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
-        # solo se retiran de la oferta, no de la traduccion.
-        supported_reasoning_efforts: [none, low, medium, xhigh]
-        disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q38-max
-      litellm_params:
-        model: openai/qwen3.8-max
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q38-max-k3
         name: Qwen3.8 Max · gama alta (Alibaba)
         description: Qwen3.8-Max - texto + razonamiento + vision. El mayor del plan.
         mode: chat
@@ -2178,39 +2053,6 @@ data:
         supports_vision: true
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q37-plus
-      litellm_params:
-        model: openai/qwen3.7-plus
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q37-plus-k3
-        name: Qwen3.7 Plus (Alibaba)
-        description: Qwen3.7-Plus - texto + razonamiento + vision.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000003527855
-        cache_read_input_token_cost: 0.00000000705571
-        output_cost_per_token: 0.00000014111418
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        disable_background_health_check: true
     - model_name: alibaba-q37-max
       litellm_params:
         model: openai/qwen3.7-max
@@ -2259,39 +2101,6 @@ data:
         order: 2
       model_info:
         id: alibaba-q37-max-k2
-        name: Qwen3.7 Max (Alibaba)
-        description: Qwen3.7-Max - texto + razonamiento. Sin vision.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000022049091
-        cache_read_input_token_cost: 0.00000004409818
-        output_cost_per_token: 0.00000066147272
-        supports_function_calling: true
-        supports_vision: false
-        supports_reasoning: true
-        disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q37-max
-      litellm_params:
-        model: openai/qwen3.7-max
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q37-max-k3
         name: Qwen3.7 Max (Alibaba)
         description: Qwen3.7-Max - texto + razonamiento. Sin vision.
         mode: chat
@@ -2364,39 +2173,6 @@ data:
         supports_vision: true
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-q36-flash
-      litellm_params:
-        model: openai/qwen3.6-flash
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-q36-flash-k3
-        name: Qwen3.6 Flash (Alibaba)
-        description: Qwen3.6-Flash - texto + razonamiento + vision. Generacion anterior.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000002204909
-        cache_read_input_token_cost: 0.00000000440982
-        output_cost_per_token: 0.00000013229454
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        disable_background_health_check: true
     - model_name: alibaba-dsv41-fl
       litellm_params:
         model: openai/deepseek-v4.1-flash
@@ -2457,39 +2233,6 @@ data:
         supports_vision: true
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-dsv41-fl
-      litellm_params:
-        model: openai/deepseek-v4.1-flash
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-dsv41-fl-k3
-        name: DeepSeek V4.1 Flash (Alibaba)
-        description: DeepSeek-V4.1-Flash servido por Alibaba - texto + razonamiento.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000002645891
-        cache_read_input_token_cost: 0.00000000264589
-        output_cost_per_token: 0.00000010583564
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        disable_background_health_check: true
     # Pin de version de `deepseek-v4.1-flash` (DGX-1190, 20-10-2026). Visión y
     # tool_calls MEDIDOS contra el upstream el 20-10 (cuadrado rojo -> "Rojo" con
     # `image_tokens` en el usage; `tool_calls` devueltos), no copiados de la pagina
@@ -2530,31 +2273,6 @@ data:
         order: 2
       model_info:
         id: alibaba-ds41f1017-k2
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000002645891
-        cache_read_input_token_cost: 0.00000000264589
-        output_cost_per_token: 0.00000010583564
-        supports_function_calling: true
-        supports_vision: true
-        supports_reasoning: true
-        disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-ds41f1017
-      litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        order: 2
-      model_info:
-        id: alibaba-ds41f1017-k3
         name: DeepSeek V4.1 Flash 1017 (Alibaba)
         description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
         mode: chat
@@ -2627,39 +2345,6 @@ data:
         supports_vision: false
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-dsv4-pro
-      litellm_params:
-        model: openai/deepseek-v4-pro
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-dsv4-pro-k3
-        name: DeepSeek V4 Pro (Alibaba)
-        description: DeepSeek-V4-Pro servido por Alibaba - texto + razonamiento.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000021167127
-        cache_read_input_token_cost: 0.00000004233425
-        output_cost_per_token: 0.00000042334254
-        supports_function_calling: true
-        supports_vision: false
-        supports_reasoning: true
-        disable_background_health_check: true
     - model_name: alibaba-dsv4f0731
       litellm_params:
         model: openai/deepseek-v4-flash-0731
@@ -2708,39 +2393,6 @@ data:
         order: 2
       model_info:
         id: alibaba-dsv4f0731-k2
-        name: DeepSeek V4 Flash 0731 (Alibaba)
-        description: DeepSeek-V4-Flash snapshot 0731 - pin de version.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.0000000388064
-        cache_read_input_token_cost: 0.00000000776128
-        output_cost_per_token: 0.0000001164192
-        supports_function_calling: true
-        supports_vision: false
-        supports_reasoning: true
-        disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-dsv4f0731
-      litellm_params:
-        model: openai/deepseek-v4-flash-0731
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-dsv4f0731-k3
         name: DeepSeek V4 Flash 0731 (Alibaba)
         description: DeepSeek-V4-Flash snapshot 0731 - pin de version.
         mode: chat
@@ -2813,39 +2465,6 @@ data:
         supports_vision: false
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-glm-53
-      litellm_params:
-        model: openai/glm-5.3
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-glm-53-k3
-        name: GLM-5.3 · Zhipu (Alibaba)
-        description: GLM-5.3 de Zhipu AI servido por Alibaba - texto + razonamiento.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000012347491
-        cache_read_input_token_cost: 0.00000002469498
-        output_cost_per_token: 0.000000388064
-        supports_function_calling: true
-        supports_vision: false
-        supports_reasoning: true
-        disable_background_health_check: true
     - model_name: alibaba-glm-52
       litellm_params:
         model: openai/glm-5.2
@@ -2906,39 +2525,6 @@ data:
         supports_vision: false
         supports_reasoning: true
         disable_background_health_check: true
-    # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
-    # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
-    # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-glm-52
-      litellm_params:
-        model: openai/glm-5.2
-        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-        api_key: os.environ/DASHSCOPE_API_KEY_3
-        timeout: 60
-        num_retries: 0
-        # Failover puro en REPO (estado estatico seguro): el minimo de
-        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
-        # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
-        # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
-        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
-        # inercia: solo hereda trafico si el -k1 entra en cooldown.
-        order: 2
-      model_info:
-        id: alibaba-glm-52-k3
-        name: GLM-5.2 · Zhipu (Alibaba)
-        description: GLM-5.2 de Zhipu AI servido por Alibaba - texto + razonamiento.
-        mode: chat
-        backend: alibaba-model-studio
-        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
-        input_cost_per_token: 0.00000012347491
-        cache_read_input_token_cost: 0.00000002469498
-        output_cost_per_token: 0.000000388064
-        supports_function_calling: true
-        supports_vision: false
-        supports_reasoning: true
-        disable_background_health_check: true
     # ── Haiku 5.5 por API key de pago (INFRA-1223, Dani 10-11) ─────────────────
     # El cerebro rapido de Nova (voz en Meet): medido el 10-11 contra api.anthropic.com,
     # primer token a 0,61 s de mediana (gpt-6-luna 1,25; alibaba-q38-flash 1,52; el
@@ -2965,36 +2551,10 @@ data:
     # sk-ant-oat de la cuenta (ExternalSecret litellm-claude-cuentas): litellm lo manda
     # como Bearer con la beta oauth. Coste 0: es suscripcion, la cuota la cuenta
     # Anthropic (claude_quota.py la lee de sus cabeceras). Sin health check: gastaria
-    # cuota de las 8 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
-    # otro proveedor.
-    - model_name: "claude-*"
-      litellm_params:
-        model: "anthropic/claude-*"
-        api_key: os.environ/CLAUDE_OAT_INFO
-        # DGX-1189: la peticion debe parecer del cliente oficial. `anthropic-beta` y
-        # CONTRACT: dgx.litellm.claude-official-headers.v2
-        # `x-app` ya los reenvia el proxy desde el cliente; `user-agent` y la familia
-        # `x-stainless-*` no llegan solos: los fija dev/claude_fingerprints.py con un
-        # perfil de maquina por cuenta (los 8 son distintos a proposito). Al subir el
-        # CLI: captura real con dev/capture_claude_cli_headers.py, sube
-        # CLAUDE_CLI_VERSION y corre --write.
-        headers:
-          user-agent: "claude-cli/2.1.327 (external, cli)"
-          x-app: cli
-          anthropic-dangerous-direct-browser-access: "true"
-          x-stainless-arch: x64
-          x-stainless-lang: js
-          x-stainless-os: Linux
-          x-stainless-package-version: 0.128.0
-          x-stainless-retry-count: "0"
-          x-stainless-runtime: node
-          x-stainless-runtime-version: v26.12.1
-          x-stainless-timeout: "600"
-      model_info:
-        id: claude-acct-info
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-        disable_background_health_check: true
+    # cuota de las 7 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
+    # otro proveedor. La octava (info, info@e-dani.com) se retiro el 06-12-2026
+    # (DGX-2087): su organizacion rechaza OAuth (403 oauth_org_not_allowed) y las
+    # sesiones que caian en ella veian «la cuenta de Claude esta dada de baja».
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
@@ -3230,6 +2790,11 @@ data:
       # cada block/unblock/rotate escribe en LiteLLM_AuditLog quien y con que key
       # admin (litellm/proxy/management_helpers/audit_logs.py).
       store_audit_logs: true
+      # DGX-2104 (07-12-2026): la cache de keys vive tambien en valkey
+      # (general_settings.coordination_redis), para que conceder o retirar un modelo
+      # a una key valga en todas las replicas en el siguiente request y no "hasta 1 h
+      # en la otra replica". Sin esto, /key/update solo invalida el pod que atendio.
+      enable_redis_auth_cache: true
       success_callback:
       - db
       - prometheus
@@ -3312,6 +2877,21 @@ data:
       # tarda hasta 1 h en la otra replica; revocacion urgente = borrarla y reiniciar
       # los pods de litellm.
       user_api_key_cache_ttl: 3600
+      # DGX-2104 (07-12-2026): la cache de keys es POR POD y sin capa compartida, asi
+      # que un POST /key/update solo invalida la entrada del pod que atiende la
+      # peticion; las demas replicas siguen sirviendo la allowlist vieja hasta que
+      # expire la TTL. Medido ese dia: con `qwen4-35b` concedido a 28 keys, una
+      # replica devolvia 403 key_model_access_denied y la otra 200 para la misma key
+      # (23 vs 24 modelos), hasta 40 min despues del alta. Con valkey compartida +
+      # `enable_redis_auth_cache` (litellm_settings), /key/update borra la entrada
+      # en las dos capas y cada replica la relee de la DB al siguiente request.
+      # La TTL de 1 h se queda: protege la autenticacion sin DB (DGX-1099) y
+      # funciona igual con la entrada en valkey.
+      coordination_redis:
+        host: litellm-valkey.litellm.svc.cluster.local
+        port: 6379
+        # El pod ya recibe este secret (SESSION_ROUTER_*); no se duplica.
+        password: os.environ/SESSION_ROUTER_REDIS_PASSWORD
       # 2026-08-14: con 4 replicas, Prisma sin limite son ~98 conexiones por pod
       # = ~400, que es EXACTAMENTE el max_connections de postgres-shared.
       # 25 x 4 = 100 deja 300 al resto de tenants. Se fija aqui y no en el DSN a
@@ -3461,7 +3041,7 @@ data:
       # queda RETIRADO. Clavaba por GRUPO y soltaba la sesion a la otra cuenta
       # durante un cooldown (ida y vuelta). La afinidad la hace ahora
       # session_router.alibaba_account_filter: UN pin por sesion -> cuenta
-      # (k1/k2/k3) para todos los grupos `alibaba-*`, en la Valkey del router
+      # (k1/k2) para todos los grupos `alibaba-*`, en la Valkey del router
       # (contrato dgx.session-router.alibaba-account-pin.v1). No volver a
       # activar el nativo encima: filtrarian a la vez con pines distintos.
       # ── PUENTE de renombrado (20-09): los alias largos de Alibaba siguen viva ──
@@ -3639,11 +3219,29 @@ data:
       claude-atlantic-compania:
         default: -5       # sin clase: uso personal de Dani
         company: 5        # sesion de la compania: por delante del lote, detras del resto
-      # INFRA-1633: el segundo servidor Orca (pod orca-paseo, ns paseo), que lanza Claude Code sobre el home de Paseo.
+      # INFRA-1633: el servidor Orca (pod orca-atlantic, ns paseo; INFRA-1686), que lanza Claude Code sobre el home de Paseo.
       # Mismo mapa que claude-atlantic para que su gasto se pueda comparar con el de Paseo sin cambiar prioridades.
       orca-atlantic:
         default: -5
         company: 5
+      # DGX-2093 (Dani 06-12): una key por bot de Orca (alias = nombre del bot) para que el panel rotule cada bot;
+      # el mismo mapa que orca-atlantic, que siguen usando los casos y los agentes sueltos. Alta: doc/claves-bots-orca.md.
+      pm: {default: -5, company: 5}
+      plataforma: {default: -5, company: 5}
+      ops: {default: -5, company: 5}
+      Supervisor: {default: -5, company: 5}
+      it: {default: -5, company: 5}
+      security: {default: -5, company: 5}
+      cto: {default: -5, company: 5}
+      comercial: {default: -5, company: 5}
+      messages: {default: -5, company: 5}
+      analista: {default: -5, company: 5}
+      publisher: {default: -5, company: 5}
+      soporte-skirmshop: {default: -5, company: 5}
+      Sauvage: {default: -5, company: 5}
+      designer: {default: -5, company: 5}
+      ux: {default: -5, company: 5}
+      secretaria: {default: -5, company: 5}
       hermes-batch: 10    # trabajo por lotes: se aparta detras de todo
       brain: 20           # brain (resumenes y neuronas, INFRA-364): la mas baja de todas (Dani, 01-10-2026)
       hindsight: 20       # Hindsight (retain/reflect, INFRA-940): sustituye al brain, misma prioridad
@@ -4714,9 +4312,11 @@ data:
         "qwen38-flash-next-uncensored": [
             "http://qwen38-flash-next.llm.svc.cluster.local:8000/health",
         ],
-        # DGX-2066: el motor de dgx3 lleva la capa rank-1 (run.sh la aplica y comprueba sus contratos antes
-        # de arrancar el motor), o sea que el sello de este alias hace lo que dice. Sin esta entrada el gate
+        # DGX-2066: el motor de dgx3 (Infernix) carga el sidecar de `--ablate` al arrancar y no arranca si no
+        # casa, asi que con /health en 200 el sello de este alias hace lo que dice. Sin esta entrada el gate
         # responde 503 con `abliterated_health_url_missing` aunque el motor este sano.
+        # Sin fila en REFUSAL_RUNTIMES_DEFAULT: Infernix no tiene dial global (/admin/refusal_lambda); la fuerza
+        # va solo en el sello de cada alias.
         "qwen4-35b-uncensored": [
             "http://qwen4-35b-a3b.llm.svc.cluster.local:8000/health",
         ],
@@ -5028,21 +4628,6 @@ data:
             # con la lambda de TP=2 y el panel no podia hablar con el segundo
             # dial. Los dos matches son ahora sufijos de host distintos.
             "api_base_match": "qwen38-flash-next.llm.svc",
-            "on_lambda": 1.0,
-        },
-        {
-            # DGX-2066 (04-12): el motor de dgx3. Su dial existe porque el frontend corre en Python
-            # (VLLM_USE_RUST_FRONTEND=0): con el Rust no habria /admin/refusal_lambda y el panel no tendria
-            # a donde hablar. El costo medido de eso es 0,2 % de decode (108,67 vs 108,90).
-            # `on_lambda` es el lambda que hace que `qwen4-35b-uncensored` deje de rechazar: medido con el
-            # mismo arnes de los 104 prompts danosos (tabla C3 de 50-entrega.md de DGX-2066). No es el 1.0 de
-            # arriba: son dos direcciones de rechazo sobre dos bases distintas, y adivinarlo dejaria el panel
-            # diciendo «sin censura» con el modelo rechazando.
-            "key": "qwen4-35b-a3b",
-            "label": "Qwen4-35B-A3B (dgx3, TP=1)",
-            "admin_url": "http://qwen4-35b-a3b.llm.svc.cluster.local:8000"
-                         "/admin/refusal_lambda",
-            "api_base_match": "qwen4-35b-a3b.llm.svc",
             "on_lambda": 1.0,
         },
     ]
@@ -5997,8 +5582,14 @@ data:
     #               una medida falsa, igual que en `aurora-rca`: sellada, la llamada falla a
     #               la vista y el job `evaluar` no saca ni «verificada» ni «retirada» con el
     #               modelo equivocado. No toca a las demas keys ni al router global.
+    # 08-12-2026 (Dani, SC-7517): `jarvis`. «La visión siempre en local. Nunca a Alibaba»: un
+    #               cliente de Jarvis con la cámara abierta mandó 3.523 fotogramas a
+    #               alibaba-q38-flash en 6 h (VISION_INTERVAL_S=10). La válvula de capacidad
+    #               ya no la desborda (overflow_exempt.keys del model-routing); el sello
+    #               cierra el otro camino, el de TOOLING_FALLBACKS con el residente caído.
+    #               Sin residente, la visión de Jarvis falla a la vista en vez de salir.
     NO_FALLBACK_KEY_ALIASES = frozenset(
-        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks"}
+        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis"}
     )
 
     # Excepciones al sello, por key y por modelo pedido: ese modelo va sin
@@ -6845,9 +6436,9 @@ data:
         "qwen38-flash-next": "low",
         # DGX-2066 (04-12): los dos nombres del motor de dgx3, con el mismo default que su hermano de
         # qwen38. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
-        # del SERVIDOR: el motor arranca con --reasoning-parser qwen4 y el chat template del modelo abre
-        # pensando, o sea el alias «rapido» se pasaría el presupuesto pensando (es exactamente el fallo que
-        # cazó el 25-08 con DeepSeek). Con `low` el censurado y el abliterado piensan igual.
+        # del SERVIDOR: el motor arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
+        # presupuesto pensando (es exactamente el fallo que cazó el 25-08 con DeepSeek). Con `low` el censurado
+        # y el abliterado piensan igual.
         "qwen4-35b": "low",
         "qwen4-35b-uncensored": "low",
         # 24-08-2026: `high` y `max` se retiran como NOMBRES. El nivel se pide
@@ -10990,7 +10581,7 @@ data:
 
     # ── Afinidad de sesion por CUENTA de Alibaba (26-09-2026, rehecha 28-09) ──
     # Cada grupo `alibaba-*` tiene un deployment por cuenta del Token Plan
-    # (`-k1`, `-k2`, `-k3`). El cache de contexto de Model Studio es POR CUENTA:
+    # (`-k1`, `-k2`). El cache de contexto de Model Studio es POR CUENTA:
     # partir una conversacion entre cuentas paga el prefijo entero en cada salto. Desde el 28-09 el filtro es
     # PROPIO (alibaba_account_filter, mas abajo: un pin sesion -> cuenta para
     # todos los grupos); el session_affinity nativo por grupo quedo retirado.
@@ -11002,7 +10593,7 @@ data:
     #   (b) monta una vez la Valkey del namespace sobre el DualCache del
     #       Router (cooldowns compartidos entre replicas).
     #   (c) activa cada cuenta extra SOLO si existe: ensure_alibaba_accounts_active
-    #       sube los -k2/-k3 de order 2 a 1 en memoria cuando su key
+    #       sube los -k2 de order 2 a 1 en memoria cuando su key
     #       (ALIBABA_EXTRA_KEY_ENVS) esta en el entorno. Sin la key RETIRA esos
     #       deployments del Router; con una sola cuenta no estampa sid (la
     #       afinidad corre antes que el filtro de order: con un -kN sin key
@@ -11017,9 +10608,9 @@ data:
     # sesiones que ya tenian pin nativo por grupo; nadie las escribe ya.
 
     # Cuenta extra del Token Plan -> env con su key (la cuenta 1, DASHSCOPE_API_KEY,
-    # es la base y no se retira nunca). k2 = me@e-dani.com (28-09), k3 =
-    # correo@e-dani.com (27-11, DGX-1912).
-    ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
+    # es la base y no se retira nunca). k2 = me@e-dani.com (28-09). La k3
+    # (correo@e-dani.com) se retiro el 06-12-2026 (DGX-2086).
+    ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2"}
     _alibaba_accounts_checked = False
     _affinity_redis_tried = False
 
@@ -11159,7 +10750,7 @@ data:
     #      cuentas, asi que mudar sale gratis y repartir bien importa (DGX-592).
     #
     # Aqui:
-    #   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" | "k3" en la
+    #   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" en la
     #     Valkey del session router (misma URL/password). TTL de inactividad (el del
     #     vinculo de plan a Alibaba) renovado por keepalive en cada acierto.
     #   - Cuenta de una sesion NUEVA o CADUCADA = hash(api-key-hash, sid, epoca) por
@@ -11179,7 +10770,7 @@ data:
     #     sin Valkey; cualquier excepcion deja intactas las CANDIDATAS (fail-open):
     #     con pesos conocidos la cuenta sin cupo no vuelve a entrar (rework DGX-639).
     # CONTRACT: dgx.session-router.alibaba-account-pin.v1
-    # (ancla: alibaba_account_pin:v1:) valor "k1" | "k2" | "k3", Valkey del session router.
+    # (ancla: alibaba_account_pin:v1:) valor "k1" | "k2", Valkey del session router.
     ALIBABA_ACCOUNT_PIN_PREFIX = "alibaba_account_pin:v1"
     # TTL DE INACTIVIDAD (se renueva en cada peticion), el MISMO tiempo que el
     # vinculo de plan a Alibaba (STICKY_TTL_ALIBABA_SECONDS, DGX-592): lo
@@ -11238,7 +10829,7 @@ data:
 
 
     def _deployment_account(deployment):
-        """"k1" / "k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
+        """"k1" / "k2" del id estable del deployment (`<grupo>-kN`), o None."""
         info = deployment.get("model_info") if isinstance(deployment, dict) else None
         model_id = info.get("id") if isinstance(info, dict) else None
         m = _ACCOUNT_RE.search(str(model_id or ""))
@@ -14901,27 +14492,6 @@ spec:
     - secretKey: DASHSCOPE_API_KEY_2
       remoteRef: { key: alibaba-model-studio-2/password }
 ---
-# Tercera cuenta del Token Plan (correo@e-dani.com, 27-11-2026, DGX-1912). Misma
-# activacion que la cuenta 2: con este Secret el env DASHSCOPE_API_KEY_3 tiene
-# valor y el hook (session_router.ensure_alibaba_accounts_active) mete los doce
-# `-k3` en el reparto al arrancar; sin el, los retira. Forma Connect (item por id).
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: litellm-alibaba-3
-  namespace: litellm
-spec:
-  refreshInterval: 24h
-  refreshPolicy: OnChange
-  secretStoreRef: { kind: ClusterSecretStore, name: onepassword-connect }
-  target:
-    name: litellm-alibaba-3
-    creationPolicy: Owner
-    deletionPolicy: Retain
-  data:
-    - secretKey: DASHSCOPE_API_KEY_3
-      remoteRef: { key: eiif3hcsfaemyqm53z5nqut42i, property: password }  # alibaba-model-studio-3
----
 # Un drain (los reinicios de Ansible de los ks5 son rutina) no debe poder dejar
 # el proxy a cero.
 #
@@ -15036,7 +14606,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eee3e2b6d251
+        config.k8s.e-dani.com/revision: config-96b333870d1f
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -15217,9 +14787,6 @@ spec:
             - name: DASHSCOPE_API_KEY_2
               valueFrom:
                 secretKeyRef: { name: litellm-alibaba-2, key: DASHSCOPE_API_KEY_2, optional: true }
-            - name: DASHSCOPE_API_KEY_3
-              valueFrom:
-                secretKeyRef: { name: litellm-alibaba-3, key: DASHSCOPE_API_KEY_3, optional: true }
             # Keys autorizadas a pedir los alias `or-*`. Falla CERRADO, al reves que
             # el gate abliterado. Si la variable llega vacia
             # se deniega a todo el mundo, incluida la master. Hace falta porque el
@@ -15252,7 +14819,14 @@ spec:
             # `whatsapp-mcp/sauvage-verificacion-diaria` (auditoria diaria de la cara
             # visible, INFRA-745) con `qwen38-flash-next-uncensored`; sin ella el hook
             # denegaba la ruta abliterada y el job fallaba desde su creacion.
-            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac" }
+            # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
+            # DGX-2078 (Dani 05-12): `orca-atlantic`, la key que montan los agentes que
+            # lanza Orca (secret `orca-atlantic-litellm` del statefulset `orca-atlantic`, ns
+            # paseo). Su alias real es `orca-atlantic`, no `orca` — medido con /key/info.
+            # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
+            # DGX-2093 (Dani 06-12): detrás de orca-atlantic, la key propia de cada bot de Orca (alias = nombre exacto
+            # del bot; aquí la comparación distingue mayúsculas). Lista y alta: doc/claves-bots-orca.md.
+            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
             # (SC-384) LITELLM_QWEN35_4B_FAST_ALLOWED_KEYS retirado: el lane
             # `qwen35-4b-fast` ya no existe.
             # Directorio del token OAuth de la cuenta Grok (alias grok-*, modulo
@@ -15276,7 +14850,12 @@ spec:
             # `gpt-*` del gateway; sus models de la BD ya se actualizaron por /key/update.
             # DGX-1942 (orden de Dani 27-11-2026): `codex-mac`, la key del Codex del MacBook de casa
             # (Orca), con los mismos models que `claude-atlantic`, gpt-* incluidos.
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac" }
+            # DGX-1942 (07-12-2026): `orca-atlantic` y sus 16 keys por bot (DGX-2093). El Codex
+            # que lanza Orca pide con la `LITELLM_API_KEY` del daemon y recibia 403 en `gpt-6.2-sol`;
+            # medido con la key del proceso y con la del bot `pm`.
+            # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
+            # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
@@ -15624,7 +15203,7 @@ data:
     MAX_CONCURRENT = 8
     TOKEN_ENV_PREFIX = "PLAN_GATEWAY_TOKEN_"
     # Cuenta -> env con su key. Los mismos Secrets que el Deployment `litellm`.
-    ACCOUNT_ENVS = {"k1": "DASHSCOPE_API_KEY", "k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
+    ACCOUNT_ENVS = {"k1": "DASHSCOPE_API_KEY", "k2": "DASHSCOPE_API_KEY_2"}
 
     # HIPOTESIS: ninguna de estas respuestas esta capturada del upstream real. La
     # medicion P0 (nota-devops-k2-medicion.md, 06-10-2026) hizo cinco llamadas sin
@@ -15921,8 +15500,6 @@ spec:
     creationPolicy: Owner
     deletionPolicy: Retain
   data:
-    - secretKey: CLAUDE_OAT_INFO
-      remoteRef: { key: j3ptb3nrf63j73n5mc4ffzxbwu, property: token }  # claude-cuenta-info
     - secretKey: CLAUDE_OAT_CORREO
       remoteRef: { key: nffams536xdgzykcsluhpz6bq4, property: token }  # claude-cuenta-correo
     - secretKey: CLAUDE_OAT_EDANI
@@ -16018,8 +15595,8 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eee3e2b6d251
-        plan-gateway/revision: plan-gateway-a02fe0f10009
+        config.k8s.e-dani.com/revision: config-96b333870d1f
+        plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false
       # uvicorn drena 120 s (--timeout-graceful-shutdown) y el pod tiene 150.
@@ -16075,18 +15652,15 @@ spec:
             # Pesos por cuenta del panel (session_router._config, SWR): los mismos
             # que reparten el chat.
             - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
-            # Las tres keys del plan, de los MISMOS Secrets que el proxy
-            # (litellm-alibaba, litellm-alibaba-2 y litellm-alibaba-3). `optional`:
-            # sin una, el gateway sirve con las otras; sin ninguna responde 503 visible.
+            # Las dos keys del plan, de los MISMOS Secrets que el proxy
+            # (litellm-alibaba y litellm-alibaba-2). `optional`: sin una, el
+            # gateway sirve con la otra; sin ninguna responde 503 visible.
             - name: DASHSCOPE_API_KEY
               valueFrom:
                 secretKeyRef: { name: litellm-alibaba, key: DASHSCOPE_API_KEY, optional: true }
             - name: DASHSCOPE_API_KEY_2
               valueFrom:
                 secretKeyRef: { name: litellm-alibaba-2, key: DASHSCOPE_API_KEY_2, optional: true }
-            - name: DASHSCOPE_API_KEY_3
-              valueFrom:
-                secretKeyRef: { name: litellm-alibaba-3, key: DASHSCOPE_API_KEY_3, optional: true }
             # Tokens por consumidor. NO optional: sin ellos todo seria 401 con el
             # pod aparentemente sano; mejor que el pod no arranque y se vea.
             - name: PLAN_GATEWAY_TOKEN_STUDIO
