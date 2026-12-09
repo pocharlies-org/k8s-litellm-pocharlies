@@ -9588,14 +9588,21 @@ data:
         return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+    # SC-7607 (09-12-2026, Dani): y un tope por proveedor del modelo final, `proveedores` = {local, alibaba, claude,
+    # chatgpt: n}; solo lleva los que tienen tope. El proveedor lo pone orca_limits.proveedor_de.
+    ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
+
+
     def _sanitize_orca_limites(raw):
         raw = raw if isinstance(raw, dict) else {}
         pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+        prov = raw.get("proveedores") if isinstance(raw.get("proveedores"), dict) else {}
         return {
             "por_mesa": _orca_tope(raw.get("por_mesa")),
             "orca_total": _orca_tope(raw.get("orca_total")),
             "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
                              if isinstance(k, str) and k.strip() and _orca_tope(v)},
+            "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
         }
 
 
@@ -14560,18 +14567,46 @@ data:
         return valor if _MESA_RE.fullmatch(valor) else WORKER
 
 
-    def _dimensiones(topes, mesa, modelo):
+    def proveedor_de(modelo):
+        """SC-7607: el proveedor del modelo FINAL (local, alibaba, claude, chatgpt) según el primer deployment que lo
+        sirve, o None. Misma regla que dgx-infra `routes_litellm._proveedor` (la que pinta el panel): el api_base manda
+        (host del clúster = local, Model Studio = alibaba) y, sin host propio, el prefijo del modelo servido."""
+        try:
+            from litellm.proxy.proxy_server import llm_router
+            deps = (llm_router.get_model_list(model_name=modelo) or ()) if llm_router is not None and modelo else ()
+            for dep in deps:
+                params = dep.get("litellm_params") or {}
+                base = str(params.get("api_base") or "")
+                if "svc.cluster.local" in base:
+                    return "local"
+                if "aliyuncs.com" in base or "dashscope" in base:
+                    return "alibaba"
+                prefijo = str(params.get("model") or "").split("/", 1)[0]
+                if prefijo == "anthropic":
+                    return "claude"
+                if prefijo == "chatgpt" or (prefijo == "openai" and (not base or "api.openai.com" in base)):
+                    return "chatgpt"
+                return None
+        except Exception as exc:  # noqa: BLE001 - sin proveedor, la petición no cuenta en ese tope
+            log.debug("orca: proveedor_de(%s): %s", modelo, exc)
+        return None
+
+
+    def _dimensiones(topes, mesa, modelo, proveedor=None):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
         total = topes.get("orca_total") or 0
         pago = topes.get("modelos_pago") or {}
-        if not (por_mesa or total or any(pago.values())):
+        prov = topes.get("proveedores") or {}
+        if not (por_mesa or total or any(pago.values()) or any(prov.values())):
             return []
         dims = [("orca_total", PREFIJO + "total", total)]
         if mesa != WORKER:
             dims.append(("por_mesa", f"{PREFIJO}mesa:{mesa}", por_mesa))
         if modelo:
             dims.append((f"modelos_pago[{modelo}]", f"{PREFIJO}modelo:{modelo}", pago.get(modelo, 0)))
+        if proveedor:
+            dims.append((f"proveedores[{proveedor}]", f"{PREFIJO}proveedor:{proveedor}", prov.get(proveedor, 0)))
         return dims
 
 
@@ -14716,12 +14751,13 @@ data:
             if mesa is None:
                 return None
             modelo = str(data.get("model") or "")
+            proveedor = proveedor_de(modelo)
             t0 = time.monotonic()
             esperando = False
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
-                dims = _dimensiones(topes, mesa, modelo)
+                dims = _dimensiones(topes, mesa, modelo, proveedor)
                 res = await _intentar(request_id, dims) if dims else None
                 if res is None:
                     if esperando:
@@ -15088,7 +15124,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a743f8a04959
+        config.k8s.e-dani.com/revision: config-5871859b914d
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16093,7 +16129,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a743f8a04959
+        config.k8s.e-dani.com/revision: config-5871859b914d
         plan-gateway/revision: plan-gateway-4ec40f1bbb19
     spec:
       enableServiceLinks: false

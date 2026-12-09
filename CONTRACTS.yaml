@@ -541,6 +541,13 @@ contracts:
       cambio del panel lo ven al instante las peticiones nuevas y, las que ya
       esperan, en su siguiente despertar. Sin .vN+1. Productor: dgx-infra
       (panel). Pinned by tests/test_orca_limits_contract.py.
+      2026-12-09 (SC-7607, Dani): campo ADITIVO orca_limites.proveedores =
+      {"local"|"alibaba"|"claude"|"chatgpt": n}: tope de peticiones de Orca en
+      vuelo por PROVEEDOR del modelo final, el del primer deployment que lo
+      sirve (misma regla que dgx-infra routes_litellm._proveedor: api_base del
+      cluster = local, Model Studio = alibaba; sin host, prefijo anthropic/ =
+      claude, chatgpt/ = chatgpt). Otra clave o un valor no entero = sin tope;
+      ausente = sin tope. Sin .vN+1.
       Con DGX-1099 tambien cambia lo que hace session_plans[sid]=claude (y
       default_plan/sticky=claude): si la key de la peticion tiene cuentas en
       claude_accounts, el residente se reescribe a SESSION_ROUTER_CLAUDE_PLAN_MODEL
@@ -1120,7 +1127,8 @@ contracts:
       imported by the strip_params hook) reads it like x-company-rol (case-insensitive key from headers,
       metadata.headers or litellm_metadata.headers; value stripped and lowercased) and counts the request
       against the `orca_limites` of dgx.model-routing.config.v2: por_mesa per mesa (not `worker`),
-      orca_total across all of Orca, modelos_pago per FINAL model. A request whose virtual key is a mesa's
+      orca_total across all of Orca, modelos_pago per FINAL model, proveedores per provider of the FINAL
+      model (SC-7607). A request whose virtual key is a mesa's
       own key (dgx.litellm.virtual-key.orca-bots.v1, env LITELLM_ORCA_MESA_KEYS) counts as that mesa with
       or without the header, so a mesa cannot skip its cap by dropping it. A value that is not a name
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key = not Orca: neither counted
