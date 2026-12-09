@@ -507,10 +507,15 @@ contracts:
       pointing at the dgx3 lab (DGX-2104, id `qwen4-35b-lab`); it now points at
       the production Service with id `qwen4-35b-tp1`. Additive: no alias
       renamed or removed, no field of this config changed shape. Both declare
-      `supports_vision: false` (the engine starts without `--vision`) and
-      `max_input_tokens` 262144, its `--max-context`. Neither has a fallback
-      chain, so a dashboard that shows "degradable" per alias must read
-      `fallbacks`, not infer it from the name.
+      `max_input_tokens` 262144, its `--max-context`, and since DGX-2142/DGX-2156
+      (2026-12-09) `supports_vision: true` (the engine runs with `--vision`):
+      an image sent to either alias is served by Qwen4, not diverted. Since
+      2026-12-09 (DGX-2158) both fall back, in `router_settings.fallbacks`, to the
+      local resident when the dgx3 engine does not answer: `qwen4-35b` ->
+      `qwen38-flash-next` (which still falls on to `alibaba-q38-flash` by its own
+      edge) and `qwen4-35b-uncensored` -> `qwen38-flash-next-uncensored` (no
+      further hop: the seal never leaves the house). A dashboard that shows
+      "degradable" per alias must read `fallbacks`, not infer it from the name.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -1081,8 +1086,10 @@ contracts:
       dial (/admin/refusal_lambda), so it has NO row in REFUSAL_RUNTIMES_DEFAULT: the
       panel does not dial it and its requests carry no `refusal_lambda` /
       `refusal_runtime` in spend_logs_metadata (the alias name says which seal it
-      went with). The abliterated alias has no fallback chain and answers 503 when
-      its engine is not healthy. Additive: no field renamed or removed.
+      went with). Until 2026-12-08 the abliterated alias had no fallback chain.
+      Since 2026-12-09 (DGX-2158) it falls back
+      to `qwen38-flash-next-uncensored` (its own seal `refusal:1.0`) when the engine does not
+      answer; it never reaches Alibaba. Additive: no field renamed or removed.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema

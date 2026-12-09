@@ -792,8 +792,9 @@ data:
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
     # al alias temporal del lab de DGX-2104 (`openai/qwen4-lab`, id `qwen4-35b-lab`): mismo nombre, el motor de
-    # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos — y por eso no
-    # entra en `fallbacks`.
+    # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos.
+    # DGX-2158 (09-12, Dani): con el motor caido cae al residente LOCAL (`router_settings.fallbacks`), y de ahi por la
+    # arista de siempre del residente a Alibaba. El muestreo lo rehace `async_pre_call_deployment_hook` en el salto.
     - model_name: qwen4-35b
       litellm_params:
         model: openai/qwen4-35b-a3b
@@ -853,7 +854,9 @@ data:
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        supports_vision: false
+        # DGX-2156: el mismo motor que `qwen4-35b`, y el sello no toca la torre de vision: medido 8/8 en Infernix con
+        # `refusal:1.5`. Con false, `_vision_target` desviaba cada imagen a qwen38-flash-next, saturado, y se colgaba.
+        supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
@@ -3612,7 +3615,8 @@ data:
       # `refusal:N` es una extension de NUESTRO vLLM y Alibaba no la conoce. Una
       # peticion que caiga aqui sale con el comportamiento base del modelo de
       # Alibaba. Por eso NO se pone fallback en `-uncensored`: ahi el sello es el
-      # proposito de la ruta y perderlo en silencio seria peor que un error.
+      # proposito de la ruta y perderlo en silencio seria peor que un error. La
+      # unica excepcion (DGX-2158) es a otra ruta abliterada LOCAL que no salta mas.
       #
       # 12-10-2026 (DGX-841): la arista tambien cubre `Connection refused` con el
       # Service del residente SIN endpoints (Sparks ocupados, rollout): el fallo sale
@@ -3626,9 +3630,18 @@ data:
       # residente con `timeout: 6` y `num_retries: 0` (ver su entrada en el model_list):
       # la de arriba solo dispara a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
+      #
+      # 09-12-2026 (DGX-2158, Dani): Qwen4 de dgx3 cae al residente LOCAL cuando su motor no responde (ventana del
+      # lab, pod parado, Service sin endpoints: `Connection error` en segundos, sin esperar al `timeout: 600`). El
+      # Router encadena: `async_function_with_fallbacks` vuelve a entrar con el grupo de destino, asi que una
+      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista a `alibaba-q38-flash`. La ruta
+      # abliterada cae a su gemelo abliterado LOCAL (sello `refusal:1.0`) y ahi se para: `qwen38-flash-next-
+      # uncensored` no tiene arista, y el sello nunca sale de casa.
       fallbacks:
         - qwen38-flash-next: ["alibaba-q38-flash"]
         - correo-clasificador: ["alibaba-q38-flash"]
+        - qwen4-35b: ["qwen38-flash-next"]
+        - qwen4-35b-uncensored: ["qwen38-flash-next-uncensored"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
@@ -4189,7 +4202,7 @@ data:
         return False, None
 
     def _apply_uncensored_fallback_policy(data, *names):
-        """Una peticion abliterada NUNCA degrada: el sello no viaja a Alibaba.
+        """Una peticion abliterada NUNCA degrada a una ruta censurada: el sello no viaja a Alibaba.
 
         Hoy el mapa `router_settings.fallbacks` ya va por nombre de grupo EXACTO
         (`item.keys()[0] == model_group`, leido en el Router de v1.100.0), asi que
@@ -4211,9 +4224,29 @@ data:
         is True: raise e`, antes de mirar el mapa.
         """
         if any(name in UNCENSORED_GATED_ALIASES for name in names if name):
+            # DGX-2158: la unica salida es un gemelo ABLITERADO LOCAL declarado en el mapa del Router
+            # (`qwen4-35b-uncensored` -> `qwen38-flash-next-uncensored`, con su propio sello). Se estampa
+            # como lista POR PETICION de ese unico salto: pisa la del cliente y el gemelo no tiene arista,
+            # asi que la cadena se para ahi. Una key o un cliente que sellan (`disable_fallbacks`) ganan.
+            grupo = data.get("model")
+            gemelos = _uncensored_local_twins(grupo)
+            if gemelos and data.get("disable_fallbacks") is not True:
+                data["fallbacks"] = [{grupo: gemelos}]
+                return False
             data["disable_fallbacks"] = True
             return True
         return data.get("disable_fallbacks") is True
+
+    def _uncensored_local_twins(grupo):
+        """DGX-2158: destinos de `grupo` en `router_settings.fallbacks` que son rutas abliteradas. [] si no hay."""
+        try:
+            from litellm.proxy.proxy_server import llm_router
+            for entry in getattr(llm_router, "fallbacks", None) or ():
+                if isinstance(entry, dict) and grupo in entry:
+                    return [d for d in entry[grupo] if d in UNCENSORED_GATED_ALIASES]
+        except Exception as e:
+            log.debug("_uncensored_local_twins(%s): %s", grupo, e)
+        return []
     # Alias de OpenRouter. Se reconocen por PREFIJO, no por un frozenset literal, y
     # eso es deliberado: el bloque `or-*` del model_list esta pensado para crecer, y
     # CRECE A MANO — aqui mismo, en un commit. No hay panel que lo alimente
@@ -7651,6 +7684,40 @@ data:
         except Exception as e:  # nunca romper una peticion por esto
             log.debug("_apply_family_sampling error: %s", e)
 
+    def _resample_on_fallback_hop(kwargs):
+        """DGX-2158: en un salto del Router a otra familia, el perfil de la familia que SIRVE.
+
+        `_apply_family_sampling` corre en el pre-call con el grupo pedido (`qwen4-35b`, perfil qwen4:
+        T 1.0 pensando, presence 1.5 sin pensar) y el fallback del Router reutiliza esos kwargs. Sin
+        esto, `qwen38-flash-next` recibiria la ficha de Qwen4. Quita las claves del perfil de origen y
+        pone las del destino, con el mismo pensamiento. Solo si el grupo pedido es de los que se pisan
+        (SWAPPABLE_ALIASES) y sin salida estructurada, igual que el pre-call. True si cambio algo.
+        """
+        try:
+            meta = kwargs.get("metadata") or kwargs.get("litellm_metadata")
+            if not isinstance(meta, dict):
+                return False
+            origen, destino = meta.get("original_model_group"), meta.get("model_group")
+            if not origen or not destino or origen == destino or origen not in SWAPPABLE_ALIASES:
+                return False
+            if _is_structured_output(kwargs):
+                return False
+            f_origen, f_destino = _family_of_alias(origen), _family_of_alias(destino)
+            if not f_origen or not f_destino or f_origen == f_destino:
+                return False
+            piensa = _thinking_is_on(kwargs, origen)
+            viejo, nuevo = FAMILY_SAMPLING[f_origen], FAMILY_SAMPLING[f_destino]
+            for k in set(viejo["set"]) | set(viejo.get("set_thinking") or {}):
+                kwargs.pop(k, None)
+            kwargs.update(nuevo["set_thinking"] if piensa and nuevo.get("set_thinking") else nuevo["set"])
+            for k in nuevo["drop"]:
+                kwargs.pop(k, None)
+            sampling_log.info("sampling: salto %s -> %s familia %s -> %s", origen, destino, f_origen, f_destino)
+            return True
+        except Exception as e:  # nunca romper una peticion por esto
+            log.debug("_resample_on_fallback_hop error: %s", e)
+            return False
+
     def _client_thinking_tier(data):
         """El nivel que pidio el cliente por `reasoning_effort`, o None.
 
@@ -8586,6 +8653,12 @@ data:
                 log.warning("resident_backend_filter fallo (%s); sin filtro de backend",
                             exc.__class__.__name__)
                 return deps
+
+        async def async_pre_call_deployment_hook(self, kwargs, call_type):
+            """DGX-2158: el muestreo de familia se decide en el pre-call con el grupo pedido, y el
+            Router NO vuelve a pasar por ahi en un fallback. Cada llamada a un deployment (saltos
+            incluidos) pasa por aqui: si el salto cambia de familia, se rehace el perfil."""
+            return kwargs if _resample_on_fallback_hop(kwargs) else None
 
         async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
             for p in self.STRIP_PARAMS:
@@ -15611,7 +15684,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-30442d5aa512
+        config.k8s.e-dani.com/revision: config-8fc56ea5c836
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16619,7 +16692,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-30442d5aa512
+        config.k8s.e-dani.com/revision: config-8fc56ea5c836
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

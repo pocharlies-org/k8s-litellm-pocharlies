@@ -193,14 +193,20 @@ def test_proxy_fallbacks_never_leave_local_models():
         "whisper-1": ["stt-turbo-mac"],
         "stt-vivo": ["stt-turbo-mac"],
         "stt-parakeet": ["stt-turbo-mac"],
+        # DGX-2158 (09-12-2026, Dani): Qwen4 de dgx3 cae al residente LOCAL. Destino en casa; a Alibaba
+        # solo llega por la arista del propio residente (encadenada por el Router).
+        "qwen4-35b": ["qwen38-flash-next"],
+        "qwen4-35b-uncensored": ["qwen38-flash-next-uncensored"],
     }
     assert graph == PERMITIDAS, (
         "el grafo de fallbacks solo admite las aristas aprobadas (20-09-2026, "
-        f"13-10-2026 y 09-11-2026); encontrado: {graph}"
+        f"13-10-2026, 09-11-2026 y 09-12-2026); encontrado: {graph}"
     )
 
-    # Ninguna ruta sellada puede tener fallback: perderia el sello sin avisar.
-    assert not [src for src in graph if src.endswith("-uncensored")]
+    # Una ruta sellada solo cae a otra ruta sellada LOCAL (DGX-2158): con cualquier otro destino
+    # perderia el sello sin avisar. Y el destino sellado no sigue a ninguna parte.
+    for src in (s for s in graph if s.endswith("-uncensored")):
+        assert all(t.endswith("-uncensored") and t not in graph for t in graph[src]), src
 
     # El destino tiene que EXISTIR en el model_list; un fallback a un alias que no
     # se publica no se dispara jamas y es peor que no tenerlo (ver el caso de
