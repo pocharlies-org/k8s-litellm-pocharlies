@@ -6817,6 +6817,21 @@ data:
     # La familia se deduce del backend REAL que sirve el alias AHORA MISMO, no de
     # una tabla de alias: al intercambiar el residente el perfil cambia solo.
     FAMILY_SAMPLING = {
+        # DGX-2148 (09-12-2026): Qwen4 tiene su ficha y no es la de Qwen3. Va ANTES de "qwen" porque
+        # `_family_of_alias` se queda con la primera clave contenida en el modelo, y "qwen" esta dentro
+        # de "qwen4-35b-a3b". Con el perfil de pensar de "qwen" (0.6/0.95) la secretaria entro en bucle
+        # el 09-12 14:28Z: 32000 tokens repitiendo seis frases en el texto visible. Medido contra el motor
+        # vivo con esa conversacion: a 0.6 el guard de bucle salta en el thinking en 33/60 y el bucle
+        # llega al texto visible en 5/60; con estos valores, 7/34 y 0/50.
+        "qwen4": {
+            # La ficha de Qwen4-35B-A3B sin pensar: 0.7 / 0.8 / 20 / 0, presence 1.5.
+            "set": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0,
+                    "presence_penalty": 1.5},
+            # Y pensando: 1.0 / 0.95 / 20 / 0, presence 0.
+            "set_thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+                             "presence_penalty": 0.0},
+            "drop": (),
+        },
         "qwen": {
             # Los de siempre. Qwen documenta que temperature casi-cero degrada el
             # tool-calling, de ahi 0.7 y no 0.
@@ -7104,6 +7119,16 @@ data:
             # mucho"; `max`/`xhigh` siguen cayendo al mismo sitio, que es lo que
             # la plantilla puede prometer (tres niveles para cuatro nombres de
             # cliente: la colision high=max es del modelo, no nuestra).
+            "off": {"enable_thinking": False},
+            "low": {"enable_thinking": True, "reasoning_effort": "low"},
+            "medium": {"enable_thinking": True, "reasoning_effort": "medium"},
+            "high": {"enable_thinking": True, "reasoning_effort": "xhigh"},
+            "max": {"enable_thinking": True, "reasoning_effort": "xhigh"},
+        },
+        # DGX-2148: la familia "qwen4" (FAMILY_SAMPLING) traduce el nivel igual que "qwen"; sin esta
+        # entrada `_apply_thinking_tier` no encontraria kwargs y el alias se quedaria con el nivel del
+        # servidor. Copia literal: un test exige que sean iguales.
+        "qwen4": {
             "off": {"enable_thinking": False},
             "low": {"enable_thinking": True, "reasoning_effort": "low"},
             "medium": {"enable_thinking": True, "reasoning_effort": "medium"},
@@ -7597,8 +7622,8 @@ data:
             if not fam:
                 return
             prof = FAMILY_SAMPLING[fam]
-            # El perfil de pensar solo lo declara la familia que lo distingue
-            # (hoy qwen). Sin `set_thinking`, o sin saber si se piensa, manda el
+            # El perfil de pensar solo lo declaran las familias que lo distinguen
+            # (hoy qwen y qwen4). Sin `set_thinking`, o sin saber si se piensa, manda el
             # de siempre: preferimos el perfil de hoy a uno adivinado.
             perfil = prof["set"]
             if prof.get("set_thinking") and _thinking_is_on(data, requested_alias):
@@ -15555,7 +15580,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-215e29a94736
+        config.k8s.e-dani.com/revision: config-4f12dd086173
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16563,7 +16588,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-215e29a94736
+        config.k8s.e-dani.com/revision: config-4f12dd086173
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

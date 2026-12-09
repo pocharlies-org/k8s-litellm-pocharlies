@@ -122,7 +122,7 @@ def ctk_sonda(hook, body):
 @pytest.mark.parametrize("alias,effort,esperado", [
     # El alias dice off y el cliente pide el maximo: manda el cliente. Es el
     # caso que justifica todo esto -- subir el nivel sin cambiar de modelo.
-    # 01-09-2026: dialecto de `qwen`, la unica familia que queda. Los valores se
+    # 01-09-2026: dialecto de `qwen`, que `qwen4` copia. Los valores se
     # derivan de THINKING_KWARGS en el propio test (ver `_kw`) para no fijar a
     # mano un dialecto que aun puede ganar la traduccion de reasoning_effort.
     ("tooling", "max", "max"),
