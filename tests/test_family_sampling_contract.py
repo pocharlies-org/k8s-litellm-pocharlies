@@ -374,6 +374,28 @@ def test_qwen_pensando_cambia_al_perfil_de_pensar(hook):
     assert data["top_k"] == 20 and data["min_p"] == 0.0
 
 
+@pytest.mark.parametrize("alias", ["qwen4-35b", "qwen4-35b-uncensored"])
+def test_qwen4_pensando_lleva_su_ficha_y_no_la_de_qwen3(hook, alias):
+    """DGX-2148: los alias de Qwen4 piensan por defecto (tier low) y con el 0.6
+    de la familia qwen entraban en bucle; su ficha pide 1.0 / 0.95 / 20 / 0."""
+    _install_fake_litellm({alias: _dep("openai/qwen4-35b-a3b")})
+    data = {"model": alias, "presence_penalty": 2.0}
+    hook._apply_family_sampling(data, alias)
+    assert (data["temperature"], data["top_p"], data["top_k"], data["min_p"],
+            data["presence_penalty"]) == (1.0, 0.95, 20, 0.0, 0.0)
+
+
+def test_qwen4_sin_pensar_lleva_su_ficha(hook):
+    _install_fake_litellm({"qwen4-35b": _dep("openai/qwen4-35b-a3b")})
+    data = {"model": "qwen4-35b", "reasoning_effort": "none"}
+    hook._apply_family_sampling(data, "qwen4-35b")
+    assert (data["temperature"], data["top_p"], data["presence_penalty"]) == (0.7, 0.8, 1.5)
+
+
+def test_qwen4_traduce_el_nivel_igual_que_qwen(hook):
+    assert hook.THINKING_KWARGS["qwen4"] == hook.THINKING_KWARGS["qwen"]
+
+
 def test_el_alias_que_no_piensa_no_se_lleva_el_perfil_de_pensar(hook):
     """Un alias con tier "off" no piensa sin effort explicito, y su perfil
     tiene que ser el de no pensar.
