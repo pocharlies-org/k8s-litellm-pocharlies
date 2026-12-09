@@ -3702,20 +3702,14 @@ data:
       # DGX-2093 (Dani 06-12): una key por bot de Orca (alias = nombre del bot) para que el panel rotule cada bot;
       # el mismo mapa que orca-atlantic, que siguen usando los casos y los agentes sueltos. Alta: doc/claves-bots-orca.md.
       pm: {default: -5, company: 5}
-      plataforma: {default: -5, company: 5}
-      ops: {default: -5, company: 5}
       Supervisor: {default: -5, company: 5}
       it: {default: -5, company: 5}
       security: {default: -5, company: 5}
       cto: {default: -5, company: 5}
       comercial: {default: -5, company: 5}
       messages: {default: -5, company: 5}
-      analista: {default: -5, company: 5}
-      publisher: {default: -5, company: 5}
       soporte-skirmshop: {default: -5, company: 5}
       Sauvage: {default: -5, company: 5}
-      designer: {default: -5, company: 5}
-      ux: {default: -5, company: 5}
       secretaria: {default: -5, company: 5}
       hermes-batch: 10    # trabajo por lotes: se aparta detras de todo
       brain: 20           # brain (resumenes y neuronas, INFRA-364): la mas baja de todas (Dani, 01-10-2026)
@@ -15793,7 +15787,7 @@ spec:
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
             # DGX-2093 (Dani 06-12): detrás de orca-atlantic, la key propia de cada bot de Orca (alias = nombre exacto
             # del bot; aquí la comparación distingue mayúsculas). Lista y alta: doc/claves-bots-orca.md.
-            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
+            - { name: LITELLM_UNCENSORED_ALLOWED_KEYS, value: "openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,Supervisor,it,security,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             # (SC-384) LITELLM_QWEN35_4B_FAST_ALLOWED_KEYS retirado: el lane
             # `qwen35-4b-fast` ya no existe.
             # Directorio del token OAuth de la cuenta Grok (alias grok-*, modulo
@@ -15822,7 +15816,7 @@ spec:
             # medido con la key del proceso y con la del bot `pm`.
             # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,security,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
@@ -15839,7 +15833,7 @@ spec:
             # traiga x-orca-mesa, para que una mesa no se salte su tope quitandose la cabecera. Un
             # bot nuevo con key propia entra aqui ademas de en las dos puertas de arriba.
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
-            - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria" }
+            - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,security,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
             # DGX-1053: sin token valido, el provider ya no lanza el device login (15 min esperando a un
             # humano, el pod no llegaba a Ready): el alias da 401 y el pod se recupera solo cuando el
