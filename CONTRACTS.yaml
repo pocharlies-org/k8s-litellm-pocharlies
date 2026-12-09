@@ -1605,9 +1605,15 @@ contracts:
     # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
     # en las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y
     # LITELLM_CHATGPT_ALLOWED_KEYS), en priority_by_alias y en LITELLM_ORCA_MESA_KEYS.
+    # SC-7609 (09-12-2026, Dani): las mesas son servicios; salen plataforma, ops, analista,
+    # publisher, designer y ux (bots borrados). La mesa sre (rol it) pide con la key `it`.
     kind: allowlist
-    value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
-    anchor: orca-atlantic,pm,plataforma,ops,Supervisor
+    value: pm,Supervisor,it,security,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+    anchor: orca-atlantic,pm,Supervisor
+    exception:
+      reason: "SC-7609 (09-12-2026): las mesas plataforma, ops, analista, publisher, designer y ux dejan de existir (bots borrados en Orca); sus alias salen de la lista. Nada se renombra: la lista solo encoge."
+      consumers_checked: "k8s-orca-pocharlies externalsecret-bots-litellm.yaml (#91, sin esos campos; sre usa el de it), dgx-infra services/dashboard/company_control.py ORCA_BOTS (#2655), orca_limits.py lee LITELLM_ORCA_MESA_KEYS del env (sin lista propia); git grep de los 6 alias en k8s-paseo, k8s-orca y dgx-infra sin otros usos como key"
+      approved_by: "dani 2026-12-09 (SC-7609, en vivo: «vamos a borrar todos estas mesas»)"
     role: provider
     files:
       - k8s/manifest.yaml
