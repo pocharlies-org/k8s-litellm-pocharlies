@@ -195,8 +195,8 @@ def phase_check():
                 if str(m["model_name"]).startswith("alibaba-")}
     assert groups == esperado, f"grupos observados {sorted(groups ^ esperado)}"
     assert len(pods) >= 2
-    # Una cuenta por sufijo `-kN` declarado en el manifiesto (hoy k1 y k2; la
-    # tercera se retiro, DGX-2086): reparto parejo, 0,2 deja margen al hash.
+    # Una cuenta por sufijo `-kN` declarado en el manifiesto: reparto parejo,
+    # 0,2 deja margen al hash para el pool actual de tres cuentas.
     cuentas = {str(m["model_info"]["id"]).rpartition("-")[2] for m in model_list
                if str(m["model_name"]).startswith("alibaba-")}
     assert len(accounts) == len(cuentas), f"cuentas observadas {sorted(accounts)} de {sorted(cuentas)}"
