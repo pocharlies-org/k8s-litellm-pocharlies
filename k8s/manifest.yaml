@@ -818,9 +818,8 @@ data:
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # El motor arranca sin `--vision`: la receta medida es de texto. Con True, `_vision_target` mandaria aqui una
-        # imagen que el motor no sabe leer.
-        supports_vision: false
+        # DGX-2142: vision activa y comprobada en produccion con imagen y video.
+        supports_vision: true
         supports_reasoning: true
         # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
         supported_reasoning_efforts: [none, low, medium, xhigh]
@@ -15555,7 +15554,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-300b3941248f
+        config.k8s.e-dani.com/revision: config-df8568e622be
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16563,7 +16562,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-300b3941248f
+        config.k8s.e-dani.com/revision: config-df8568e622be
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
