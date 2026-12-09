@@ -170,18 +170,21 @@ async def _soltar_pendientes():
 
 def test_saneado_de_orca_limites():
     router = _router()
-    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}, "proveedores": {}}
+    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}, "modelos": {}, "proveedores": {}}
     assert router.DEFAULT_CONFIG["orca_limites"] == cero
     assert router._sanitize({})["orca_limites"] == cero  # panel viejo: todo sin tope
     assert router._sanitize({"orca_limites": "4"})["orca_limites"] == cero
     raw = {"por_mesa": 1, "orca_total": 4, "modelos_pago": {OPUS: 2, "gpt-6.1-sol": 1},
+           "modelos": {"qwen4-35b-a3b": 4, "qwen38-flash-next": 6},
            "proveedores": {"local": 6, "claude": 3}}
     assert router._sanitize({"orca_limites": raw})["orca_limites"] == raw
     basura = {"por_mesa": True, "orca_total": -3,
               "modelos_pago": {OPUS: 2.0, "gpt-6.1-sol": "1", "x": 0, 5: 1, " ": 3, " y ": 2},
+              "modelos": {"qwen4-35b-a3b": 4, "x": 0, " ": 2, 5: 1, "z": True},
               "proveedores": {"local": True, "alibaba": "2", "claude": 0, "grok": 3, "chatgpt": 1}}
     assert router._sanitize({"orca_limites": basura})["orca_limites"] == {
-        "por_mesa": 0, "orca_total": 0, "modelos_pago": {"y": 2}, "proveedores": {"chatgpt": 1}}
+        "por_mesa": 0, "orca_total": 0, "modelos_pago": {"y": 2}, "modelos": {"qwen4-35b-a3b": 4},
+        "proveedores": {"chatgpt": 1}}
     assert router._sanitize({"orca_limites": {"modelos_pago": []}})["orca_limites"] == cero
 
 
@@ -284,6 +287,29 @@ def test_cuenta_por_proveedor_del_modelo_final():
     asyncio.run(run())
 
 
+def test_cuenta_por_modelo_final_compartido_entre_alias():
+    """DGX-2149: `modelos` indexa por el modelo que SIRVE, así que los alias de un mismo backend
+    (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) comparten el hueco; otro backend entra."""
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"modelos": {"qwen4-35b-a3b": 1}})
+        pod.ESPERA_MAX_S = 0.2
+        pod.proveedor_de = lambda m: None
+        pod.modelo_final_de = {"qwen4-35b": "qwen4-35b-a3b",
+                               "qwen4-35b-uncensored": "qwen4-35b-a3b",
+                               "qwen38-flash-next": "qwen38-flash-next"}.get
+        assert await pod.adquirir(_req("cto", "qwen4-35b"), "orca-atlantic", "acompletion", "q1") is None
+        # El otro alias del MISMO backend: frena, cuentan juntos (aunque modelos_pago los vería aparte).
+        tope = await pod.adquirir(_req("pm", "qwen4-35b-uncensored"), "orca-atlantic", "acompletion", "q2")
+        assert (tope["tope"], tope["en_vuelo"], tope["maximo"]) == ("modelos[qwen4-35b-a3b]", 1, 1)
+        # Otro backend (qwen38) entra sin rozar el tope de Qwen4.
+        assert await pod.adquirir(_req("it", "qwen38-flash-next"), "orca-atlantic", "acompletion", "f1") is None
+        assert box[0].miembros("orca-limites:final:qwen4-35b-a3b") == {"q1"}
+        assert box[0].miembros("orca-limites:final:qwen38-flash-next") == {"f1"}
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("params, esperado", [
     ({"model": "openai/qwen38-flash-next", "api_base": "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"}, "local"),
     ({"model": "openai/qwen3.8-flash",
@@ -300,6 +326,34 @@ def test_proveedor_de_sigue_la_regla_del_panel(monkeypatch, params, esperado):
         monkeypatch.setitem(sys.modules, nombre, types.ModuleType(nombre))
     monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", types.SimpleNamespace(llm_router=router))
     assert pod.proveedor_de("x") == esperado
+
+
+@pytest.mark.parametrize("servido, esperado", [
+    ("openai/qwen4-35b-a3b", "qwen4-35b-a3b"),
+    ("openai/qwen38-flash-next", "qwen38-flash-next"),
+    ("qwen4-35b-a3b", "qwen4-35b-a3b"),  # sin prefijo de proveedor: tal cual
+])
+def test_modelo_final_de_es_el_servido_sin_prefijo(monkeypatch, servido, esperado):
+    """DGX-2149: la clave de `modelos` es el modelo que sirve (litellm_params.model sin prefijo), no el alias,
+    para que los alias de un backend caigan en la misma clave."""
+    pod = _pod(_valkey(), {})
+    router = types.SimpleNamespace(
+        get_model_list=lambda model_name=None: [{"litellm_params": {"model": servido}}])
+    for nombre in ("litellm", "litellm.proxy"):
+        monkeypatch.setitem(sys.modules, nombre, types.ModuleType(nombre))
+    monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", types.SimpleNamespace(llm_router=router))
+    assert pod.modelo_final_de("qwen4-35b") == esperado
+
+
+def test_modelo_final_de_sin_despliegue_es_none(monkeypatch):
+    """Sin deployment que resuelva (router frío o alias desconocido): None, la petición no cuenta en `modelos`."""
+    pod = _pod(_valkey(), {})
+    router = types.SimpleNamespace(get_model_list=lambda model_name=None: [])
+    for nombre in ("litellm", "litellm.proxy"):
+        monkeypatch.setitem(sys.modules, nombre, types.ModuleType(nombre))
+    monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", types.SimpleNamespace(llm_router=router))
+    assert pod.modelo_final_de("qwen4-35b") is None
+    assert pod.modelo_final_de("") is None
 
 
 def test_espera_turno_y_despierta_al_soltarse_en_otro_pod():

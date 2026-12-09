@@ -9991,7 +9991,8 @@ data:
 
 
     # SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
-    # dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n}}. Enteros >= 0
+    # dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n},
+    # modelos: {modelo_final: n}, proveedores: {proveedor: n}}. Enteros >= 0
     # (un bool no es entero); 0, ausente o inválido = sin tope, y ausente entero = todo sin tope. Aquí
     # solo se sanea; los hace cumplir orca_limits.py (Valkey con concesiones, espera de turno).
     def _orca_tope(value):
@@ -10002,16 +10003,22 @@ data:
     # chatgpt: n}; solo lleva los que tienen tope. El proveedor lo pone orca_limits.proveedor_de.
     ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
 
-
+    # DGX-2149 (09-12-2026, Dani): y un tope por MODELO FINAL de cualquier proveedor (local incluido), `modelos` =
+    # {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
+    # sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
+    # backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
     def _sanitize_orca_limites(raw):
         raw = raw if isinstance(raw, dict) else {}
         pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+        modelos = raw.get("modelos") if isinstance(raw.get("modelos"), dict) else {}
         prov = raw.get("proveedores") if isinstance(raw.get("proveedores"), dict) else {}
         return {
             "por_mesa": _orca_tope(raw.get("por_mesa")),
             "orca_total": _orca_tope(raw.get("orca_total")),
             "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
                              if isinstance(k, str) and k.strip() and _orca_tope(v)},
+            "modelos": {k.strip(): _orca_tope(v) for k, v in modelos.items()
+                        if isinstance(k, str) and k.strip() and _orca_tope(v)},
             "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
         }
 
@@ -14846,7 +14853,9 @@ data:
     #   dgx.model-routing.config.v2, saneado en session_router._sanitize_orca_limites):
     #     por_mesa      en vuelo de CADA mesa (`worker` no es mesa);
     #     orca_total    en vuelo de todo Orca (mesas + workers);
-    #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router).
+    #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router), por alias pedido;
+    #     modelos       {modelo_final: n}: en vuelo de Orca con ese modelo que SIRVE (DGX-2149), cualquier proveedor y
+    #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos;
     #   0 o ausente = sin tope; todos a 0 = el módulo no toca Valkey.
     # CÓMO CUENTA (varias réplicas): concesiones con caducidad en el Valkey del router
     #   (session_router._redis()). Un conjunto ordenado por dimensión (orca-limites:total,
@@ -15002,19 +15011,40 @@ data:
         return None
 
 
-    def _dimensiones(topes, mesa, modelo, proveedor=None):
+    def modelo_final_de(modelo):
+        """DGX-2149: el modelo FINAL que sirve la petición, para el tope `modelos`. Es el
+        `litellm_params.model` del primer deployment del alias, sin el prefijo de proveedor
+        (openai/qwen4-35b-a3b -> qwen4-35b-a3b). Mismo despliegue que mira proveedor_de (get_model_list),
+        así que los alias de un backend (qwen4-35b y qwen4-35b-uncensored, ambos openai/qwen4-35b-a3b)
+        caen en la misma clave y comparten tope. None si no se resuelve (la petición no cuenta en ese tope)."""
+        try:
+            from litellm.proxy.proxy_server import llm_router
+            deps = (llm_router.get_model_list(model_name=modelo) or ()) if llm_router is not None and modelo else ()
+            for dep in deps:
+                servido = str((dep.get("litellm_params") or {}).get("model") or "")
+                if servido:
+                    return servido.split("/", 1)[-1]
+        except Exception as exc:  # noqa: BLE001 - sin modelo final, la petición no cuenta en ese tope
+            log.debug("orca: modelo_final_de(%s): %s", modelo, exc)
+        return None
+
+
+    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
         total = topes.get("orca_total") or 0
         pago = topes.get("modelos_pago") or {}
+        modelos = topes.get("modelos") or {}
         prov = topes.get("proveedores") or {}
-        if not (por_mesa or total or any(pago.values()) or any(prov.values())):
+        if not (por_mesa or total or any(pago.values()) or any(modelos.values()) or any(prov.values())):
             return []
         dims = [("orca_total", PREFIJO + "total", total)]
         if mesa != WORKER:
             dims.append(("por_mesa", f"{PREFIJO}mesa:{mesa}", por_mesa))
         if modelo:
             dims.append((f"modelos_pago[{modelo}]", f"{PREFIJO}modelo:{modelo}", pago.get(modelo, 0)))
+        if final:
+            dims.append((f"modelos[{final}]", f"{PREFIJO}final:{final}", modelos.get(final, 0)))
         if proveedor:
             dims.append((f"proveedores[{proveedor}]", f"{PREFIJO}proveedor:{proveedor}", prov.get(proveedor, 0)))
         return dims
@@ -15162,12 +15192,13 @@ data:
                 return None
             modelo = str(data.get("model") or "")
             proveedor = proveedor_de(modelo)
+            final = modelo_final_de(modelo)
             t0 = time.monotonic()
             esperando = False
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
-                dims = _dimensiones(topes, mesa, modelo, proveedor)
+                dims = _dimensiones(topes, mesa, modelo, proveedor, final)
                 res = await _intentar(request_id, dims) if dims else None
                 if res is None:
                     if esperando:
@@ -15555,7 +15586,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-215e29a94736
+        config.k8s.e-dani.com/revision: config-c5eeaa9c07dc
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16563,7 +16594,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-215e29a94736
+        config.k8s.e-dani.com/revision: config-c5eeaa9c07dc
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

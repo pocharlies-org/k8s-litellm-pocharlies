@@ -491,7 +491,8 @@ def _sanitize_claude_gate(raw):
 
 
 # SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
-# dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n}}. Enteros >= 0
+# dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n},
+# modelos: {modelo_final: n}, proveedores: {proveedor: n}}. Enteros >= 0
 # (un bool no es entero); 0, ausente o inválido = sin tope, y ausente entero = todo sin tope. Aquí
 # solo se sanea; los hace cumplir orca_limits.py (Valkey con concesiones, espera de turno).
 def _orca_tope(value):
@@ -502,16 +503,22 @@ def _orca_tope(value):
 # chatgpt: n}; solo lleva los que tienen tope. El proveedor lo pone orca_limits.proveedor_de.
 ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
 
-
+# DGX-2149 (09-12-2026, Dani): y un tope por MODELO FINAL de cualquier proveedor (local incluido), `modelos` =
+# {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
+# sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
+# backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
 def _sanitize_orca_limites(raw):
     raw = raw if isinstance(raw, dict) else {}
     pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+    modelos = raw.get("modelos") if isinstance(raw.get("modelos"), dict) else {}
     prov = raw.get("proveedores") if isinstance(raw.get("proveedores"), dict) else {}
     return {
         "por_mesa": _orca_tope(raw.get("por_mesa")),
         "orca_total": _orca_tope(raw.get("orca_total")),
         "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
                          if isinstance(k, str) and k.strip() and _orca_tope(v)},
+        "modelos": {k.strip(): _orca_tope(v) for k, v in modelos.items()
+                    if isinstance(k, str) and k.strip() and _orca_tope(v)},
         "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
     }
 

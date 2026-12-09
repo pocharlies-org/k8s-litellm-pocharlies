@@ -549,6 +549,21 @@ contracts:
       cluster = local, Model Studio = alibaba; sin host, prefijo anthropic/ =
       claude, chatgpt/ = chatgpt). Otra clave o un valor no entero = sin tope;
       ausente = sin tope. Sin .vN+1.
+      2026-12-09 (DGX-2149, Dani): campo ADITIVO orca_limites.modelos =
+      {"<modelo_final>": n}: tope de peticiones de Orca en vuelo por MODELO FINAL
+      de CUALQUIER proveedor, local incluido. A diferencia de modelos_pago (que
+      indexa por el alias pedido), la clave es el modelo que SIRVE: el
+      litellm_params.model del primer deployment del alias, sin prefijo de
+      proveedor (openai/qwen4-35b-a3b -> qwen4-35b-a3b), mismo despliegue que
+      mira proveedores (get_model_list). Asi los alias de un mismo backend
+      (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b; qwen38-flash-next y
+      qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Claves
+      [a-z0-9._-] con entero > 0; otra clave, un bool, un negativo, un float o
+      basura = sin tope; ausente = sin tope. Lo sanea
+      session_router._sanitize_orca_limites y lo hace cumplir
+      orca_limits.modelo_final_de sobre la misma dimension caducable de
+      Valkey (orca-limites:final:<modelo_final>). Sin .vN+1: aditivo. Productor:
+      dgx-infra (panel). Pinned by tests/test_orca_limits_contract.py.
       Con DGX-1099 tambien cambia lo que hace session_plans[sid]=claude (y
       default_plan/sticky=claude): si la key de la peticion tiene cuentas en
       claude_accounts, el residente se reescribe a SESSION_ROUTER_CLAUDE_PLAN_MODEL
@@ -1128,8 +1143,9 @@ contracts:
       imported by the strip_params hook) reads it like x-company-rol (case-insensitive key from headers,
       metadata.headers or litellm_metadata.headers; value stripped and lowercased) and counts the request
       against the `orca_limites` of dgx.model-routing.config.v2: por_mesa per mesa (not `worker`),
-      orca_total across all of Orca, modelos_pago per FINAL model, proveedores per provider of the FINAL
-      model (SC-7607). A request whose virtual key is a mesa's
+      orca_total across all of Orca, modelos_pago per FINAL model (by requested alias), modelos per model
+      that SERVES it — any provider, local included, so a backend's aliases count together (DGX-2149) —
+      and proveedores per provider of the FINAL model (SC-7607). A request whose virtual key is a mesa's
       own key (dgx.litellm.virtual-key.orca-bots.v1, env LITELLM_ORCA_MESA_KEYS) counts as that mesa with
       or without the header, so a mesa cannot skip its cap by dropping it. A value that is not a name
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key = not Orca: neither counted
