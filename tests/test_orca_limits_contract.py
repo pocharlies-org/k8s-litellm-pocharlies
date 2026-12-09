@@ -170,16 +170,18 @@ async def _soltar_pendientes():
 
 def test_saneado_de_orca_limites():
     router = _router()
-    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}}
+    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}, "proveedores": {}}
     assert router.DEFAULT_CONFIG["orca_limites"] == cero
     assert router._sanitize({})["orca_limites"] == cero  # panel viejo: todo sin tope
     assert router._sanitize({"orca_limites": "4"})["orca_limites"] == cero
-    raw = {"por_mesa": 1, "orca_total": 4, "modelos_pago": {OPUS: 2, "gpt-6.1-sol": 1}}
+    raw = {"por_mesa": 1, "orca_total": 4, "modelos_pago": {OPUS: 2, "gpt-6.1-sol": 1},
+           "proveedores": {"local": 6, "claude": 3}}
     assert router._sanitize({"orca_limites": raw})["orca_limites"] == raw
     basura = {"por_mesa": True, "orca_total": -3,
-              "modelos_pago": {OPUS: 2.0, "gpt-6.1-sol": "1", "x": 0, 5: 1, " ": 3, " y ": 2}}
+              "modelos_pago": {OPUS: 2.0, "gpt-6.1-sol": "1", "x": 0, 5: 1, " ": 3, " y ": 2},
+              "proveedores": {"local": True, "alibaba": "2", "claude": 0, "grok": 3, "chatgpt": 1}}
     assert router._sanitize({"orca_limites": basura})["orca_limites"] == {
-        "por_mesa": 0, "orca_total": 0, "modelos_pago": {"y": 2}}
+        "por_mesa": 0, "orca_total": 0, "modelos_pago": {"y": 2}, "proveedores": {"chatgpt": 1}}
     assert router._sanitize({"orca_limites": {"modelos_pago": []}})["orca_limites"] == cero
 
 
@@ -263,6 +265,41 @@ def test_cuenta_por_mesa_total_y_modelo_final():
         assert await pod.adquirir(_req("ops", "alibaba-q38-flash"), "orca-atlantic", "acompletion", "q") is None
 
     asyncio.run(run())
+
+
+def test_cuenta_por_proveedor_del_modelo_final():
+    """SC-7607: el tope de un proveedor frena solo a sus modelos; otro proveedor entra."""
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"proveedores": {"local": 1}})
+        pod.ESPERA_MAX_S = 0.2
+        pod.proveedor_de = {"qwen38-flash-next": "local", OPUS: "claude"}.get
+        assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "l1") is None
+        tope = await pod.adquirir(_req("pm"), "orca-atlantic", "acompletion", "l2")
+        assert (tope["tope"], tope["en_vuelo"], tope["maximo"]) == ("proveedores[local]", 1, 1)
+        assert await pod.adquirir(_req("pm", OPUS), "orca-atlantic", "anthropic_messages", "c1") is None
+        assert box[0].miembros("orca-limites:proveedor:local") == {"l1"}
+        assert box[0].miembros("orca-limites:proveedor:claude") == {"c1"}
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("params, esperado", [
+    ({"model": "openai/qwen38-flash-next", "api_base": "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"}, "local"),
+    ({"model": "openai/qwen3.8-flash",
+      "api_base": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"}, "alibaba"),
+    ({"model": "anthropic/claude-*"}, "claude"),
+    ({"model": "chatgpt/gpt-6.2-sol"}, "chatgpt"),
+    ({"model": "openai/deepseek-v4.1-flash", "api_base": "http://100.125.62.10:8720/v1"}, None),
+    ({"model": "xai/grok-4.20"}, None),
+])
+def test_proveedor_de_sigue_la_regla_del_panel(monkeypatch, params, esperado):
+    pod = _pod(_valkey(), {})
+    router = types.SimpleNamespace(get_model_list=lambda model_name=None: [{"litellm_params": params}])
+    for nombre in ("litellm", "litellm.proxy"):
+        monkeypatch.setitem(sys.modules, nombre, types.ModuleType(nombre))
+    monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", types.SimpleNamespace(llm_router=router))
+    assert pod.proveedor_de("x") == esperado
 
 
 def test_espera_turno_y_despierta_al_soltarse_en_otro_pod():

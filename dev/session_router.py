@@ -498,14 +498,21 @@ def _orca_tope(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+# SC-7607 (09-12-2026, Dani): y un tope por proveedor del modelo final, `proveedores` = {local, alibaba, claude,
+# chatgpt: n}; solo lleva los que tienen tope. El proveedor lo pone orca_limits.proveedor_de.
+ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
+
+
 def _sanitize_orca_limites(raw):
     raw = raw if isinstance(raw, dict) else {}
     pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+    prov = raw.get("proveedores") if isinstance(raw.get("proveedores"), dict) else {}
     return {
         "por_mesa": _orca_tope(raw.get("por_mesa")),
         "orca_total": _orca_tope(raw.get("orca_total")),
         "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
                          if isinstance(k, str) and k.strip() and _orca_tope(v)},
+        "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
     }
 
 
