@@ -39,7 +39,9 @@ WANT_FN = {"_apply_family_sampling", "_family_of_alias",
            # `_anthropic_thinking_tier` (el `thinking` de /v1/messages). Sin
            # exportarla, su NameError cae en el except y el tier deja de
            # aplicarse EN SILENCIO — el mismo modo de fallo de los de arriba.
-           "_anthropic_thinking_tier"}
+           "_anthropic_thinking_tier",
+           # DGX-2158: el salto del Router a otra familia rehace el perfil.
+           "_resample_on_fallback_hop"}
 WANT_CONST = {"FAMILY_SAMPLING", "SWAPPABLE_ALIASES",
               "THINKING_TIERS", "THINKING_KWARGS", "CLIENT_EFFORT_TIERS"}
 
@@ -519,3 +521,71 @@ def test_detector_de_tools(hook):
     assert hook._has_tools({"tools": [{"type": "function"}]})
     assert not hook._has_tools({"tools": []})
     assert not hook._has_tools({})
+
+
+# ── DGX-2158: fallback de Qwen4 al residente ─────────────────────────────────
+def _qwen4_tras_precall(hook, alias, **cliente):
+    """Los kwargs tal como salen del pre-call para un alias de Qwen4."""
+    data = {"model": alias, **cliente}
+    hook._apply_family_sampling(data, alias)
+    hook._apply_thinking_tier(data, alias)
+    return data
+
+
+@pytest.fixture
+def salto(hook):
+    _install_fake_litellm({"qwen4-35b": _dep("openai/qwen4-35b-a3b"),
+                           "qwen4-35b-uncensored": _dep("openai/qwen4-35b-a3b"),
+                           "qwen38-flash-next": _dep("openai/qwen38-flash-next"),
+                           "qwen38-flash-next-uncensored": _dep("openai/qwen38-flash-next"),
+                           "alibaba-q38-flash": _dep("openai/qwen3.8-flash")})
+    return hook
+
+
+@pytest.mark.parametrize("origen,destino", [("qwen4-35b", "qwen38-flash-next"),
+                                            ("qwen4-35b-uncensored", "qwen38-flash-next-uncensored"),
+                                            ("qwen4-35b", "alibaba-q38-flash")])
+def test_el_salto_de_qwen4_al_residente_lleva_el_perfil_del_residente(salto, origen, destino):
+    """DGX-2158: el Router reutiliza los kwargs del pre-call en el fallback. Pensando, Qwen4 manda
+    1.0/0.95; el residente tiene que recibir su 0.6/0.95, y sin el presence de Qwen4."""
+    data = _qwen4_tras_precall(salto, origen)
+    assert data["temperature"] == 1.0
+    data["metadata"] = {"original_model_group": origen, "model_group": destino}
+    assert salto._resample_on_fallback_hop(data) is True
+    assert (data["temperature"], data["top_p"], data["top_k"], data["min_p"]) == (0.6, 0.95, 20, 0.0)
+    assert "presence_penalty" not in data
+
+
+def test_el_salto_sin_pensar_lleva_el_perfil_sin_pensar(salto):
+    data = _qwen4_tras_precall(salto, "qwen4-35b", reasoning_effort="none")
+    assert data["presence_penalty"] == 1.5
+    data["metadata"] = {"original_model_group": "qwen4-35b", "model_group": "qwen38-flash-next"}
+    assert salto._resample_on_fallback_hop(data) is True
+    assert (data["temperature"], data["top_p"]) == (0.7, 0.8) and "presence_penalty" not in data
+
+
+def test_sin_salto_qwen4_conserva_su_ficha(salto):
+    """El arreglo del bucle (DGX-2148) no se toca: la primera llamada no es un salto."""
+    data = _qwen4_tras_precall(salto, "qwen4-35b")
+    antes = dict(data)
+    data["metadata"] = {"model_group": "qwen4-35b"}
+    assert salto._resample_on_fallback_hop(data) is False
+    data["metadata"] = {"original_model_group": "qwen4-35b", "model_group": "qwen4-35b"}
+    assert salto._resample_on_fallback_hop(data) is False
+    data.pop("metadata")
+    assert data == antes
+
+
+def test_el_salto_de_un_alias_que_no_se_pisa_no_se_toca(salto):
+    """`qwen38-flash-next` -> Alibaba (misma familia, y el residente respeta al cliente): nada."""
+    data = {"model": "qwen38-flash-next", "temperature": 0.2,
+            "metadata": {"original_model_group": "qwen38-flash-next", "model_group": "alibaba-q38-flash"}}
+    assert salto._resample_on_fallback_hop(data) is False
+    assert data["temperature"] == 0.2
+
+
+def test_el_salto_con_salida_estructurada_respeta_al_cliente(salto):
+    data = {"model": "qwen4-35b", "temperature": 0.0, "response_format": {"type": "json_object"},
+            "metadata": {"original_model_group": "qwen4-35b", "model_group": "qwen38-flash-next"}}
+    assert salto._resample_on_fallback_hop(data) is False
+    assert data["temperature"] == 0.0

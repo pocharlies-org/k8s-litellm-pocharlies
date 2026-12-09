@@ -34,6 +34,9 @@ docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELL
 # DGX-1103: con el Router de esta imagen, un timeout no aparca a un gemelo del residente y un 500 si.
 docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/resident_twin_cooldown.py
+# DGX-2158: Qwen4 caido cae al residente local en segundos, y con el residente saturado sigue a Alibaba.
+docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
+  /repo/tests/integration/qwen4_fallback_chain.py
 # SC-7587: topes de concurrencia de Orca contra la Valkey REAL: los Lua a la vez en dos replicas,
 # el aviso por pub/sub entre ellas, la caducidad de un pod muerto y la renovacion.
 docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
