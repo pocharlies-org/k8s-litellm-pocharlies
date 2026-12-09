@@ -1777,9 +1777,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q4-max-k1
@@ -1815,8 +1815,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -1853,8 +1853,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -1932,9 +1932,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q38-flash-k1
@@ -1978,8 +1978,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2026,8 +2026,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2070,9 +2070,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q38-max-k1
@@ -2109,8 +2109,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2150,8 +2150,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2187,9 +2187,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q37-plus-k1
@@ -2218,8 +2218,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2251,8 +2251,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2280,9 +2280,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q37-max-k1
@@ -2311,8 +2311,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2344,8 +2344,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2373,9 +2373,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-q36-flash-k1
@@ -2404,8 +2404,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2437,8 +2437,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2466,9 +2466,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-dsv41-fl-k1
@@ -2497,8 +2497,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2530,8 +2530,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2636,9 +2636,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-dsv4-pro-k1
@@ -2667,8 +2667,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2700,8 +2700,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2729,9 +2729,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-dsv4f0731-k1
@@ -2760,8 +2760,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2793,8 +2793,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2822,9 +2822,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-glm-53-k1
@@ -2853,8 +2853,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2886,8 +2886,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2915,9 +2915,9 @@ data:
         timeout: 60
         num_retries: 0
         # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
-        # SOLO entre orders declarados — sin esto el unico order del grupo
-        # seria el 2 del -k2 y el reparto se ir entero a la cuenta 2
-        # (medido en la v1.100.0 pineada: 20/20 a -k2).
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
         order: 1
       model_info:
         id: alibaba-glm-52-k1
@@ -2946,8 +2946,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -2979,8 +2979,8 @@ data:
         num_retries: 0
         # Failover puro en REPO (estado estatico seguro): el minimo de
         # orders se calcula SOLO entre declarados (por eso el -k1 lleva
-        # order: 1 explicito; sin el, este 2 seria EL minimo y el reparto
-        # se iria entero aqui — medido 20/20 en la v1.100.0 pineada). Si
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
         # DASHSCOPE_API_KEY_3 existe, el hook (ensure_alibaba_accounts_active)
         # lo cambia a 1 en memoria al arrancar y el -k3 entra al reparto
         # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
@@ -15367,10 +15367,10 @@ spec:
       # alimenta un ExternalSecret solo puede llevar [A-Za-z0-9_.-].
       remoteRef: { key: alibaba-model-studio/password }
 ---
-## Segunda cuenta del plan Team de Alibaba Model Studio (26-09-2026). Desde hoy
-## cada grupo `alibaba-*` tiene DOS deployments: este Secret alimenta el segundo
-## (`DASHSCOPE_API_KEY_2`). El reparto NO es round-robin: es afinidad por sesion
-## (router_settings.model_group_affinity_config), porque el cache de contexto de
+## Segunda cuenta del plan Team de Alibaba Model Studio (26-09-2026).
+## Cada grupo `alibaba-*` tiene TRES deployments: este Secret alimenta el segundo
+## (`DASHSCOPE_API_KEY_2`). El reparto NO es round-robin: es afinidad por cuenta
+## y sesion (session_router.alibaba_account_filter), porque el cache de contexto de
 ## Model Studio es POR CUENTA y partir una conversacion entre cuentas pagaria el
 ## prefijo entero en cada salto. Reparto por hora del dia: no hace falta — la
 ## afinidad ya reparte, y cualquier re-sorteo periodico recalentaria prefijos.
@@ -15561,7 +15561,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-5c5ea9ac8e24
+        config.k8s.e-dani.com/revision: config-98290974a653
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16569,7 +16569,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-5c5ea9ac8e24
+        config.k8s.e-dani.com/revision: config-98290974a653
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
