@@ -853,7 +853,9 @@ data:
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        supports_vision: false
+        # DGX-2156: el mismo motor que `qwen4-35b`, y el sello no toca la torre de vision: medido 8/8 en Infernix con
+        # `refusal:1.5`. Con false, `_vision_target` desviaba cada imagen a qwen38-flash-next, saturado, y se colgaba.
+        supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
         disable_background_health_check: true
@@ -15580,7 +15582,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4f12dd086173
+        config.k8s.e-dani.com/revision: config-a34ecc4f8c82
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16588,7 +16590,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4f12dd086173
+        config.k8s.e-dani.com/revision: config-a34ecc4f8c82
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
