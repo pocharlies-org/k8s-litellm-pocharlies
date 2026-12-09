@@ -110,7 +110,7 @@ def test_el_perfil_se_elige_por_el_alias_RESUELTO_no_por_el_que_pidio_el_cliente
     _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
 
     # 01-09-2026: el discriminador ya no puede ser `temperature`. Con DeepSeek
-    # retirado la unica familia es `qwen`, cuyo perfil la pone en 0.7 -- el mismo
+    # retirado la familia de la sonda es `qwen`, cuyo perfil la pone en 0.7 -- el mismo
     # valor con el que llega la sonda, asi que no distinguiria "sin perfil" de
     # "con perfil". Se usa `top_p`, que SOLO aparece si el perfil se aplica.
     # `presence_penalty` tampoco sirve ya: el `drop` de qwen esta vacio.
@@ -173,7 +173,7 @@ def test_estructurada_respeta_el_sampling_del_cliente(hook):
     """Con esquema manda el cliente, no el perfil de familia.
 
     01-09-2026: antes esto fijaba que los `drop` se aplicaban igual con esquema,
-    usando a DeepSeek de sujeto. Al retirarlo la unica familia es `qwen`, y su
+    usando a DeepSeek de sujeto. Al retirarlo la familia del sujeto es `qwen`, y su
     `drop` esta VACIO: no hay nada que quitar. Lo que si sigue siendo invariante
     -- y es lo que se fija aqui -- es que con salida estructurada el perfil NO
     pisa lo que mande el cliente.
@@ -191,7 +191,7 @@ def test_sin_esquema_el_perfil_de_familia_manda_como_siempre(hook):
     _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
     data = {"model": "tooling", "temperature": 0}
     hook._apply_family_sampling(data)
-    # Perfil de la familia `qwen`, la unica que queda desde el 01-09-2026.
+    # Perfil de la familia `qwen`.
     assert data["temperature"] == 0.7 and data["top_p"] == 0.8
     assert data["top_k"] == 20 and data["min_p"] == 0.0
     assert "extra_body" not in data
@@ -372,6 +372,28 @@ def test_qwen_pensando_cambia_al_perfil_de_pensar(hook):
     hook._apply_family_sampling(data, "tooling")
     assert data["temperature"] == 0.6 and data["top_p"] == 0.95
     assert data["top_k"] == 20 and data["min_p"] == 0.0
+
+
+@pytest.mark.parametrize("alias", ["qwen4-35b", "qwen4-35b-uncensored"])
+def test_qwen4_pensando_lleva_su_ficha_y_no_la_de_qwen3(hook, alias):
+    """DGX-2148: los alias de Qwen4 piensan por defecto (tier low) y con el 0.6
+    de la familia qwen entraban en bucle; su ficha pide 1.0 / 0.95 / 20 / 0."""
+    _install_fake_litellm({alias: _dep("openai/qwen4-35b-a3b")})
+    data = {"model": alias, "presence_penalty": 2.0}
+    hook._apply_family_sampling(data, alias)
+    assert (data["temperature"], data["top_p"], data["top_k"], data["min_p"],
+            data["presence_penalty"]) == (1.0, 0.95, 20, 0.0, 0.0)
+
+
+def test_qwen4_sin_pensar_lleva_su_ficha(hook):
+    _install_fake_litellm({"qwen4-35b": _dep("openai/qwen4-35b-a3b")})
+    data = {"model": "qwen4-35b", "reasoning_effort": "none"}
+    hook._apply_family_sampling(data, "qwen4-35b")
+    assert (data["temperature"], data["top_p"], data["presence_penalty"]) == (0.7, 0.8, 1.5)
+
+
+def test_qwen4_traduce_el_nivel_igual_que_qwen(hook):
+    assert hook.THINKING_KWARGS["qwen4"] == hook.THINKING_KWARGS["qwen"]
 
 
 def test_el_alias_que_no_piensa_no_se_lleva_el_perfil_de_pensar(hook):
