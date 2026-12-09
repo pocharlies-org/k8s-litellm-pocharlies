@@ -507,8 +507,9 @@ contracts:
       pointing at the dgx3 lab (DGX-2104, id `qwen4-35b-lab`); it now points at
       the production Service with id `qwen4-35b-tp1`. Additive: no alias
       renamed or removed, no field of this config changed shape. Both declare
-      `supports_vision: false` (the engine starts without `--vision`) and
-      `max_input_tokens` 262144, its `--max-context`. Neither has a fallback
+      `max_input_tokens` 262144, its `--max-context`, and since DGX-2142/DGX-2156
+      (2026-12-09) `supports_vision: true` (the engine runs with `--vision`):
+      an image sent to either alias is served by Qwen4, not diverted. Neither has a fallback
       chain, so a dashboard that shows "degradable" per alias must read
       `fallbacks`, not infer it from the name.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
