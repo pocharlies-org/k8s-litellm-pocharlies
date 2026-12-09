@@ -110,7 +110,7 @@ def test_el_perfil_se_elige_por_el_alias_RESUELTO_no_por_el_que_pidio_el_cliente
     _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
 
     # 01-09-2026: el discriminador ya no puede ser `temperature`. Con DeepSeek
-    # retirado la unica familia es `qwen`, cuyo perfil la pone en 0.7 -- el mismo
+    # retirado la familia de la sonda es `qwen`, cuyo perfil la pone en 0.7 -- el mismo
     # valor con el que llega la sonda, asi que no distinguiria "sin perfil" de
     # "con perfil". Se usa `top_p`, que SOLO aparece si el perfil se aplica.
     # `presence_penalty` tampoco sirve ya: el `drop` de qwen esta vacio.
@@ -173,7 +173,7 @@ def test_estructurada_respeta_el_sampling_del_cliente(hook):
     """Con esquema manda el cliente, no el perfil de familia.
 
     01-09-2026: antes esto fijaba que los `drop` se aplicaban igual con esquema,
-    usando a DeepSeek de sujeto. Al retirarlo la unica familia es `qwen`, y su
+    usando a DeepSeek de sujeto. Al retirarlo la familia del sujeto es `qwen`, y su
     `drop` esta VACIO: no hay nada que quitar. Lo que si sigue siendo invariante
     -- y es lo que se fija aqui -- es que con salida estructurada el perfil NO
     pisa lo que mande el cliente.
@@ -191,7 +191,7 @@ def test_sin_esquema_el_perfil_de_familia_manda_como_siempre(hook):
     _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
     data = {"model": "tooling", "temperature": 0}
     hook._apply_family_sampling(data)
-    # Perfil de la familia `qwen`, la unica que queda desde el 01-09-2026.
+    # Perfil de la familia `qwen`.
     assert data["temperature"] == 0.7 and data["top_p"] == 0.8
     assert data["top_k"] == 20 and data["min_p"] == 0.0
     assert "extra_body" not in data

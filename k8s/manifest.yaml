@@ -7622,8 +7622,8 @@ data:
             if not fam:
                 return
             prof = FAMILY_SAMPLING[fam]
-            # El perfil de pensar solo lo declara la familia que lo distingue
-            # (hoy qwen). Sin `set_thinking`, o sin saber si se piensa, manda el
+            # El perfil de pensar solo lo declaran las familias que lo distinguen
+            # (hoy qwen y qwen4). Sin `set_thinking`, o sin saber si se piensa, manda el
             # de siempre: preferimos el perfil de hoy a uno adivinado.
             perfil = prof["set"]
             if prof.get("set_thinking") and _thinking_is_on(data, requested_alias):
@@ -15580,7 +15580,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-861b5344141b
+        config.k8s.e-dani.com/revision: config-4f12dd086173
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16588,7 +16588,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-861b5344141b
+        config.k8s.e-dani.com/revision: config-4f12dd086173
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
