@@ -501,6 +501,13 @@ contracts:
       sin ligadura sticky (decision `burst_alibaba`, o
       `burst_alibaba_degradado` si Alibaba esta en cooldown). Sellada
       (company.alibaba=false), `-uncensored` y alibaba.overflow=false ganan.
+      2026-12-09 (BURST Alibaba retirado, Dani): el modo BURST sale del router —
+      fuera `BOT_BURST_KEYS`, la lectura de `company.bots_alibaba` en `_sanitize`
+      y la regla 3b de `_apply` (decisiones `burst_alibaba` y
+      `burst_alibaba_degradado`). Un panel que siga publicando el campo es un
+      campo desconocido que `_sanitize` ignora, como el resto de la basura; el
+      publisher (dgx-infra) lo retira aparte. Sin .vN+1: quitar la lectura de un
+      campo aditivo no cambia la forma de los demas.
       Since 2026-12-08 (DGX-2066) the routing surface gains a second local
       backend, on dgx3: `qwen4-35b` and `qwen4-35b-uncensored` (model
       `qwen4-35b-a3b`, Infernix on one GB10). `qwen4-35b` already existed
