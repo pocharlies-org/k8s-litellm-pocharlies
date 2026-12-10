@@ -193,3 +193,28 @@ def test_el_hook_llama_antes_del_desvio_de_vision(hook):
     assert max(scrubs) < min(diverts), (
         "_scrub_pdf_documents se llama despues del desvio de vision: un PDF "
         "solo volveria a desviarse a un backend que tampoco lo decodifica")
+
+
+def test_no_crea_content_en_items_de_responses_que_no_lo_traen(hook):
+    """DGX-1879: Codex 0.174 manda function_call/function_call_output sin `content`.
+
+    Si el barrido les escribe `content: null`, el backend de Codex contesta
+    `400 Unknown parameter: 'input[N].content'` en cada turno con herramientas.
+    """
+    items = [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "pwd"}]},
+        {"type": "function_call", "call_id": "c1", "name": "exec_command", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "/workspace"},
+        {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "enc"},
+    ]
+    data = {"input": [dict(item) for item in items]}
+    assert hook._scrub_pdf_documents(data) is False
+    assert data["input"] == items
+
+
+def test_omite_pdf_en_item_de_responses_sin_role(hook):
+    """Un item de `input` sin role que trae partes sigue barriendose."""
+    data = {"input": [{"type": "custom", "content": [
+        {"type": "input_image", "image_url": f"data:application/pdf;base64,{PDF_B64}"}]}]}
+    assert hook._scrub_pdf_documents(data) is True
+    assert data["input"][0]["content"] == [{"type": "text", "text": hook.PDF_OMITTED_TEXT}]

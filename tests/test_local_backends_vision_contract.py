@@ -63,8 +63,7 @@ ALIAS_LOCALES = {
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
-    # DGX-2066 (08-12): los dos nombres del motor de dgx3 (Infernix). Declaran que NO ven: el motor arranca sin
-    # --vision porque la receta medida es de texto; la torre se enciende con su propia fila de bench.
+    # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3, con los dos sellos.
     "qwen4-35b",
     "qwen4-35b-uncensored",
 }
@@ -121,6 +120,12 @@ def test_qwen38_flash_next_declara_que_ve():
             "MISMO backend -- y los clientes responden 'no admite imagenes' sin "
             "preguntar al modelo."
         )
+
+
+def test_qwen4_declara_que_ve():
+    # DGX-2156: los dos alias son el mismo motor; el sin censura tambien ve.
+    for alias in ("qwen4-35b", "qwen4-35b-uncensored"):
+        assert _alias_locales()[alias]["supports_vision"] is True, alias
 
 
 def test_todo_alias_local_declara_vision_explicitamente():

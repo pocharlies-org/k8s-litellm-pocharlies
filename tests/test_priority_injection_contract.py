@@ -29,8 +29,9 @@ ROUTER_SRC = _configmap()["data"]["session_router.py"]
 STRIP_SRC = _configmap()["data"]["litellm_strip_params.py"]
 CONFIG_YAML = yaml.safe_load(_configmap()["data"]["config.yaml"])
 # DGX-2093: los bots de Orca con key propia (alias = nombre exacto del bot, doc/claves-bots-orca.md).
-ORCA_BOTS = ("pm", "plataforma", "ops", "Supervisor", "it", "security", "cto", "comercial", "messages",
-             "analista", "publisher", "soporte-skirmshop", "Sauvage", "designer", "ux", "secretaria")
+# SC-7609: solo las mesas que quedan; la mesa sre pide con la key `it` (su rol).
+ORCA_BOTS = ("pm", "Supervisor", "it", "cto", "comercial", "messages", "soporte-skirmshop", "Sauvage",
+             "secretaria")
 
 
 def test_bots_de_orca_pasan_la_puerta_uncensored_como_orca_atlantic():

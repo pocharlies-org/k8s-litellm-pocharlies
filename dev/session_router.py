@@ -482,7 +482,8 @@ def _sanitize_claude_gate(raw):
 
 
 # SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
-# dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n}}. Enteros >= 0
+# dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n},
+# modelos: {modelo_final: n}, proveedores: {proveedor: n}}. Enteros >= 0
 # (un bool no es entero); 0, ausente o inválido = sin tope, y ausente entero = todo sin tope. Aquí
 # solo se sanea; los hace cumplir orca_limits.py (Valkey con concesiones, espera de turno).
 def _orca_tope(value):
@@ -493,16 +494,22 @@ def _orca_tope(value):
 # chatgpt: n}; solo lleva los que tienen tope. El proveedor lo pone orca_limits.proveedor_de.
 ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
 
-
+# DGX-2149 (09-12-2026, Dani): y un tope por MODELO FINAL de cualquier proveedor (local incluido), `modelos` =
+# {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
+# sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
+# backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
 def _sanitize_orca_limites(raw):
     raw = raw if isinstance(raw, dict) else {}
     pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
+    modelos = raw.get("modelos") if isinstance(raw.get("modelos"), dict) else {}
     prov = raw.get("proveedores") if isinstance(raw.get("proveedores"), dict) else {}
     return {
         "por_mesa": _orca_tope(raw.get("por_mesa")),
         "orca_total": _orca_tope(raw.get("orca_total")),
         "modelos_pago": {k.strip(): _orca_tope(v) for k, v in pago.items()
                          if isinstance(k, str) and k.strip() and _orca_tope(v)},
+        "modelos": {k.strip(): _orca_tope(v) for k, v in modelos.items()
+                    if isinstance(k, str) and k.strip() and _orca_tope(v)},
         "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
     }
 
@@ -1614,7 +1621,7 @@ def _rewrite(data, sid, reason):
 
 # ── Afinidad de sesion por CUENTA de Alibaba (26-09-2026, rehecha 28-09) ──
 # Cada grupo `alibaba-*` tiene un deployment por cuenta del Token Plan
-# (`-k1`, `-k2`). El cache de contexto de Model Studio es POR CUENTA:
+# (`-k1`, `-k2`, `-k3`). El cache de contexto de Model Studio es POR CUENTA:
 # partir una conversacion entre cuentas paga el prefijo entero en cada salto. Desde el 28-09 el filtro es
 # PROPIO (alibaba_account_filter, mas abajo: un pin sesion -> cuenta para
 # todos los grupos); el session_affinity nativo por grupo quedo retirado.
@@ -1626,7 +1633,7 @@ def _rewrite(data, sid, reason):
 #   (b) monta una vez la Valkey del namespace sobre el DualCache del
 #       Router (cooldowns compartidos entre replicas).
 #   (c) activa cada cuenta extra SOLO si existe: ensure_alibaba_accounts_active
-#       sube los -k2 de order 2 a 1 en memoria cuando su key
+#       sube los -k2/-k3 de order 2 a 1 en memoria cuando su key
 #       (ALIBABA_EXTRA_KEY_ENVS) esta en el entorno. Sin la key RETIRA esos
 #       deployments del Router; con una sola cuenta no estampa sid (la
 #       afinidad corre antes que el filtro de order: con un -kN sin key
@@ -1641,9 +1648,9 @@ def _rewrite(data, sid, reason):
 # sesiones que ya tenian pin nativo por grupo; nadie las escribe ya.
 
 # Cuenta extra del Token Plan -> env con su key (la cuenta 1, DASHSCOPE_API_KEY,
-# es la base y no se retira nunca). k2 = me@e-dani.com (28-09). La k3
-# (correo@e-dani.com) se retiro el 06-12-2026 (DGX-2086).
-ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2"}
+# es la base y no se retira nunca). k2 = me@e-dani.com (28-09), k3 =
+# correo@e-dani.com (27-11, DGX-1912).
+ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
 _alibaba_accounts_checked = False
 _affinity_redis_tried = False
 
@@ -1783,7 +1790,7 @@ def stamp_alibaba_session_affinity(data):
 #      cuentas, asi que mudar sale gratis y repartir bien importa (DGX-592).
 #
 # Aqui:
-#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" en la
+#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" | "k3" en la
 #     Valkey del session router (misma URL/password). TTL de inactividad (el del
 #     vinculo de plan a Alibaba) renovado por keepalive en cada acierto.
 #   - Cuenta de una sesion NUEVA o CADUCADA = hash(api-key-hash, sid, epoca) por
@@ -1803,7 +1810,7 @@ def stamp_alibaba_session_affinity(data):
 #     sin Valkey; cualquier excepcion deja intactas las CANDIDATAS (fail-open):
 #     con pesos conocidos la cuenta sin cupo no vuelve a entrar (rework DGX-639).
 # CONTRACT: dgx.session-router.alibaba-account-pin.v1
-# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2", Valkey del session router.
+# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2" | "k3", Valkey del session router.
 ALIBABA_ACCOUNT_PIN_PREFIX = "alibaba_account_pin:v1"
 # TTL DE INACTIVIDAD (se renueva en cada peticion), el MISMO tiempo que el
 # vinculo de plan a Alibaba (STICKY_TTL_ALIBABA_SECONDS, DGX-592): lo
@@ -1862,7 +1869,7 @@ ACCOUNT_AFFINITY_STATS = {"hits": 0, "claims": 0, "moves": 0, "seeded": 0, "weig
 
 
 def _deployment_account(deployment):
-    """"k1" / "k2" del id estable del deployment (`<grupo>-kN`), o None."""
+    """"k1" / "k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
     info = deployment.get("model_info") if isinstance(deployment, dict) else None
     model_id = info.get("id") if isinstance(info, dict) else None
     m = _ACCOUNT_RE.search(str(model_id or ""))

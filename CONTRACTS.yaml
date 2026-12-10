@@ -157,8 +157,9 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" (sufijo del
-      model_info.id estable `<grupo>-kN`); SET NX = gana el primero. <api-key-hash>
+      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
+      model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
+      aditivo); SET NX = gana el primero. <api-key-hash>
       = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
@@ -513,10 +514,15 @@ contracts:
       pointing at the dgx3 lab (DGX-2104, id `qwen4-35b-lab`); it now points at
       the production Service with id `qwen4-35b-tp1`. Additive: no alias
       renamed or removed, no field of this config changed shape. Both declare
-      `supports_vision: false` (the engine starts without `--vision`) and
-      `max_input_tokens` 262144, its `--max-context`. Neither has a fallback
-      chain, so a dashboard that shows "degradable" per alias must read
-      `fallbacks`, not infer it from the name.
+      `max_input_tokens` 262144, its `--max-context`, and since DGX-2142/DGX-2156
+      (2026-12-09) `supports_vision: true` (the engine runs with `--vision`):
+      an image sent to either alias is served by Qwen4, not diverted. Since
+      2026-12-09 (DGX-2158) both fall back, in `router_settings.fallbacks`, to the
+      local resident when the dgx3 engine does not answer: `qwen4-35b` ->
+      `qwen38-flash-next` (which still falls on to `alibaba-q38-flash` by its own
+      edge) and `qwen4-35b-uncensored` -> `qwen38-flash-next-uncensored` (no
+      further hop: the seal never leaves the house). A dashboard that shows
+      "degradable" per alias must read `fallbacks`, not infer it from the name.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -555,6 +561,21 @@ contracts:
       cluster = local, Model Studio = alibaba; sin host, prefijo anthropic/ =
       claude, chatgpt/ = chatgpt). Otra clave o un valor no entero = sin tope;
       ausente = sin tope. Sin .vN+1.
+      2026-12-09 (DGX-2149, Dani): campo ADITIVO orca_limites.modelos =
+      {"<modelo_final>": n}: tope de peticiones de Orca en vuelo por MODELO FINAL
+      de CUALQUIER proveedor, local incluido. A diferencia de modelos_pago (que
+      indexa por el alias pedido), la clave es el modelo que SIRVE: el
+      litellm_params.model del primer deployment del alias, sin prefijo de
+      proveedor (openai/qwen4-35b-a3b -> qwen4-35b-a3b), mismo despliegue que
+      mira proveedores (get_model_list). Asi los alias de un mismo backend
+      (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b; qwen38-flash-next y
+      qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Claves
+      [a-z0-9._-] con entero > 0; otra clave, un bool, un negativo, un float o
+      basura = sin tope; ausente = sin tope. Lo sanea
+      session_router._sanitize_orca_limites y lo hace cumplir
+      orca_limits.modelo_final_de sobre la misma dimension caducable de
+      Valkey (orca-limites:final:<modelo_final>). Sin .vN+1: aditivo. Productor:
+      dgx-infra (panel). Pinned by tests/test_orca_limits_contract.py.
       Con DGX-1099 tambien cambia lo que hace session_plans[sid]=claude (y
       default_plan/sticky=claude): si la key de la peticion tiene cuentas en
       claude_accounts, el residente se reescribe a SESSION_ROUTER_CLAUDE_PLAN_MODEL
@@ -1072,8 +1093,10 @@ contracts:
       dial (/admin/refusal_lambda), so it has NO row in REFUSAL_RUNTIMES_DEFAULT: the
       panel does not dial it and its requests carry no `refusal_lambda` /
       `refusal_runtime` in spend_logs_metadata (the alias name says which seal it
-      went with). The abliterated alias has no fallback chain and answers 503 when
-      its engine is not healthy. Additive: no field renamed or removed.
+      went with). Until 2026-12-08 the abliterated alias had no fallback chain.
+      Since 2026-12-09 (DGX-2158) it falls back
+      to `qwen38-flash-next-uncensored` (its own seal `refusal:1.0`) when the engine does not
+      answer; it never reaches Alibaba. Additive: no field renamed or removed.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema
@@ -1134,8 +1157,9 @@ contracts:
       imported by the strip_params hook) reads it like x-company-rol (case-insensitive key from headers,
       metadata.headers or litellm_metadata.headers; value stripped and lowercased) and counts the request
       against the `orca_limites` of dgx.model-routing.config.v2: por_mesa per mesa (not `worker`),
-      orca_total across all of Orca, modelos_pago per FINAL model, proveedores per provider of the FINAL
-      model (SC-7607). A request whose virtual key is a mesa's
+      orca_total across all of Orca, modelos_pago per FINAL model (by requested alias), modelos per model
+      that SERVES it — any provider, local included, so a backend's aliases count together (DGX-2149) —
+      and proveedores per provider of the FINAL model (SC-7607). A request whose virtual key is a mesa's
       own key (dgx.litellm.virtual-key.orca-bots.v1, env LITELLM_ORCA_MESA_KEYS) counts as that mesa with
       or without the header, so a mesa cannot skip its cap by dropping it. A value that is not a name
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key = not Orca: neither counted
@@ -1611,9 +1635,16 @@ contracts:
     # kind allowlist: los alias de las keys virtuales de los bots de Orca, listados
     # en las puertas del hook (LITELLM_UNCENSORED_ALLOWED_KEYS y
     # LITELLM_CHATGPT_ALLOWED_KEYS), en priority_by_alias y en LITELLM_ORCA_MESA_KEYS.
+    # SC-7609 (09-12-2026, Dani): las mesas son servicios; salen plataforma, ops, analista,
+    # publisher, designer y ux (bots borrados). La mesa sre (rol it) pide con la key `it`. Sale
+    # security (Dani 09-12): es el subagente de cada sesión y pide con la key de quien lo lanza.
     kind: allowlist
-    value: pm,plataforma,ops,Supervisor,it,security,cto,comercial,messages,analista,publisher,soporte-skirmshop,Sauvage,designer,ux,secretaria
-    anchor: orca-atlantic,pm,plataforma,ops,Supervisor
+    value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+    anchor: orca-atlantic,pm,Supervisor
+    exception:
+      reason: "SC-7609 (09-12-2026): las mesas plataforma, ops, analista, publisher, designer, ux y security dejan de existir (bots borrados en Orca; security es el subagente de cada sesión); sus alias salen de la lista. Nada se renombra: la lista solo encoge."
+      consumers_checked: "k8s-orca-pocharlies externalsecret-bots-litellm.yaml (#91 y #94, sin esos campos; sre usa el de it), dgx-infra services/dashboard/company_control.py ORCA_BOTS (#2655 y #2669), orca_limits.py lee LITELLM_ORCA_MESA_KEYS del env (sin lista propia); git grep de los 6 alias en k8s-paseo, k8s-orca y dgx-infra sin otros usos como key"
+      approved_by: "dani 2026-12-09 (SC-7609, en vivo: «vamos a borrar todos estas mesas» y «en el caso de que cualquier sesión necesite security debería ser un subagente siempre»)"
     role: provider
     files:
       - k8s/manifest.yaml
@@ -1942,9 +1973,6 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
-      2026-12-06 (DGX-2086): la tercera cuenta se retira — fuera los doce `-k3`,
-      su ExternalSecret, el env `DASHSCOPE_API_KEY_3` y el `k3` del balanceador
-      (`ALIBABA_EXTRA_KEY_ENVS` y `ACCOUNT_ENVS`).
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -1985,13 +2013,9 @@ contracts:
     role: publisher
     files:
       - k8s/manifest.yaml
-    status: removed
-    approved_by: dani 2026-12-06 (la cuenta correo@e-dani.com se dejo de usar)
+    status: active
     note: >-
-      2026-12-06 (DGX-2086): RETIRADA. Ya no hay ExternalSecret `litellm-alibaba-3`,
-      env `DASHSCOPE_API_KEY_3` ni `-k3`; el hook (`ALIBABA_EXTRA_KEY_ENVS`) y el
-      plan-gateway (`ACCOUNT_ENVS`) reparten solo k1 y k2. Un pin vivo que diga
-      "k3" se muda a la otra cuenta en la siguiente eleccion (alibaba_account_filter).
+      2026-12-09 (DGX-2141): reactivada a peticion de Dani tras la retirada del 06-12 (DGX-2086).
       2026-11-27 (DGX-1912). Tercera cuenta del Token Plan de Alibaba Model
       Studio (correo@e-dani.com), mismo patron que
       dgx.litellm.alibaba-second-account.v1: ExternalSecret `litellm-alibaba-3`
@@ -2145,18 +2169,18 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2` (k3 desde
-      2026-11-27, DGX-1912, hasta su retirada el 06-12-2026, DGX-2086). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
+      2026-11-27, DGX-1912, aditivo). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
-      desconocido, 400), sin ella prueba las dos en el orden del sorteo y devuelve
+      desconocido, 400), sin ella prueba las cuentas disponibles en el orden del sorteo y devuelve
       la primera 2xx (si ninguna, la ultima respuesta).
 
       FAILOVER, un solo reintento a la otra cuenta cuando: (a) 429, (b) cuerpo
       JSON con `code` (o `error.code`) que empiece por un valor de CODIGOS_CUOTA
       (plan_gateway.py), (c) error de conexion ANTES de enviar. Un POST NUNCA se
       reintenta tras ReadTimeout (la tarea pudo crearse y cobrarse): 504. Si
-      fallan las dos, se devuelve la ultima respuesta real del upstream tal cual
+      fallan todas, se devuelve la ultima respuesta real del upstream tal cual
       (status, cuerpo, X-Plan-Account); sin respuesta de ninguna, 502
       `upstream_unreachable`. HIPOTESIS: CODIGOS_CUOTA no esta capturada de una
       respuesta real de cuota agotada (la medicion P0 de k2,
