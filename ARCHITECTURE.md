@@ -92,12 +92,6 @@ de la tercera cuenta, DGX-2086) y `plan-gateway-tokens`. Contrato
 | Cuota de la cuenta ChatGPT (última lectura de las cabeceras `x-codex-*`, DGX-1078) | `chatgpt_quota.py` (callback CustomLogger) + clave Valkey `chatgpt:quota` en `litellm-valkey`, TTL 8 d (`dgx.litellm.chatgpt-quota.v1`) | `k8s/manifest.yaml`, ConfigMap `litellm-config` (inline, sin copia en `dev/`) | dashboard de dgx-infra (`/api/chatgpt/quota`, `codex_quota` de `/api/activity`, /cuentas) |
 | Puertas al proxy por lane (alias del Service `litellm`, mismo selector y puerto; Hermes pinta una fila por host) | Services `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` (DGX-1053, `dgx.litellm.service-alias.chatgpt.v1`) | `k8s/manifest.yaml` | Hermes (`extraProviders`) |
 
-**BURST Alibaba (SC-2082 P6c).** `session_router._apply` lee `company.bots_alibaba` de `/api/model-routing/config` (campo aditivo
-de v2, saneado aparte de `DEFAULT_COMPANY`: solo un `true` bool enciende). Con él, la key `hermes-batch` (lista fija
-`BOT_BURST_KEYS`) con clase `company` y modelo residente se reescribe a `alibaba-q38-flash` por petición, sin ligadura sticky.
-Sellada (`company.alibaba=false`), `-uncensored` y `alibaba.overflow=false` ganan. Interruptor sin rollout: apagar el BURST de
-Alibaba en el panel (<6 s).
-
 ## 5. Cómo se construye aquí
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
