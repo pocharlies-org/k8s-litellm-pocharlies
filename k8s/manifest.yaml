@@ -15665,6 +15665,12 @@ spec:
         # tests/test_configmap_revision_bump_contract.py.
         config.k8s.e-dani.com/revision: config-2a5593991c8e
         active-requests-api/revision: "20260726-request-history-trace"
+        # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
+        # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
+        # en bucle) mientras la base vuelve a estar sana; no hay sonda que lo
+        # repare y el reinicio a mano no es de nadie. Cambiar este valor rota los
+        # pods por GitOps.
+        rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
