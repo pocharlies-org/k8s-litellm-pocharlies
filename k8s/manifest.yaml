@@ -520,7 +520,12 @@ data:
         # 25-10-2026 (DGX-1291, Dani): 4 -> 5 por pod = 10, el `--max-num-seqs` del TP=2 subido a prueba
         # con auditoría a 24 h (el tope estaba puesto: 8 de máximo en 24 h y 10 peticiones en espera).
         # Sin esto el proxy sigue cortando a 8 y la prueba del servidor no mide nada. ROLLBACK: 4.
-        max_parallel_requests: 5
+        # 11-12-2026 (SC-7587, Dani): 5 -> 7 por pod = 14 entre las dos replicas del proxy.
+        # «Dani aprobo en el item 1156 de cto subir de 8 a 12 el tope de Orca» (7 del TP=2 + 5 del TP=1).
+        # Ojo: este fichero documenta el `--max-num-seqs` del TP=2 en 10 (`SESSION_ROUTER_VLLM_SLOTS`
+        # = "10,5", DGX-1291), asi que con dos replicas el excedente encola dentro del motor.
+        # `correo-clasificador` hereda esta ancla a proposito: sube con ella. ROLLBACK: 5.
+        max_parallel_requests: 7
         # 03-09-2026: sello EXPLICITO a 0. Desde #38 el residente sirve con el
         # lambda global en 1.0, asi que sin sello ESTA ruta tambien sale ablada
         # y el alias "censurado" no lo es. Con refusal:0 la peticion vuelve al
@@ -620,16 +625,17 @@ data:
     # ancla (los dos gemelos, o el bucle de LiteLLM sigue gastando inferencias que no
     # informan de nada).
     #
-    # El semaforo se pisa aqui (DGX-955h, 18-10): `max_parallel_requests: 3`, 6
-    # entre las dos replicas del proxy, para 5 slots de ejecucion del TP=1
-    # (`--max-num-seqs 5`): la sexta encola dentro del motor. El ancla lleva 4
-    # (8, el `--max-num-seqs` del TP=2). Se cambia en esta entrada, NUNCA en el
-    # ancla.
+    # El semaforo de cada gemelo se pisa en SU entrada (aqui el TP=1, en el ancla el TP=2) porque
+    # el `--max-num-seqs` de cada motor es otro: el TP=1 tiene 5 slots de ejecucion, asi que su
+    # tope de 5 por pod (10 entre las dos replicas del proxy) es exactamente su capacidad y la
+    # sexta encola dentro del motor.
+    # 11-12-2026 (SC-7587, Dani): 3 -> 5. «Dani aprobo en el item 1156 de cto subir de 8 a 12 el
+    # tope de Orca»: 7 del TP=2 + 5 del TP=1 = 12. ROLLBACK: 3.
     - model_name: qwen38-flash-next
       litellm_params:
         <<: *qwen38_resident_params
         api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
-        max_parallel_requests: 3
+        max_parallel_requests: 5
       model_info:
         <<: *qwen38_resident_info
         id: qwen38-flash-next-tp1
@@ -15657,7 +15663,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-94c9ab070e3d
+        config.k8s.e-dani.com/revision: config-2a5593991c8e
         active-requests-api/revision: "20260726-request-history-trace"
     spec:
       enableServiceLinks: false
@@ -16665,7 +16671,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-94c9ab070e3d
+        config.k8s.e-dani.com/revision: config-2a5593991c8e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

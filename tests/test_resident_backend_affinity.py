@@ -36,6 +36,12 @@ from test_alibaba_account_affinity import (  # noqa: F401  (harness compartido a
 
 FAMILIA = ("qwen38-flash-next", "qwen38-flash-next-uncensored")
 GEM = ("tp2", "tp1")
+# Tope del semaforo POR POD de cada gemelo. SC-7587 (11-12-2026) sube el par censurado de 5,3 a 7,5
+# (7 + 5 = 12, el tope de Orca que aprobo Dani en el item 1156); el abliterado sigue en 5,3.
+TOPES_POR_ALIAS = {
+    "qwen38-flash-next": {"tp2": 7, "tp1": 5},
+    "qwen38-flash-next-uncensored": {"tp2": 5, "tp1": 3},
+}
 
 
 def _backend(deps):
@@ -363,10 +369,11 @@ def test_los_gemelos_del_residente_solo_difieren_en_el_motor():
         assert ia.pop("id") != ib.pop("id"), f"{alias}: los dos gemelos con el mismo id"
         assert ia.pop("backend") != ib.pop("backend"), f"{alias}: los dos en el mismo nodo"
         # DGX-897: el tope por pod es lo otro que cambia, el `--max-num-seqs` de cada motor
-        # entre las dos replicas del proxy (TP=2 10, TP=1 5 — DGX-1291; antes 8 y 5, DGX-955h).
+        # entre las dos replicas del proxy (SC-7587: el censurado 7,5; el abliterado 5,3).
         topes = {a["model_info"]["id"][-3:]: pa.pop("max_parallel_requests"),
                  b["model_info"]["id"][-3:]: pb.pop("max_parallel_requests")}
-        assert topes == {"tp2": 5, "tp1": 3}, f"{alias}: topes por pod {topes}"
+        assert topes == TOPES_POR_ALIAS[alias], \
+            f"{alias}: topes por pod {topes}, esperados {TOPES_POR_ALIAS[alias]}"
         assert pa == pb, f"{alias}: litellm_params divergen entre gemelos"
         assert ia == ib, f"{alias}: model_info diverge entre gemelos"
 
