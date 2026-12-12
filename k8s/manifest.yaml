@@ -15717,7 +15717,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-981835beba@sha256:1d563883eeabce286036dd09becfd9a6bcb135853e55591d9201288da58acf60
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -16710,7 +16710,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-981835beba@sha256:1d563883eeabce286036dd09becfd9a6bcb135853e55591d9201288da58acf60
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
           command:
             - python
             - -m
