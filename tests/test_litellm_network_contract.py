@@ -58,11 +58,13 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         self.assertGreater(len(model_list), 0)
         # 600 s es la regla; una excepción por modelo se DECLARA aquí con su
         # motivo, no se cuela en el manifest en silencio.
-        #   qwen38-flash-next = 240 (20-09-2026, Dani): el residente TP=2 va por
-        #   debajo de la paciencia del CLI (600 s vía API_TIMEOUT_MS en la
-        #   compañía) a propósito — si el cliente se rinde antes que el proxy el
-        #   turno muere en silencio y el fallback a alibaba-qwen38-flash no se
-        #   dispara nunca. Detalle en el comentario de la entrada del manifest.
+        #   qwen38-flash-next = 600 (20-09-2026 los 240; DGX-2205, 12-12-2026, Dani): el
+        #   residente vuelve a la regla. Los 240 cortaban tráfico VIVO: en este pin
+        #   `timeout` es timeout de lectura de httpx (máximo SIN bytes), no duración
+        #   total, y con el motor al techo de admisión el prefill en cola calla más de
+        #   240 s (13 cortes medidos el 12-12 con 10 en vuelo y ningún 429). Lleva
+        #   `stream_timeout: 600` explícito — mismo presupuesto, aparte por si la mesa
+        #   lo baja tras medir el TTFT. Detalle y citas en la entrada del manifest.
         #   correo-clasificador = 6 (13-10-2026, DGX-874): el residente con un
         #   respaldo que SI llega a tiempo para el clasificador de correo de
         #   Synapse, que corta a los 30 s. Con los 240 s del residente el salto a
@@ -83,7 +85,6 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         #   300 s sigue cubriendo un turno largo de Claude Code. Van con num_retries 0
         #   y stream_timeout 300; lo fija tests/test_cloudblue_gateway_aliases_contract.py.
         excepciones = {
-            "qwen38-flash-next": 240,
             "correo-clasificador": 6,
             "bge-m3-mac": 60,
             "bge-reranker-mac": 120,
@@ -116,6 +117,16 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
                 f"{entry['model_name']}: timeout {params['timeout']} s, la regla es {esperado} s "
                 "(una excepción nueva se declara en `excepciones` con su motivo)",
             )
+            # `stream_timeout` (DGX-2205) es el mismo presupuesto pero para el silencio de
+            # un stream; donde está declarado tiene que valer lo mismo que `timeout`, o el
+            # manifiesto está diciendo dos cosas distintas del mismo alias.
+            if "stream_timeout" in params:
+                self.assertEqual(
+                    params["stream_timeout"],
+                    esperado,
+                    f"{entry['model_name']}: stream_timeout {params['stream_timeout']} s "
+                    f"con timeout {esperado} s",
+                )
 
     def test_litellm_uses_service_networking_without_a_host_port(self):
         deployment = self.resource("Deployment", "litellm")

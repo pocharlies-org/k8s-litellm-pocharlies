@@ -487,15 +487,17 @@ data:
     # sin que ningun timeout le cuente: esa espera solo la cubre la paciencia
     # del cliente (600 s via API_TIMEOUT_MS en las units de la compania), y
     # muere con error visible que el supervisor reintenta — no en silencio.
-    # `timeout: 240` es lo que de verdad corta y dispara el fallback, y aplica
-    # a la llamada ya admitida: medido el mismo dia del rollout — 4
-    # `APITimeoutError ... timeout value=240.0` → 3 `Falling back to
-    # model_group = alibaba-qwen38-flash` (nombre previo al rename del #102)
-    # en los primeros 40 min (antes del cambio: 0 fallbacks en 3 h). Por
-    # debajo de la paciencia del CLI (600 s) a proposito. Ojo con el caso
-    # pesado: en un turno de prefijo ~81k en frio el rebote a Alibaba TAMBIEN
-    # es lento (uno medido: 240 s residente + 600 s Alibaba → error explicito
-    # a los 840 s). El residente no aparca (`&resident_never_cools`): cada peticion prueba el motor.
+    # `timeout` es lo que de verdad corta, y aplica a la llamada ya admitida: medido el
+    # mismo dia del rollout (20-09) — 4 `APITimeoutError ... timeout value=240.0` → 3
+    # `Falling back to model_group = alibaba-qwen38-flash` (nombre previo al rename del
+    # #102) en los primeros 40 min (antes del cambio: 0 fallbacks en 3 h).
+    # DGX-2205 (12-12-2026, Dani): 240 → 600, la paciencia del CLI (`API_TIMEOUT_MS`).
+    # Los 240 cortaban trafico VIVO, no motores muertos: en el pin desplegado `timeout`
+    # es timeout de LECTURA de httpx — maximo SIN BYTES, no duracion total (ver
+    # `stream_timeout` abajo, con la cita) — y con el motor al techo de admision el
+    # prefill en cola calla mas de 240 s. Medido el 12-12: 13 cortes de 240 s en la hora
+    # de las 13:00 con 10 en vuelo contra `--max-num-seqs 10` y ningun 429. El
+    # residente no aparca (`&resident_never_cools`): cada peticion prueba el motor.
     # 8 = la zona donde la latencia medida sigue siendo usable; el
     # tope de KV real del motor sigue sin medir, esto es admision, no fisica.
     - model_name: qwen38-flash-next
@@ -503,7 +505,20 @@ data:
         model: openai/qwen38-flash-next
         api_base: http://qwen38-flash-next.llm.svc.cluster.local:8000/v1
         api_key: not-used
-        timeout: 240
+        timeout: 600
+        # DGX-2205 (12-12-2026, Dani): el presupuesto del stream, aparte del de arriba.
+        # En el pin desplegado (fork `pocharlies-org/litellm`, e2cbd87c80 = v1.106.12-233)
+        # `stream_timeout` SUSTITUYE a `timeout` cuando la peticion es streaming
+        # (`litellm/router.py:4397-4405`: `_get_timeout` → `_get_stream_timeout`) y llega a
+        # httpx como timeout de lectura: corta cuando el motor deja de emitir bytes, no
+        # cuando el turno dura mucho. Citas del pin: `litellm/router.py:4371-4380`,
+        # `litellm/litellm_core_utils/streaming_handler.py:2118` («if httpx read timeout
+        # error occues») y httpx — read = tiempo maximo de espera de un trozo de datos,
+        # https://www.python-httpx.org/advanced/timeouts. Mismo valor que `timeout` a
+        # proposito: un prefill en cola es silencio legitimo (medido, arriba) y esta
+        # version no tiene knob aparte para el primer byte.
+        # shortcut: bajar de 600 solo despues de medir el TTFT real (criterio 5 de DGX-2205).
+        stream_timeout: 600
         # 05-10-2026 (DGX-587, Dani): 8 -> 4 aquí, en qwen38-flash-next-uncensored y en el anchor de tooling (que
         # comparten tooling, tooling-uncensored, qwen38-off y qwen38-u-off: seis entradas, cada una con SU
         # semáforo). El semáforo es por deployment y por POD (el router no usa Redis para esto): con 2 réplicas,
@@ -644,16 +659,19 @@ data:
     #
     # 13-10-2026 (DGX-874, epica DGX-869). El clasificador de correo de Synapse (adapter de
     # Gmail, key `synapse`) corta a los 30 s (`classifier_timeout_s`) y `qwen38-flash-next`
-    # solo suelta a su respaldo a los 240 s (`timeout`, arriba), con una cola por pod cuya
+    # solo soltaba a su respaldo a los 240 s (`timeout`, arriba), con una cola por pod cuya
     # espera no cuenta para ese timeout: la arista `qwen38-flash-next -> alibaba-q38-flash`
-    # existe y nunca llegaba a tiempo. El 12-10: 182 intentos fallidos para 37 correos.
+    # existia y nunca llegaba a tiempo. El 12-10: 182 intentos fallidos para 37 correos.
+    # (DGX-2205, 12-12-2026: esa arista del residente ya no existe; la de ESTE alias si
+    # queda, y es la unica via del clasificador a Alibaba.)
     #
     # Este alias es el MISMO Service del residente (sus `litellm_params` por ancla, no
     # copiados: api_base, sello `cache_salt: refusal:0`, tope de paralelo) con dos cambios:
-    #   - `timeout: 6`. El prompt del clasificador es corto y va sin pensar: si el residente
-    #     no contesta en 6 s no va a contestar a tiempo, y esos 6 s mas lo que tarde Alibaba
-    #     tienen que caber en los 15 s que el adapter tendra en el tenant skirmshop (L1 de
-    #     DGX-874 lo mide).
+    #   - `timeout: 6` y `stream_timeout: 6`. El prompt del clasificador es corto y va sin
+    #     pensar: si el residente no contesta en 6 s no va a contestar a tiempo, y esos 6 s
+    #     mas lo que tarde Alibaba tienen que caber en los 15 s que el adapter tendra en el
+    #     tenant skirmshop (L1 de DGX-874 lo mide). El `stream_timeout` es por herencia: la
+    #     ancla vale 600 desde DGX-2205 y pisa igual que el resto de los params.
     #   - `num_retries: 0`. Sin el, el Router reintenta el MISMO deployment
     #     (`router_settings.num_retries: 1`) antes de caer al respaldo: 2 x 6 s y la espera
     #     entre reintentos (14 s medidos con el Router real de litellm 1.100.0; con el
@@ -676,6 +694,10 @@ data:
       litellm_params:
         <<: *qwen38_resident_params
         timeout: 6
+        # DGX-2205: la ancla subio a 600 y se hereda ENTERA, asi que el silencio del
+        # stream se pisa aqui igual que el de arriba — si no, un stream del clasificador
+        # tendria 600 s de paciencia y el adapter corta su cadena a los 30 s.
+        stream_timeout: 6
         num_retries: 0
       model_info:
         <<: *qwen38_resident_info
@@ -3530,8 +3552,9 @@ data:
           BadRequestErrorRetries: 2
         # 18-10-2026 (DGX-1075, Dani: «si la cola se atasca a los 240 s, que tire a Alibaba»): un
         # Timeout del residente NO se reintenta en local (el `num_retries: 1` global pagaba otros
-        # 240 s, 480 s + Alibaba por encima de los 600 s de Claude CLI): va directo a la arista
-        # `qwen38-flash-next -> alibaba-q38-flash`. Los demás errores siguen con el global.
+        # 240 s, 480 s + Alibaba por encima de los 600 s de Claude CLI). DGX-2205 (12-12-2026) quito
+        # la arista a Alibaba: sigue sirviendo — un silencio de 600 s no se reintenta en local,
+        # falla a la vista. Los demás errores siguen con el global.
         qwen38-flash-next:
           TimeoutErrorRetries: 0
       # ── Afinidad de sesion por CUENTA de Alibaba ─────────────────────────
@@ -3650,17 +3673,26 @@ data:
       #
       # 13-10-2026 (DGX-874): segunda arista, la de `correo-clasificador`, el mismo
       # residente con `timeout: 6` y `num_retries: 0` (ver su entrada en el model_list):
-      # la de arriba solo dispara a los 240 s y el clasificador de Synapse corta a los
+      # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
       # 09-12-2026 (DGX-2158, Dani): Qwen4 de dgx3 cae al residente LOCAL cuando su motor no responde (ventana del
       # lab, pod parado, Service sin endpoints: `Connection error` en segundos, sin esperar al `timeout: 600`). El
       # Router encadena: `async_function_with_fallbacks` vuelve a entrar con el grupo de destino, asi que una
-      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista a `alibaba-q38-flash`. La ruta
+      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista al residente. La ruta
       # abliterada cae a su gemelo abliterado LOCAL (sello `refusal:1.0`) y ahi se para: `qwen38-flash-next-
       # uncensored` no tiene arista, y el sello nunca sale de casa.
+      #
+      # 12-12-2026 (DGX-2205, Dani): FUERA la arista `qwen38-flash-next -> alibaba-q38-flash`, la primera
+      # de este mapa. Su presupuesto era mas corto que el del propio residente: Alibaba va con `timeout: 60`
+      # (INFRA-1425) y el residente con 600 (DGX-2205), asi que un turno largo que caia aqui moria donde el
+      # local todavia esperaba, y el rebote se cobraba el prefijo entero dos veces. Precedente: `tooling` no
+      # lleva arista a proposito — sin residente utilizable hay que fallar de forma VISIBLE (bloque de arriba).
+      # La otra capa NO se toca: la cadena de capacidad del `pre_call_hook` (valvula de hueco/cola, presupuesto
+      # KV y re-bind con el residente no Ready) sigue pudiendo mover una sesion a Alibaba, pero no es un
+      # fallback de fallo — decide en la admision, antes de gastar prefijo, y la gobierna su interruptor del
+      # panel («Fallback Alibaba» / `instant_reject`). Detalle y motivo en el PR de DGX-2205.
       fallbacks:
-        - qwen38-flash-next: ["alibaba-q38-flash"]
         - correo-clasificador: ["alibaba-q38-flash"]
         - qwen4-35b: ["qwen38-flash-next"]
         - qwen4-35b-uncensored: ["qwen38-flash-next-uncensored"]
@@ -3915,8 +3947,8 @@ data:
     # (aurora-rca, synapse, brain, claude-cloudblue: `disable_fallbacks`). Antes era () y falla-cerrado: cada
     # redeploy/reinicio del residente (15-20 min) dejaba `tooling`/`qwen38-off` en 503
     # `tooling_resident_not_ready` y Hermes, Jarvis y Open WebUI sin cerebro — el
-    # fallback del router (`qwen38-flash-next` -> `alibaba-q38-flash`) no llega a
-    # verlo porque este hook corta antes. Mismo modelo (Qwen3.8-Flash) en el plan
+    # fallback del router (`qwen38-flash-next` -> `alibaba-q38-flash`, retirada por
+    # DGX-2205 el 12-12-2026) no llegaba a verlo porque este hook corta antes. Mismo modelo (Qwen3.8-Flash) en el plan
     # Team. Los abliterados siguen sin cadena (_resolve_tooling_uncensored).
     # CONTRACT: dgx.litellm.tooling-cloud-fallback.v1
     TOOLING_FALLBACKS = ("alibaba-q38-flash",)
@@ -6118,9 +6150,10 @@ data:
     # 02-11-2026 (Dani): `agent-jake-cloudblue`, el copiloto de la extension Agent Jake del
     # perfil de Chrome de trabajo de CloudBlue (manda contenido de Gmail y Jira de CloudBlue).
     # Su allowlist `models` es solo `qwen38-flash-next` (residente, hardware propio), pero la
-    # arista del Router `qwen38-flash-next` -> `alibaba-q38-flash` actua sobre cualquier key
-    # que no este aqui: con el residente caido el contenido saldria a Alibaba. Sellada, falla
-    # a la vista. Misma razon que `claude-cloudblue`.
+    # arista del Router `qwen38-flash-next` -> `alibaba-q38-flash` (retirada por DGX-2205 el
+    # 12-12-2026) actuaba sobre cualquier key que no estaba aqui: con el residente caido el
+    # contenido saldria a Alibaba. Sellada, falla a la vista — sigue sirviendo, porque el
+    # desvio de capacidad del `session_router` vive igual. Misma razon que `claude-cloudblue`.
     # 03-11-2026 (SC-4384, epica SC-1823): `skills-eval`, la key del JUEZ de evaluacion de
     #               skills (k8s-skills-catalog: `tools/evaluar.py`, pool `arc-skills-eval`).
     #               Su allowlist `models` de Postgres ya solo la deja PEDIR
@@ -8793,7 +8826,7 @@ data:
             # «Fallback del Router» apagado: la lista por petición pisa
             # router_settings.fallbacks (Router: kwargs.get("fallbacks", self.fallbacks)),
             # así que se estampa el grafo del Router SIN los destinos alibaba-*:
-            # qwen38-flash-next ya no cae a alibaba-q38-flash y stt-turbo sigue cayendo
+            # correo-clasificador ya no cae a alibaba-q38-flash y stt-turbo sigue cayendo
             # a stt-turbo-mac. NO se usa disable_fallbacks: eso sellaría la petición y
             # apagaría también el desborde, que tiene su propio interruptor. Una lista
             # por key (demos) que ya esté puesta gana: la gobierna su interruptor.
@@ -9966,8 +9999,9 @@ data:
     # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
     # `alibaba` de /api/model-routing/config. Uno por cada camino por el que el tráfico acaba
     # en Alibaba sin pedirlo por nombre:
-    #   router_fallback  — el fallback del Router qwen38-flash-next -> alibaba-q38-flash
-    #                      (strip_params estampa por petición los fallbacks sin destinos alibaba-*)
+    #   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo
+    #                      correo-clasificador -> alibaba-q38-flash; strip_params estampa por
+    #                      petición los fallbacks sin destinos alibaba-*)
     #   tooling_fallback — TOOLING_FALLBACKS de strip_params (tooling sin residente Ready)
     #   demos_fallback   — KEY_TOOLING_FALLBACKS de strip_params (key `demos`)
     #   overflow         — TODA reescritura residente -> Alibaba de ESTE módulo (sticky,
@@ -15679,7 +15713,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a68780814458
+        config.k8s.e-dani.com/revision: config-8c7724408875
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16693,7 +16727,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a68780814458
+        config.k8s.e-dani.com/revision: config-8c7724408875
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
