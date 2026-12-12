@@ -17098,9 +17098,9 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2a5593991c8e
+        config.k8s.e-dani.com/revision: config-8c7724408875
         active-requests-api/revision: 20260726-request-history-trace
-        rollout.k8s.e-dani.com/stamp: 2026-12-11T12:05Z
+        rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
@@ -17463,7 +17463,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2a5593991c8e
+        config.k8s.e-dani.com/revision: config-8c7724408875
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
