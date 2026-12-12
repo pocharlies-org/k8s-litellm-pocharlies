@@ -180,9 +180,18 @@ def test_startup_budget_covers_measured_boot_three_times(deploy):
 
 
 # --------------------------------------------------------------------------
-# 18-10-2026 (DGX-1090): solo `ubuntu`. El failover a `sauvage` del 29-09 fallo
-# en su primer uso real (disco de OVH al 100 %, proceso en estado D). Detalle en
+# 18-10-2026 (DGX-1090): la celda de casa es solo el x86. El failover a
+# `sauvage` del 29-09 fallo en su primer uso real (disco de OVH al 100 %,
+# proceso en estado D). Desde INFRA-1746 el failover existe de verdad, pero por
+# la celda OVH (`litellm-ovh`), no por mover esta: casa sigue siendo un unico
+# nodo, hoy `ubuntu`, declarado con las etiquetas que el clúster pone en vivo
+# (topology=lan, workload=cpu, amd64) y no por nombre de host. Detalle en
 # doc/node-affinity-ubuntu.md.
+#
+# Por que NO `topology.kubernetes.io/zone` (INFRA-1754): Longhorn v1.13 usa esa
+# etiqueta (replica-auto-balance best-effort) para repartir replicas, y
+# etiquetar el x86 como zona "casa" habria tentado replicas de volumen por la
+# WAN. Las zonas llegan cuando Longhorn pueda seguirlas.
 # --------------------------------------------------------------------------
 
 
@@ -190,18 +199,25 @@ def _node_affinity(deploy):
     return deploy["spec"]["template"]["spec"]["affinity"]["nodeAffinity"]
 
 
-def test_lives_only_on_x86(deploy):
-    """Elegible SOLO `ubuntu`.
+CASA_TERMS = [{"matchExpressions": [
+    {"key": "topology", "operator": "In", "values": ["lan"]},
+    {"key": "workload", "operator": "In", "values": ["cpu"]},
+    {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"]}]}]
 
-    Ni `sauvage` (DGX-1090), ni los Sparks (dedicated=llm, memoria unificada,
-    SystemOOM del 19-08), ni el plano de control ks5. Y sin tolerar `dedicated`
-    ni `role=edge`: lo primero es decision del owner del pool de GPU, lo segundo
-    volveria a abrir la puerta de OVH.
+
+def test_lives_only_on_x86(deploy):
+    """Celda de casa: elegible SOLO el x86 (hoy `ubuntu`), por etiquetas.
+
+    `topology=lan` + `workload=cpu` + `amd64` lo deja hoy en un unico nodo. Ni
+    los Sparks (workload=gpu, memoria unificada, SystemOOM del 19-08), ni el
+    plano de control ks5 (topology=ovh, workload=core), ni sauvage/atlantic:
+    esos son la celda OVH. Y sin tolerar `dedicated` ni `role=edge`: lo primero
+    es decision del owner del pool de GPU, lo segundo volveria a abrir la
+    puerta del plano edge.
     """
     na = _node_affinity(deploy)
     req = na["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
-    assert req == [{"matchExpressions": [
-        {"key": "kubernetes.io/hostname", "operator": "In", "values": ["ubuntu"]}]}]
+    assert req == CASA_TERMS
     assert "preferredDuringSchedulingIgnoredDuringExecution" not in na
     tol = deploy["spec"]["template"]["spec"]["tolerations"]
     assert tol == [{"key": "pool", "operator": "Equal", "value": "dev",
@@ -211,4 +227,5 @@ def test_lives_only_on_x86(deploy):
         "desalojan sin otro nodo adonde ir")
     labels = deploy["spec"]["template"]["metadata"]["labels"]
     assert "e-dani.com/vuelve-a-x86" not in labels, (
-        "sin failover no hay vuelta: el opt-in del descheduler sobra")
+        "el opt-in del descheduler no se usa: sin descheduler desplegado es "
+        "ruido (INFRA-1746, dictamen: no descheduler)")

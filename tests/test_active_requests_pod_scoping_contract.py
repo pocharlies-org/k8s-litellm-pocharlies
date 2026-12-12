@@ -169,7 +169,10 @@ def test_ac3_service_headless_de_pares_con_publish_not_ready():
     peers = services["litellm-active-peers"]["spec"]
     assert peers["clusterIP"] == "None"
     assert peers["publishNotReadyAddresses"] is True
-    assert peers["selector"] == {"app": "litellm"}
+    # INFRA-1746: etiqueta comun de celda (un Service solo admite igualdad) —
+    # los pares de las DOS celdas se agregan aqui (la vista de peticiones
+    # activas es global; el sidecar tolera el RTT).
+    assert peers["selector"] == {"litellm-proxy": "true"}
     assert peers["ports"] == [{"name": "active", "port": 4001, "targetPort": 4001}]
 
     # El Service de trafico NO publica not-ready: ahi si importa que un pod que
@@ -194,13 +197,16 @@ def test_ac10_lo_que_no_se_toca_sigue_intacto():
     env = {e["name"]: e["value"] for e in litellm["env"] if "value" in e}
     assert env["LITELLM_DRAIN_TIMEOUT_SEC"] == "660"
 
-    # AC10: la afinidad no se ensancha mas alla de ubuntu (DGX-1090); el detalle
+    # AC10: la afinidad de casa no se ensancha (INFRA-1746 la declaro por
+    # etiquetas: topology=lan + workload=cpu + amd64 = solo el x86); el detalle
     # lo guarda test_litellm_rollout_shape_contract.
     terms = template["affinity"]["nodeAffinity"][
         "requiredDuringSchedulingIgnoredDuringExecution"
     ]["nodeSelectorTerms"]
     assert terms[0]["matchExpressions"] == [
-        {"key": "kubernetes.io/hostname", "operator": "In", "values": ["ubuntu"]}
+        {"key": "topology", "operator": "In", "values": ["lan"]},
+        {"key": "workload", "operator": "In", "values": ["cpu"]},
+        {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"]},
     ]
 
 

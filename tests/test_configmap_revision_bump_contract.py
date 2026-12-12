@@ -49,10 +49,16 @@ MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 # codigo en `plan-gateway-config`. Son TRES parejas (configmap, deployment,
 # anotacion, prefijo) y no un dict por configmap: `litellm-config` aparece en dos
 # Deployments con la misma anotacion.
+# INFRA-1746: las dos celdas montan los MISMO ConfigMaps, asi que las cuatro
+# parejas de casa tienen su espejo OVH — editar el hook o el codigo del gateway
+# tiene que bumpear tambien los pods de la celda OVH.
 VIGILADOS = [
     ("litellm-config", "litellm", "config.k8s.e-dani.com/revision", "config-"),
     ("litellm-config", "plan-gateway", "config.k8s.e-dani.com/revision", "config-"),
     ("plan-gateway-config", "plan-gateway", "plan-gateway/revision", "plan-gateway-"),
+    ("litellm-config", "litellm-ovh", "config.k8s.e-dani.com/revision", "config-"),
+    ("litellm-config", "plan-gateway-ovh", "config.k8s.e-dani.com/revision", "config-"),
+    ("plan-gateway-config", "plan-gateway-ovh", "plan-gateway/revision", "plan-gateway-"),
 ]
 
 

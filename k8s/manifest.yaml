@@ -15705,7 +15705,7 @@ spec:
   selector: { matchLabels: { app: litellm } }
   template:
     metadata:
-      labels: { app: litellm }
+      labels: { app: litellm, litellm-proxy: "true" }
       annotations:
         # The request-policy hook lives in the mounted ConfigMap and is imported at
         # process start, so every material hook change must roll this pod.
@@ -15724,18 +15724,21 @@ spec:
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
-      # 18-10-2026, Dani (DGX-1090): litellm vive SOLO en `ubuntu`. El failover a
-      # `sauvage` del 29-09 fallo en su primer uso real: el x86 se reinicio, las
-      # replicas saltaron a OVH, alli el disco (md3) estaba al 100 % y el proceso
-      # se quedo en estado D sin abrir :4000; el descheduler no podia devolverlas
-      # (PDB con 0 disrupciones al no haber ninguna Ready). Detalle y nodos
-      # descartados en doc/node-affinity-ubuntu.md.
+      # INFRA-1746 (12-12): celda de casa = zona `casa` sin GPU. Sustituye el pin
+      # por nombre `ubuntu` de DGX-1090 (historial del failover roto del 18-10 en
+      # doc/node-affinity-ubuntu.md, que sigue vigente como motivo). Hoy `ubuntu`
+      # es el unico nodo con topology=lan + workload=cpu + amd64, asi que el
+      # conjunto elegible es el mismo que antes; la diferencia es que la celda OVH
+      # (`litellm-ovh`, al final de este manifiesto) nace detras del MISMO Service
+      # y el x86 deja de ser punto unico de fallo.
       #
-      # - required ubuntu: nunca los Sparks (dedicated=llm, memoria unificada,
-      #   SystemOOM del 19-08), ni el plano de control ks5, ni sauvage.
-      # - Sin topologySpreadConstraints: con un solo nodo elegible no reparten.
-      # - Tolerancias unreachable/not-ready por defecto (300 s): con un solo nodo
-      #   no hay adonde ir, y un corte corto del kubelet no reinicia el proxy.
+      # - required topology=lan + workload=cpu + arch=amd64 (INFRA-1754 sacara la
+      #   afinidad a `topology.kubernetes.io/zone` cuando existan zonas): nunca los
+      #   Sparks (workload=gpu, memoria unificada, SystemOOM del 19-08) ni el plano
+      #   de control ks5 (topology=ovh, workload=core).
+      # - Sin topologySpreadConstraints: un solo nodo elegible en la zona.
+      # - Tolerancias unreachable/not-ready por defecto (300 s): un corte corto
+      #   del kubelet no reinicia el proxy; la celda OVH cubre el corte largo.
       tolerations:
         - { key: pool, operator: Equal, value: dev, effect: PreferNoSchedule }
       affinity:
@@ -15743,9 +15746,9 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [ubuntu]
+                  - { key: topology, operator: In, values: [lan] }
+                  - { key: workload, operator: In, values: [cpu] }
+                  - { key: kubernetes.io/arch, operator: In, values: [amd64] }
       initContainers:
         # Siembra el token de la cuenta Grok en un emptyDir escribible: el secret
         # montado es de solo lectura y el XAIOAuthAuthenticator necesita escribir
@@ -16171,10 +16174,27 @@ kind: Service
 metadata:
   name: litellm
   namespace: litellm
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  selector: { app: litellm }
+  # INFRA-1746: dos celdas detras del MISMO Service (contrato
+  # litellm.litellm.svc:4000: nombre y puerto intactos). Un Service solo admite
+  # selectores de igualdad (spec.selector es map[string]string: matchExpressions
+  # lo rechaza el API server), asi que las plantillas de pod de las dos celdas
+  # llevan la etiqueta comun `litellm-proxy: "true"`; los Deployments mantienen
+  # selectores disjuntos por `app` (dos Deployment con selectores solapados se
+  # disputan los pods). sync-wave "1": los Deployments (ola 0) acaban de rodar
+  # con la etiqueta antes de que este Service cambie de selector; si cambiara
+  # antes, se quedaria sin endpoints mientras renuevan los pods de casa.
+  # trafficDistribution es GA desde v1.31 (clúster v1.36.2+k3s1): cada cliente
+  # prefiere las réplicas de su zona y cae a la otra zona cuando no hay ninguna
+  # Ready — no es un filtro duro.
+  selector: { litellm-proxy: "true" }
+  trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
     - { name: active, port: 4001, targetPort: 4001 }
@@ -16199,11 +16219,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-active-peers
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
-  selector: { app: litellm }
+  # INFRA-1746: las dos celdas; el sidecar agrega tambien a las replicas OVH.
+  selector: { litellm-proxy: "true" }
   ports:
     - { name: active, port: 4001, targetPort: 4001 }
 ---
@@ -16226,11 +16251,17 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-openrouter
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  selector: { app: litellm }
+  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
+  selector: { litellm-proxy: "true" }
+  trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -16243,11 +16274,17 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-alibaba
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  selector: { app: litellm }
+  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
+  selector: { litellm-proxy: "true" }
+  trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -16261,11 +16298,17 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-chatgpt
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  selector: { app: litellm }
+  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
+  selector: { litellm-proxy: "true" }
+  trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -16719,7 +16762,7 @@ spec:
   template:
     metadata:
       # `e-dani.com/vuelve-a-x86`: opt-in del descheduler.
-      labels: { app: plan-gateway, e-dani.com/vuelve-a-x86: "true" }
+      labels: { app: plan-gateway, e-dani.com/vuelve-a-x86: "true", plan-gateway-proxy: "true" }
       annotations:
         # Dos ConfigMaps gobiernan este pod y ninguno se relee en caliente: el
         # codigo del gateway (plan-gateway-config) y el selector `session_router.py`
@@ -16738,23 +16781,17 @@ spec:
         - { key: role, operator: Equal, value: edge, effect: NoSchedule }
         - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
-      # required ubuntu|sauvage (nunca los Sparks ni los ks5), preferred ubuntu.
-      # Ya no es la de litellm, que desde DGX-1090 vive solo en ubuntu.
+      # INFRA-1746: celda de casa = topology=lan sin GPU, la misma afinidad que el
+      # proxy (hoy ubuntu; antes [ubuntu, sauvage] preferred ubuntu). La pata OVH
+      # del gateway es `plan-gateway-ovh`, detras del mismo Service.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [ubuntu, sauvage]
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [ubuntu]
+                  - { key: topology, operator: In, values: [lan] }
+                  - { key: workload, operator: In, values: [cpu] }
+                  - { key: kubernetes.io/arch, operator: In, values: [amd64] }
       imagePullSecrets:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
@@ -16842,10 +16879,17 @@ apiVersion: v1
 kind: Service
 metadata:
   name: plan-gateway
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
 spec:
   type: ClusterIP
-  selector: { app: plan-gateway }
+  # INFRA-1746: dos celdas (plan-gateway + plan-gateway-ovh) detras del mismo
+  # contrato plan-gateway.litellm.svc:4002; preferencia de zona igual que `litellm`.
+  selector: { plan-gateway-proxy: "true" }
+  trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4002, targetPort: 4002 }
 ---
@@ -16937,7 +16981,9 @@ spec:
       # (el claim del DeploymentAffinityCheck). En otro nodo que el proxy el
       # RTT por el overlay de Tailscale salio p50 27.2 ms / p99 257 ms. Por
       # eso sigue al proxy: MISMA afinidad y tolerancias que el Deployment
-      # litellm (solo `ubuntu`, DGX-1090).
+      # litellm (desde INFRA-1746, topology=lan sin GPU; la celda OVH tiene su
+      # propia Valkey `litellm-valkey-ovh` — la caché de afinidad no se comparte
+      # entre celdas).
       # Los pins son efimeros (TTL 1 h, allkeys-lru) y el hook es fail-open:
       # el salto solo re-vincula sesiones.
       tolerations:
@@ -16947,9 +16993,9 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [ubuntu]
+                  - { key: topology, operator: In, values: [lan] }
+                  - { key: workload, operator: In, values: [cpu] }
+                  - { key: kubernetes.io/arch, operator: In, values: [amd64] }
       containers:
         - name: valkey
           image: redis:7-alpine
@@ -16988,3 +17034,840 @@ spec:
   selector: { app: litellm-valkey }
   ports:
     - { name: redis, port: 6379, targetPort: 6379 }
+---
+# ══════════════════════════════════════════════════════════════════════════
+# INFRA-1746 · CELDA OVH (parte A)
+#
+# Segunda celda del proxy detras del MISMO Service `litellm` (contrato
+# litellm.litellm.svc:4000 intacto). Misma imagen y mismo ConfigMap que la
+# celda de casa; la afinidad es topology In [ovh, remote] + workload=cpu
+# (sauvage=remote, atlantic=ovh; los ks5 quedan fuera por workload=core) y la
+# antiafinidad por hostname reparte una replica en cada nodo. Cuando INFRA-1754
+# ponga zonas reales, los Services ya llevan trafficDistribution:
+# PreferSameZone y empezara a decidir sin tocar nada aqui.
+#
+# Las afinidades se escriben con las etiquetas que ya existen en vivo
+# (nodos: topology=lan|ovh|remote, workload=cpu|gpu|core):
+# `topology.kubernetes.io/zone` NO la pone nadie todavia y Longhorn la usa para
+# repartir replicas — meterla aqui habria llevado replicas al x86 por la WAN.
+#
+# La salida a Internet de esta celda NO es directa: pasa por `squid-ovh`
+# (abajo), que encadena casa-egress como padre y cae a directa si casa no
+# responde. Asi la identidad que ve un proveedor de nube es la IP de casa
+# tambien desde OVH, y si casa cae la pata OVH sigue sirviendo con su IP.
+# ══════════════════════════════════════════════════════════════════════════
+# Con 2 replicas repartidas por antiafinidad, maxUnavailable 1 es el mismo
+# contrato que el PDB de casa: un drenaje nunca deja la celda a cero.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: litellm-ovh
+  namespace: litellm
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: litellm-ovh } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: plan-gateway-ovh
+  namespace: litellm
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: plan-gateway-ovh } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-ovh
+  namespace: litellm
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels:
+      app: litellm-ovh
+  template:
+    metadata:
+      labels:
+        app: litellm-ovh
+        litellm-proxy: "true"
+      annotations:
+        config.k8s.e-dani.com/revision: config-8c7724408875
+        active-requests-api/revision: 20260726-request-history-trace
+        rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 720
+      tolerations:
+      - key: pool
+        operator: Equal
+        value: dev
+        effect: PreferNoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: topology
+                operator: In
+                values:
+                - ovh
+                - remote
+              - key: workload
+                operator: In
+                values:
+                - cpu
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: litellm-ovh
+      initContainers:
+      - name: seed-xai-oauth
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - install -m 600 /seed/auth.json /var/run/xai-oauth/auth.json
+        volumeMounts:
+        - name: xai-oauth-seed
+          mountPath: /seed
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+      imagePullSecrets:
+      - name: harbor-pull
+      containers:
+      - name: litellm
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        args:
+        - --config=/config/config.yaml
+        - --host=0.0.0.0
+        - --port=4000
+        - --use_v2_migration_resolver
+        - --enforce_prisma_migration_check
+        ports:
+        - name: http
+          containerPort: 4000
+        envFrom:
+        - secretRef:
+            name: litellm-claude-cuentas
+            optional: true
+        - secretRef:
+            name: litellm-anthropic-api
+            optional: true
+        env:
+        - name: MALLOC_ARENA_MAX
+          value: '2'
+        - name: LITELLM_LOG
+          value: INFO
+        - name: LITELLM_STORE_AUDIT_LOGS
+          value: 'true'
+        - name: LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES
+          value: 'true'
+        - name: PYTHONPATH
+          value: /app
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_DRAIN_TIMEOUT_SEC
+          value: '660'
+        - name: COMPUTE_MODE_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
+        - name: COMPUTE_MODE_CACHE_SECONDS
+          value: '5'
+        - name: COMPUTE_MODE_TIMEOUT_SECONDS
+          value: '10'
+        - name: COMPUTE_MODE_RETRY_AFTER_SECONDS
+          value: '5'
+        - name: SESSION_ROUTER_REDIS_URL
+          value: redis://litellm-valkey-ovh.litellm.svc.cluster.local:6379/0
+        - name: MODEL_ROUTING_CONFIG_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+        - name: SESSION_ROUTER_REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: litellm-valkey-creds
+              key: password
+              optional: true
+        - name: SESSION_ROUTER_WAIT_TOLERANCE_S
+          value: '20'
+        - name: SESSION_ROUTER_VLLM_METRICS_URL
+          value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        - name: LANGFUSE_PUBLIC_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_PUBLIC_KEY
+        - name: LANGFUSE_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_SECRET_KEY
+        - name: LANGFUSE_HOST
+          value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: OPENROUTER_API_KEY
+        - name: CLOUDBLUE_LITELLM_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: CLOUDBLUE_LITELLM_KEY
+        - name: DASHSCOPE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba
+              key: DASHSCOPE_API_KEY
+              optional: true
+        - name: DASHSCOPE_API_KEY_2
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-2
+              key: DASHSCOPE_API_KEY_2
+              optional: true
+        - name: DASHSCOPE_API_KEY_3
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-3
+              key: DASHSCOPE_API_KEY_3
+              optional: true
+        - name: LITELLM_OPENROUTER_ALLOWED_KEYS
+          value: hermes,hermes-batch,copilot-jake-chat
+        - name: LITELLM_UNCENSORED_ALLOWED_KEYS
+          value: openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: XAI_OAUTH_TOKEN_DIR
+          value: /var/run/xai-oauth
+        - name: LITELLM_GROK_ALLOWED_KEYS
+          value: grok-account,grok-probe
+        - name: LITELLM_CHATGPT_ALLOWED_KEYS
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
+          value: voz-duplex,nova
+        - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
+          value: work-personal,works-shared,flash,max,sergio
+        - name: LITELLM_ORCA_MESA_KEYS
+          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: CHATGPT_TOKEN_DIR
+          value: /var/run/chatgpt-oauth
+        - name: CHATGPT_DEVICE_LOGIN
+          value: never
+        - name: _DBUSER
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: username
+        - name: _DBPASS
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://$(_DBUSER):$(_DBPASS)@postgres-shared-rw.databases.svc.cluster.local:5432/litellm
+        - name: HTTP_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: HTTPS_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: NO_PROXY
+          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
+          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
+          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
+          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
+          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
+          # para clientes que sí las entienden, p.ej. aiohttp).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: config
+          mountPath: /app/litellm_strip_params.py
+          subPath: litellm_strip_params.py
+          readOnly: true
+        - name: config
+          mountPath: /app/session_router.py
+          subPath: session_router.py
+          readOnly: true
+        - name: config
+          mountPath: /app/active_request_tracking.py
+          subPath: active_request_tracking.py
+          readOnly: true
+        - name: config
+          mountPath: /app/xai_account_provider.py
+          subPath: xai_account_provider.py
+          readOnly: true
+        - name: config
+          mountPath: /app/chatgpt_quota.py
+          subPath: chatgpt_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/claude_quota.py
+          subPath: claude_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/orca_limits.py
+          subPath: orca_limits.py
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        - name: chatgpt-oauth
+          mountPath: /var/run/chatgpt-oauth
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+        resources:
+          requests:
+            cpu: 150m
+            memory: 2Gi
+          limits:
+            memory: 6Gi
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - python
+              - /config/litellm_drain.py
+        startupProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 4
+        readinessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          initialDelaySeconds: 20
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 5
+      - name: active-requests-api
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -u
+        - /active-api/active_requests_api.py
+        ports:
+        - name: active
+          containerPort: 4001
+        env:
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: LITELLM_ACTIVE_PEER_SERVICE
+          value: litellm-active-peers.litellm.svc.cluster.local
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        volumeMounts:
+        - name: config
+          mountPath: /active-api
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 4001
+          initialDelaySeconds: 2
+          periodSeconds: 10
+      volumes:
+      - name: config
+        configMap:
+          name: litellm-config
+      - name: xai-oauth-seed
+        secret:
+          secretName: litellm-xai-oauth
+      - name: xai-oauth
+        emptyDir:
+          medium: Memory
+      - name: chatgpt-oauth
+        secret:
+          secretName: litellm-chatgpt-token
+          optional: true
+          defaultMode: 256
+      - name: tracking
+        emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plan-gateway-ovh
+  namespace: litellm
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  progressDeadlineSeconds: 300
+  selector:
+    matchLabels:
+      app: plan-gateway-ovh
+  template:
+    metadata:
+      labels:
+        app: plan-gateway-ovh
+        plan-gateway-proxy: "true"
+      annotations:
+        config.k8s.e-dani.com/revision: config-8c7724408875
+        plan-gateway/revision: plan-gateway-baab3462c170
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 150
+      tolerations:
+      - key: pool
+        operator: Equal
+        value: dev
+        effect: PreferNoSchedule
+      - key: role
+        operator: Equal
+        value: edge
+        effect: NoSchedule
+      - key: node.kubernetes.io/unreachable
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: topology
+                operator: In
+                values:
+                - ovh
+                - remote
+              - key: workload
+                operator: In
+                values:
+                - cpu
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: plan-gateway-ovh
+      imagePullSecrets:
+      - name: harbor-pull
+      containers:
+      - name: plan-gateway
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        command:
+        - python
+        - -m
+        - uvicorn
+        - --app-dir
+        - /gw
+        - plan_gateway:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '4002'
+        - --timeout-graceful-shutdown
+        - '120'
+        - --no-access-log
+        ports:
+        - name: http
+          containerPort: 4002
+        env:
+        - name: PYTHONUNBUFFERED
+          value: '1'
+        - name: PLAN_UPSTREAM_BASE
+          value: https://token-plan.ap-southeast-1.maas.aliyuncs.com
+        - name: MODEL_ROUTING_CONFIG_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+        - name: DASHSCOPE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba
+              key: DASHSCOPE_API_KEY
+              optional: true
+        - name: DASHSCOPE_API_KEY_2
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-2
+              key: DASHSCOPE_API_KEY_2
+              optional: true
+        - name: DASHSCOPE_API_KEY_3
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-3
+              key: DASHSCOPE_API_KEY_3
+              optional: true
+        - name: PLAN_GATEWAY_TOKEN_STUDIO
+          valueFrom:
+            secretKeyRef:
+              name: plan-gateway-tokens
+              key: PLAN_GATEWAY_TOKEN_STUDIO
+        - name: PLAN_GATEWAY_TOKEN_OMNIVOICE
+          valueFrom:
+            secretKeyRef:
+              name: plan-gateway-tokens
+              key: PLAN_GATEWAY_TOKEN_OMNIVOICE
+        - name: PLAN_GATEWAY_TOKEN_OPENMONTAGE
+          valueFrom:
+            secretKeyRef:
+              name: plan-gateway-tokens
+              key: PLAN_GATEWAY_TOKEN_OPENMONTAGE
+        - name: HTTP_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: HTTPS_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: NO_PROXY
+          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
+          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
+          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
+          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
+          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
+          # para clientes que sí las entienden, p.ej. aiohttp).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
+        volumeMounts:
+        - name: gateway-code
+          mountPath: /gw/plan_gateway.py
+          subPath: plan_gateway.py
+          readOnly: true
+        - name: litellm-config
+          mountPath: /gw/session_router.py
+          subPath: session_router.py
+          readOnly: true
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        readinessProbe:
+          tcpSocket:
+            port: 4002
+          initialDelaySeconds: 3
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 4002
+          initialDelaySeconds: 20
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
+      volumes:
+      - name: gateway-code
+        configMap:
+          name: plan-gateway-config
+      - name: litellm-config
+        configMap:
+          name: litellm-config
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-valkey-ovh
+  namespace: litellm
+  labels:
+    app: litellm-valkey-ovh
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: litellm-valkey-ovh
+  template:
+    metadata:
+      labels:
+        app: litellm-valkey-ovh
+    spec:
+      tolerations:
+      - key: pool
+        operator: Equal
+        value: dev
+        effect: PreferNoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: topology
+                operator: In
+                values:
+                - ovh
+                - remote
+              - key: workload
+                operator: In
+                values:
+                - cpu
+      containers:
+      - name: valkey
+        image: redis:7-alpine
+        args:
+        - --requirepass
+        - $(VALKEY_PASSWORD)
+        - --maxmemory
+        - 200mb
+        - --maxmemory-policy
+        - allkeys-lru
+        - --save
+        - ''
+        - --appendonly
+        - 'no'
+        env:
+        - name: VALKEY_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: litellm-valkey-creds
+              key: password
+        ports:
+        - containerPort: 6379
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        readinessProbe:
+          tcpSocket:
+            port: 6379
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 6379
+          periodSeconds: 10
+---
+# Valkey propia de la celda: la cache de afinidad de sesiones (TTL 1 h) no se
+# comparte entre celdas — una sesion vinculada a un pod de casa no tiene nada
+# que buscar en OVH, y al reves. Mismo tamano y rol que `litellm-valkey`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-valkey-ovh
+  namespace: litellm
+  labels: { app: litellm-valkey-ovh }
+spec:
+  selector: { app: litellm-valkey-ovh }
+  ports:
+    - { name: redis, port: 6379, targetPort: 6379 }
+---
+# squid-ovh: la salida a Internet de la celda OVH (INFRA-1746).
+#
+# Es la config de casa-egress (INFRA-1353) MAS un padre: cada peticion intenta
+# primero `casa-egress.casa-egress` (el tunel residencial del x86) y, si el
+# padre falla o no responde, sale directa por el nodo OVH. Con `default` y sin
+# `prefer_direct`/`never_direct` Squid usa el padre para casi todo y guarda la
+# directa como respaldo (docs squid-cache.org: config/cache_peer,
+# config/prefer_direct). C4 se mide con un eco de IP: casa encendida da IP de
+# casa; casa caída da la de OVH y la peticion sigue funcionando.
+#
+# connect_timeout 10s: si la casa entera esta inalcanzable el TCP connect al
+# padre cuelga; con los 30s por defecto cada peticion pagaria 30s antes de la
+# directa. 10s es el peor caso del primer fallo (medible en C4).
+#
+# OJO (k8s-infra#688): para que el padre funcione, la NetworkPolicy de
+# casa-egress debe admitir trafico desde el namespace litellm. Sin ese permiso
+# la celda OVH funciona igual (cae a directa) pero con la IP de OVH.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: litellm
+  name: squid-ovh-conf
+  labels:
+    app: squid-ovh
+data:
+  squid.conf: |
+    http_port 3128
+
+    acl SSL_ports port 80 443 8080 8443
+    acl Safe_ports port 80 443 8080 8443
+
+    # Quien puede usarlo: las redes de pods del cluster (flannel). La frontera
+    # real es la NetworkPolicy de abajo (solo namespace litellm).
+    acl clientes_cluster src 10.42.0.0/16
+
+    http_access deny !Safe_ports
+    http_access allow clientes_cluster
+    http_access deny all
+
+    cache_peer casa-egress.casa-egress parent 3128 0 no-query default
+    connect_timeout 10 seconds
+
+    cache deny all
+    cache_mem 32 MB
+
+    forwarded_for off
+    via off
+
+    pid_filename none
+    coredump_dir /tmp
+    access_log none
+    cache_log /dev/stderr
+
+    pinger_enable off
+---
+# Dos replicas, una por nodo (antiafinidad por hostname): si el proxy de la
+# celda se queda sin endpoints, litellm-ovh no puede salir a Internet (el
+# CONNECT falla con la conexion rechazada, sin bypass), asi que su
+# disponibilidad es la de litellm-ovh misma.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: litellm
+  name: squid-ovh
+  labels:
+    app: squid-ovh
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: squid-ovh } }
+  template:
+    metadata:
+      labels: { app: squid-ovh }
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: topology
+                operator: In
+                values:
+                - ovh
+                - remote
+              - key: workload
+                operator: In
+                values:
+                - cpu
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: squid-ovh
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 13
+        runAsGroup: 13
+        fsGroup: 13
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: squid
+          image: public.ecr.aws/ubuntu/squid:6.6-24.04_beta@sha256:ac4358927ea33611986df9a2f6df8f33955f7b40d1de6c34a4c4befd5739bfeb
+          command: ["/usr/sbin/squid", "-N", "-f", "/etc/squid-conf/squid.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: proxy
+              containerPort: 3128
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/squid-conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: spool
+              mountPath: /var/spool/squid
+          livenessProbe:
+            tcpSocket: { port: proxy }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket: { port: proxy }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: conf
+          configMap: { name: squid-ovh-conf }
+        - name: tmp
+          emptyDir: {}
+        - name: spool
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: squid-ovh
+  namespace: litellm
+  labels: { app: squid-ovh }
+spec:
+  selector: { app: squid-ovh }
+  ports:
+    - { name: proxy, port: 3128, targetPort: proxy }
+---
+# La frontera del proxy: solo el namespace litellm alcanza squid-ovh:3128.
+# Un NetworkPolicy sobre estos pods les deniega el resto de ingress, que es
+# lo que queremos — nadie mas en el cluster sale por aqui sin pedirlo.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: squid-ovh
+  namespace: litellm
+spec:
+  podSelector: { matchLabels: { app: squid-ovh } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: litellm }
+      ports:
+        - { protocol: TCP, port: 3128 }

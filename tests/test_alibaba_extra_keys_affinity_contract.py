@@ -382,18 +382,25 @@ def test_tier_afinidad_anclado_al_mismo_nodo_que_litellm(docs):
     """El claim de afinidad se paga por peticion: con la Valkey en otro
     nodo el RTT del overlay (Tailscale) salio medido p50 27 ms — un
     impuesto sobre cada peticion alibaba. La prueba exige que el Deployment
-    litellm-valkey lleve la misma afinidad y tolerancias que el proxy (solo
-    ubuntu, DGX-1090), para que vivan juntos."""
-    vk = next(d for d in docs
-              if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm-valkey")
-    lite = next(d for d in docs
-                if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
-    vsp, lsp = vk["spec"]["template"]["spec"], lite["spec"]["template"]["spec"]
-    assert vsp.get("affinity") == lsp["affinity"], (
-        "Valkey con otra afinidad que el proxy: acabarian en nodos distintos y "
-        "cada peticion alibaba pagaria el RTT del overlay")
-    assert vsp.get("tolerations") == lsp["tolerations"], (
-        "sin las mismas tolerancias el Valkey puede acabar en otro nodo que el proxy")
+    litellm-valkey lleve la misma afinidad y tolerancias que el proxy
+    (celda de casa: topology=lan + workload=cpu + amd64, DGX-1090), para que
+    vivan juntos. Desde INFRA-1746 la misma regla aplica dentro de la celda
+    OVH: `litellm-valkey-ovh` comparte afinidad con `litellm-ovh`."""
+    for valkey, proxy in (("litellm-valkey", "litellm"),
+                         ("litellm-valkey-ovh", "litellm-ovh")):
+        vk = next(d for d in docs
+                  if d.get("kind") == "Deployment" and d["metadata"]["name"] == valkey)
+        lite = next(d for d in docs
+                    if d.get("kind") == "Deployment" and d["metadata"]["name"] == proxy)
+        vsp, lsp = vk["spec"]["template"]["spec"], lite["spec"]["template"]["spec"]
+        # nodeAffinity, no el bloque affinity entero: la celda OVH añade al
+        # proxy antiafinidad por hostname (2 replicas) y la Valkey es 1 replica
+        # y no la lleva (INFRA-1746).
+        assert vsp["affinity"]["nodeAffinity"] == lsp["affinity"]["nodeAffinity"], (
+            f"{valkey} con otra afinidad que {proxy}: acabarian en nodos distintos y "
+            "cada peticion alibaba pagaria el RTT del overlay")
+        assert vsp.get("tolerations") == lsp["tolerations"], (
+            f"sin las mismas tolerancias {valkey} puede acabar en otro nodo que {proxy}")
 
 
 def test_stamp_activa_antes_de_cualquier_cosa(router_src):

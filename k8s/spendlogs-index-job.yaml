@@ -35,9 +35,11 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/hostname
+                  # INFRA-1746: antes clavado a `ubuntu`; con casa caida el job
+                  # quedaba Pending. Un psql puntual cabe en cualquier nodo cpu.
+                  - key: workload
                     operator: In
-                    values: [ubuntu]
+                    values: [cpu]
       restartPolicy: Never
       containers:
         - name: psql
