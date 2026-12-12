@@ -1149,8 +1149,22 @@ data:
     # tests/test_retired_gpt5_bridge_contract.py sigue sosteniendo la lapida de los
     # nombres de enrutado automatico (router/auto/...), que no vuelven.
     # Official Codex /models catalog, client_version=1.105.1 (2026-11-17:
-    # gpt-6.2-sol y gpt-6.2-astra, pedidos por Dani).
+    # gpt-6.2-sol y gpt-6.2-astra, pedidos por Dani; 2026-12-12 DGX-2197:
+    # gpt-6.3-astra, medido en el catalogo de la cuenta real).
     # ultra is a Codex delegation mode, not an API effort: upstream returns 400.
+    - model_name: gpt-6.3-astra
+      litellm_params:
+        model: chatgpt/gpt-6.3-astra
+      model_info:
+        name: GPT-6.3 Astra · cuenta ChatGPT Plus de Dani (OAuth)
+        description: GPT-6.3 Astra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        supported_reasoning_efforts: [low, medium, high, xhigh, max]
+        disable_background_health_check: true
+        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
+        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6.2-sol
       litellm_params:
         model: chatgpt/gpt-6.2-sol
@@ -1164,6 +1178,8 @@ data:
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
         # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
+    # DEPRECATED (DGX-2197, 12-12-2026): sustituto gpt-6.3-astra. Sigue sirviendo
+    # (alias = contrato) hasta que ningun consumidor lo nombre.
     - model_name: gpt-6.2-astra
       litellm_params:
         model: chatgpt/gpt-6.2-astra
@@ -15663,7 +15679,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2a5593991c8e
+        config.k8s.e-dani.com/revision: config-a68780814458
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16677,7 +16693,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2a5593991c8e
+        config.k8s.e-dani.com/revision: config-a68780814458
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
