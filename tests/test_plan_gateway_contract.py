@@ -57,8 +57,13 @@ def test_deployment_plan_gateway_forma():
     assert c["resources"]["limits"] == {"memory": "512Mi"}
     terms = pod["spec"]["affinity"]["nodeAffinity"][
         "requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    # INFRA-1746: celda de casa por etiquetas (topology=lan + workload=cpu +
+    # amd64 = solo el x86 hoy). El failover a sauvage del viejo pin murio con
+    # DGX-1090; el failover real es la celda `plan-gateway-ovh`.
     assert terms == [{"matchExpressions": [
-        {"key": "kubernetes.io/hostname", "operator": "In", "values": ["ubuntu", "sauvage"]}]}]
+        {"key": "topology", "operator": "In", "values": ["lan"]},
+        {"key": "workload", "operator": "In", "values": ["cpu"]},
+        {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"]}]}]
 
 
 def test_pdb_y_service_del_gateway():
@@ -67,7 +72,9 @@ def test_pdb_y_service_del_gateway():
     assert pdb["spec"]["selector"] == {"matchLabels": {"app": "plan-gateway"}}
     svc = _doc("Service", "plan-gateway")
     assert svc["spec"].get("type", "ClusterIP") == "ClusterIP"
-    assert svc["spec"]["selector"] == {"app": "plan-gateway"}
+    # INFRA-1746: set-based — el mismo Service sirve a las dos celdas.
+    assert svc["spec"]["selector"] == {"matchExpressions": [
+        {"key": "app", "operator": "In", "values": ["plan-gateway", "plan-gateway-ovh"]}]}
     assert [p["port"] for p in svc["spec"]["ports"]] == [4002]
 
 

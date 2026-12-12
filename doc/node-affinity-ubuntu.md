@@ -1,37 +1,38 @@
-# Afinidad de litellm: solo `ubuntu` (18-10-2026, DGX-1090)
+# Celdas de litellm: casa (`topology=lan`) y OVH (INFRA-1746, 12-12-2026)
 
-**Vigente desde el 18-10-2026, decision de Dani.** El Deployment `litellm` y su
-`litellm-valkey` (misma afinidad y tolerancias, para que el claim de afinidad no
-pague el RTT del overlay) fijan `kubernetes.io/hostname In [ubuntu]`, sin
-`preferred`, sin toleracion `role=edge` y con las tolerancias
-`unreachable`/`not-ready` por defecto (300 s).
+**Vigente desde el 12-12-2026 (INFRA-1746).** Hay DOS celdas detras del mismo
+Service `litellm` (contrato `litellm.litellm.svc:4000`):
 
-Por que se quito el failover a `sauvage` del 29-09: fallo en su primer uso real.
-El 18-10 el x86 se reinicio (~15:35); las dos replicas saltaron a `sauvage`, cuyo
-RAID `md3` estaba al 100 % de utilizacion. El proceso quedo en estado D
-(`jbd2_log_wait_commit`), nunca abrio `:4000` y el startup probe lo mato en
-bucle. El descheduler no podia devolverlas: sin ninguna replica Ready el PDB
-tenia 0 disrupciones permitidas. Hubo que borrar los pods a mano cuando el x86
-volvio.
+- **Celda casa** (`litellm`, `plan-gateway`, `litellm-valkey`): afinidad
+  requerida `topology=lan` + `workload=cpu` + `amd64`. Hoy lo cumple un unico
+  nodo, `ubuntu`; se declara por etiquetas y no por hostname para que la
+  afinidad sobreviva a rebautizar la maquina.
+- **Celda OVH** (`litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh`,
+  `squid-ovh`): `topology In [ovh, remote]` + `workload=cpu`, antiafinidad por
+  hostname (una replica en `atlantic`, otra en `sauvage`) y PDB. Su salida a
+  Internet pasa por `squid-ovh`, que encadena `casa-egress` como padre y cae a
+  directa: la identidad que ve la nube es la IP de casa, y con casa caída sigue
+  sirviendo con la de OVH.
 
-Lo que se acepta a cambio: con el x86 apagado no hay proxy de ningun trafico LLM
-(como antes del 29-09). Lo que sigue en `[ubuntu, sauvage]` no es litellm:
-`plan-gateway`, `chatgpt-token-keeper` y el CronJob `litellm-watchdog`.
+Los Services de trafico llevan `trafficDistribution: PreferSameZone`, inerte
+hasta que existan zonas (`topology.kubernetes.io/zone`, INFRA-1754): hoy
+ningun nodo la lleva y **Longhorn v1.13 la usa para repartir replicas**, con lo
+que etiquetar el x86 como zona "casa" habria tentado replicas de volumen por la
+WAN. Cuando INFRA-1754 las ponga, el reparto deja de cruzar la WAN sin tocar
+nada aqui.
 
-Lo que sigue es el razonamiento de SC-404 (09-09): por que ni los Sparks ni los
-ks5. Vuelve a ser la regla.
+Con la celda OVH, el x86 deja de ser punto unico de fallo del proxy LLM. El
+historial de por que la celda de casa NO se ensancha a `sauvage` (el failover
+del 29-09 fallo en su primer uso real) sigue siendo la razon de que casa sea un
+solo nodo — lo que cambia es que ya no estar ahi significa estar caido.
 
----
+## Por que la celda de casa sigue siendo un solo nodo (SC-404, 2026-09-09)
 
-# Por que litellm esta anclado a `ubuntu` (SC-404, 2026-09-09)
-
-El Deployment `litellm` fija `kubernetes.io/hostname In [ubuntu]`. SC-404 pidio
-ensancharlo para que las 2 replicas vivieran en nodos distintos. Se comprobo con
-los 7 nodos del cluster y **no hay hoy un segundo nodo honesto**: el anclaje se
-mantiene como decision consciente, no como accidente. Este documento es el
-motivo medido; el pin esta en `k8s/manifest.yaml` (comentario sobre
-`tolerations`/`affinity` del Deployment) y lo guarda
-`tests/test_litellm_rollout_shape_contract.py::test_the_ubuntu_anchor_is_a_decision_not_an_accidente`.
+SC-404 pidio ensanchar la afinidad para que las 2 replicas vivieran en nodos
+distintos. Se comprobo con los 7 nodos del cluster y **no hay en casa un segundo
+nodo honesto**: el anclaje es decision consciente, no accidente. El motivo
+medido sigue abajo; la regla hoy son las etiquetas de arriba y la guarda es
+`tests/test_litellm_rollout_shape_contract.py::test_lives_only_on_x86`.
 
 ## Nodos considerados (medido el 2026-09-09)
 
@@ -75,16 +76,19 @@ Los dos hechos que no son evidentes:
    GPU para reservar los Sparks a cargas de inferencia. Cruzarlo desde un PR de
    litellm es tomar esa decision por él.
 
-## Cuando se levanta el anclaje
+## Cuando deja de ser un solo nodo en casa
 
-- Aparece un **segundo worker general sin taint duro** (amd64 o, ya verificado,
-  arm64 vale porque la imagen es multi-arch): se cambia `values: [ubuntu]` por
-  los dos hostnames, se pasa el test del anclaje con la evidencia nueva pegada, y
-  la maquinaria de reparto (`topologySpreadConstraints` + `maxSurge 1` +
-  `ScheduleAnyway`, medida en 134 s) ya esta montada.
-- O el owner del pool GPU decide que el router entra en `dedicated=llm`: entonces
-  hace falta tambien la toleracion, y re-medir el reparto y la suma de
-  `/internal/active-requests` entre nodos (criterios 1-3 de SC-404).
+El failover ya existe desde INFRA-1746 y no pasa por ensanchar la celda de
+casa: es la celda OVH. Quedan dos casos para tener dos nodos DENTRO de casa:
+
+- Aparece un **segundo worker general en casa** (amd64, `topology=lan`,
+  `workload=cpu`, sin taint duro): entra en el conjunto elegible sin tocar el
+  manifiesto; habra que montar el reparto (`topologySpreadConstraints` +
+  `maxSurge 1` + `ScheduleAnyway`, medida en 134 s) y pasar el test de la
+  forma del rollout con la evidencia nueva.
+- El owner del pool GPU decide que el router entra en `dedicated=llm` (descartado
+  arriba por acoplamiento de fallo y OOM del 19-08): haria falta tambien la
+  toleracion y re-medir el reparto y la suma de `/internal/active-requests`.
 
 Lo que NO cambia en ninguno de los dos casos: `limits.memory: 6Gi`, las sondas
 sobre `/health/liveliness` (SC-294), `replicas: 2`, el drenaje de 660 s (grace period 720 s) y el PDB

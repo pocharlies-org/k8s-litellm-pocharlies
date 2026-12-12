@@ -11,6 +11,13 @@
 | Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.105.1 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
+| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress`, fallback directo) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+
+**Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
+`litellm` (selector set-based `app In [litellm, litellm-ovh]`; igual para los alias y `plan-gateway`). Los Services de
+tráfico llevan `trafficDistribution: PreferSameZone`, **inerte hoy**: no existen las zonas
+(`topology.kubernetes.io/zone`, INFRA-1754 — Longhorn v1.13 la usa para repartir réplicas y por eso no se pone antes);
+cuando INFRA-1754 las etiquete, el reparto deja de cruzar la WAN sin tocar nada aquí.
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
@@ -130,6 +137,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 - README es de plantilla (k3s v1.32.5); la documentación real está en `doc/` y en los comentarios del manifiesto.
 - El manifiesto cambia mucho (varias sesiones a la vez): releer justo antes de escribir.
-- `doc/node-affinity-ubuntu.md`: afinidad a nodo `ubuntu` del proxy; revisar al mover control-plane a KS-5.
+- `doc/node-affinity-ubuntu.md`: celdas de casa (hoy `ubuntu`, declarado por etiquetas) y OVH; por qué casa sigue siendo
+  un nodo y qué falta para que no lo sea.
 
 Última verificación contra el código: 2026-10-06 · 615d3ca (origin/main) + DGX-621

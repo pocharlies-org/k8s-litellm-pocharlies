@@ -404,8 +404,11 @@ contracts:
       La Valkey (litellm-valkey) lleva la MISMA afinidad que el proxy: el
       claim se paga en cada peticion y el RTT del overlay entre nodos es
       ~27 ms p50 (medido 26-09). Desde 2026-10-18 (DGX-1090) esa afinidad es
-      solo ubuntu, sin failover a sauvage: valor, Service y puerto no
-      cambian. El minimo de
+      solo el x86, sin failover a sauvage. INFRA-1746 (2026-12-12): la celda de
+      casa se declara por etiquetas (`topology=lan` + `workload=cpu` + amd64,
+      hoy solo ubuntu) y nace una celda OVH con su propia Valkey
+      (`litellm-valkey-ovh`, misma afinidad que `litellm-ovh`); la clave no se
+      comparte entre celdas. Valor, Service y puerto no cambian. El minimo de
       orders se calcula solo entre declarados, por eso el -k1 declara 1.
   - id: dgx.model-routing.config.v1
     kind: http-route
@@ -791,7 +794,9 @@ contracts:
     status: active
     note: >-
       DGX-1053 (2026-10-18). Service alias of `litellm` (same selector and
-      port 4000, label `app: litellm`) consumed by Hermes
+      port 4000) consumed by Hermes. INFRA-1746 (2026-12-12): the selector is
+      set-based (`app In [litellm, litellm-ovh]`) and covers both cells behind
+      the same Service; name, port and behavior unchanged — additive, no .vN+1.
       (k8s-openclaw-qwen36-pocharlies#658, extraProviders `litellm-chatgpt`)
       so its /model picker renders the `gpt-*` aliases (ChatGPT account,
       dgx.litellm.chatgpt-oauth.v1) in their own row. Same reason as
@@ -807,8 +812,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
-      Service alias of `litellm` (same selector and port 4000) consumed by
-      Hermes (k8s-openclaw-qwen36-pocharlies helm/hermes/values.yaml,
+      Service alias of `litellm` (same selector and port 4000; since
+      INFRA-1746 the selector is set-based and covers both cells — name and
+      port unchanged, additive) consumed by Hermes (k8s-openclaw-qwen36-pocharlies helm/hermes/values.yaml,
       extraProviders[alibaba].baseUrl) so its /model picker renders the
       `alibaba-*` aliases in their own row, separate from the DGX Spark
       resident. Hermes groups picker rows by (base_url, credential,
@@ -2143,7 +2149,10 @@ contracts:
       :4002 en ns `litellm`, ClusterIP y SIN IngressRoute (consumidores: Studio,
       omnivoice, y openmontage desde el nodo x86 por el ClusterIP — mismo patrón
       que el MinIO de `upload_render.py`). Deployment propio, etiqueta
-      `app: plan-gateway` (nunca `app: litellm`), codigo inline en el ConfigMap
+      `app: plan-gateway` (nunca `app: litellm`); desde INFRA-1746 (2026-12-12)
+      hay un segundo Deployment `plan-gateway-ovh` (`app: plan-gateway-ovh`) en
+      la celda OVH detras del mismo Service (selector set-based; URL y puerto
+      sin cambios). Codigo inline en el ConfigMap
       `plan-gateway-config` (`plan_gateway.py`). URL para los consumidores (espejo
       en dgx-infra y k8s-ai, DGX-619 P2/P4):
       `http://plan-gateway.litellm.svc.cluster.local:4002`.

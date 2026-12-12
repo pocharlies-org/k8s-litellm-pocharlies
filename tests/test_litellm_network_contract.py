@@ -142,7 +142,11 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         pod_labels = pod_template["metadata"]["labels"]
 
         self.assertEqual(deployment_selector, pod_labels)
-        self.assertEqual(service_spec["selector"], pod_labels)
+        # INFRA-1746: el Service cubre las dos celdas con selector set-based;
+        # el Deployment sigue con matchLabels (inmutable, y los selectores de
+        # las dos celdas no se solapan).
+        self.assertEqual(service_spec["selector"], {"matchExpressions": [
+            {"key": "app", "operator": "In", "values": ["litellm", "litellm-ovh"]}]})
         self.assertEqual(service_spec.get("type", "ClusterIP"), "ClusterIP")
         self.assertNotEqual(service_spec.get("clusterIP"), "None")
         self.assertNotIn("externalIPs", service_spec)
