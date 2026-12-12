@@ -346,8 +346,9 @@ COMPANY_CLAUDE_ALIAS = "compania"
 # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
 # `alibaba` de /api/model-routing/config. Uno por cada camino por el que el tráfico acaba
 # en Alibaba sin pedirlo por nombre:
-#   router_fallback  — el fallback del Router qwen38-flash-next -> alibaba-q38-flash
-#                      (strip_params estampa por petición los fallbacks sin destinos alibaba-*)
+#   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo
+#                      correo-clasificador -> alibaba-q38-flash; strip_params estampa por
+#                      petición los fallbacks sin destinos alibaba-*)
 #   tooling_fallback — TOOLING_FALLBACKS de strip_params (tooling sin residente Ready)
 #   demos_fallback   — KEY_TOOLING_FALLBACKS de strip_params (key `demos`)
 #   overflow         — TODA reescritura residente -> Alibaba de ESTE módulo (sticky,

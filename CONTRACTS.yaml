@@ -617,6 +617,7 @@ contracts:
       INFRA-1243 (09-11, segunda PR): num_retries 0 en los seis primarios con arista a mac-casa (bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo, whisper-1); la forma de la config no cambia.
       DGX-2023 (02-12, Dani 01-12): dos alias STT nuevos por papel, `stt` (Whisper, llm/stt-turbo) y `stt-vivo` (Parakeet, llm/stt-parakeet), con arista a stt-turbo-mac; `stt-turbo` y `whisper-1` vuelven a Whisper (DGX-1966 los habia llevado a Parakeet) y `stt-parakeet` queda como alias de `stt-vivo`. Ningun alias existente cambia de nombre ni de forma: sin .vN+1.
       INFRA-1243 (09-11, 2): alibaba.router_fallback=false ya no estampa fallbacks:[] sino router_settings.fallbacks sin los destinos alibaba-* (_fallbacks_sin_alibaba): corta qwen38-flash-next/correo-clasificador -> alibaba-q38-flash y deja las aristas *-mac. Mismo campo y mismos valores: sin .vN+1. Pinned by tests/test_router_fallback_switch_contract.py.
+      DGX-2205 (12-12-2026, Dani): fuera la arista `qwen38-flash-next -> alibaba-q38-flash` del mapa (Alibaba corta a 60 s de silencio y el residente sube a 600 s: el rebote mataba el turno largo). El interruptor `alibaba.router_fallback` no cambia de campo ni de valores; lo que apaga es lo que queda (correo-clasificador -> alibaba-q38-flash). Sin .vN+1.
   - id: dgx.litellm.claude-quota.v1
     kind: schema
     value: claude:quota:<account-id>
@@ -1230,6 +1231,12 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      DGX-2197 (2026-12-12), aditivo: `gpt-6.3-astra`, en el catalogo Codex de la cuenta
+      real (`/backend-api/codex/models`, medido 12-12-2026; la llamada real por el proxy
+      se mide con el despliegue, evidencia en el ticket). Mismo provider OAuth, coste 0,
+      gate por prefijo `gpt-` (nada que tocar en el hook). `gpt-6.2-astra` queda
+      DEPRECATED con `gpt-6.3-astra` como sustituto (decision cto: alias = contrato):
+      sigue sirviendo, sin renombrar ni borrar, hasta que ningun consumidor lo nombre.
       DGX-1779 (2026-11-21), aditivo: alias de voz `gpt-live-1-codex` (mode realtime,
       coste 0) por el mismo provider OAuth, para la API Live por WebRTC
       (/v1/live/sessions, 201 medido con la cuenta real), con `api_base` el backend de

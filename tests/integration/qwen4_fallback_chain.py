@@ -5,7 +5,9 @@ deployment: Qwen4 apunta a un puerto cerrado (motor caido: `Connection refused`,
 contesta con `mock_response` (motor en pie); el residente contesta o lanza el `RateLimitError` de su semaforo lleno;
 Alibaba contesta. Los tres criterios de DGX-2158:
   1. Qwen4 caido -> el residente local responde, en segundos (los dos alias, cada uno a su gemelo).
-  2. Qwen4 caido y residente saturado -> Alibaba responde (el censurado); el abliterado NO sale de casa.
+  2. Qwen4 caido y residente saturado -> falla en casa, los dos alias. Desde DGX-2205 el residente ya no
+     tiene arista a Alibaba, asi que el salto qwen4 -> residente -> alibaba que hacia DGX-2158 ya no existe:
+     un turno de Qwen4 no acaba en un motor cuyo `timeout` (60 s de silencio) es mas corto que el del local.
   3. Qwen4 en pie -> responde Qwen4, sin salto.
 Y que el salto llega al `async_pre_call_deployment_hook` con el grupo de origen y el de destino, que es lo que
 lee `_resample_on_fallback_hop` para rehacer el muestreo.
@@ -110,17 +112,16 @@ async def main():
         assert (alias, gemelo) in saltos.vistos, saltos.vistos
         print(f"criterio 1: {alias} -> {gemelo} en {segundos:.2f} s")
 
-    # 2. Qwen4 caido y residente saturado: el censurado acaba en Alibaba; el abliterado no sale de casa.
+    # 2. Qwen4 caido y residente saturado: los dos alias fallan en casa (DGX-2205 quito la arista del residente).
     saltos.vistos.clear()
     router = _router(qwen4_en_pie=False, residente_saturado=True)
-    texto, segundos = await _pide(router, "qwen4-35b")
-    assert texto == "alibaba", texto
-    assert ("qwen4-35b", "alibaba-q38-flash") in saltos.vistos, saltos.vistos
-    print(f"criterio 2: qwen4-35b -> qwen38-flash-next -> alibaba-q38-flash en {segundos:.2f} s")
-    texto, _ = await _pide(router, "qwen4-35b-uncensored")
-    assert texto.startswith("ERROR"), texto
-    assert ("qwen4-35b-uncensored", "alibaba-q38-flash") not in saltos.vistos, saltos.vistos
-    print("criterio 2: qwen4-35b-uncensored con el gemelo saturado falla en casa, sin Alibaba")
+    for alias in ("qwen4-35b", "qwen4-35b-uncensored"):
+        texto, _ = await _pide(router, alias)
+        # El fallo del residente llega al cliente (el Router lo envuelve en InternalServerError al agotar la
+        # cadena, medido en CI): lo que fija el criterio es que NINGUN alias acaba en Alibaba.
+        assert texto.startswith("ERROR"), (alias, texto)
+        assert (alias, "alibaba-q38-flash") not in saltos.vistos, saltos.vistos
+        print(f"criterio 2: {alias} con el gemelo saturado falla en casa, sin Alibaba ({texto})")
     print("qwen4_fallback_chain: OK")
 
 
