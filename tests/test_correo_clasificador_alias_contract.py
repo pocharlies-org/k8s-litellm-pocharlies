@@ -1,10 +1,11 @@
 """DGX-874 (P1): `correo-clasificador`, el residente con respaldo CORTO a Alibaba.
 
 El 12-10 el adapter de Gmail de Synapse cortaba a los 30 s (`classifier_timeout_s`) y
-`qwen38-flash-next` solo suelta a su respaldo a los 240 s: la arista
-`qwen38-flash-next -> alibaba-q38-flash` existe y nunca llegaba a tiempo (182 intentos
-fallidos para 37 correos). El alias apunta al MISMO Service del residente, con un
-`timeout` corto y sin reintento del mismo deployment, y cae a `alibaba-q38-flash`.
+`qwen38-flash-next` solo soltaba a su respaldo a los 240 s: la arista
+`qwen38-flash-next -> alibaba-q38-flash` (fuera desde DGX-2205) existía y nunca llegaba a
+tiempo (182 intentos fallidos para 37 correos). El alias apunta al MISMO Service del
+residente, con un `timeout` corto y sin reintento del mismo deployment, y cae a
+`alibaba-q38-flash`: es hoy la única arista del residente a la nube que queda en el mapa.
 
 Aqui se fija lo que P1 deja escrito en git. Lo que solo se ve en vivo (la allowlist de la
 key, lo que devuelve Alibaba) es el paso L1 de la historia, no un test.
@@ -57,7 +58,7 @@ def test_el_alias_es_el_mismo_service_del_residente_y_no_una_copia():
         e for e in _entradas(RESIDENTE)
         if (e.get("model_info") or {}).get("id") == "qwen38-flash-next-tp2"
     )
-    propios = {"timeout", "num_retries"}
+    propios = {"timeout", "stream_timeout", "num_retries"}
 
     def sin_propios(params):
         return {k: v for k, v in params.items() if k not in propios}
@@ -71,6 +72,9 @@ def test_timeout_corto_y_sin_reintento_del_mismo_deployment():
     params = _alias()["litellm_params"]
 
     assert params["timeout"] <= 8
+    # DGX-2205: la ancla del residente vale 600 y se hereda entera; sin pisarlo aquí, un
+    # stream del clasificador tendría 600 s de silencio y el adapter corta a los 30 s.
+    assert params["stream_timeout"] <= 8
     assert params["num_retries"] == 0
 
 

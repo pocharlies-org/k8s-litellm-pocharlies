@@ -178,8 +178,14 @@ def test_proxy_fallbacks_never_leave_local_models():
     #
     # 09-11-2026 (INFRA-1243, pedido de Dani): embedder, reranker y STT caen a mac-casa.
     # Destino local (hardware propio, mismos pesos): no saca nada a terceros.
+    #
+    # 12-12-2026 (DGX-2205, Dani): fuera la arista del residente. Alibaba va con
+    # `timeout: 60` (INFRA-1425) y el residente con 600: un turno largo que caia aqui
+    # moria donde el local todavia esperaba, y el rebote pagaba el prefijo dos veces.
+    # Vuelve a escribir "un fallback no saca trafico de los modelos locales" para el
+    # nombre del residente, como estaba antes del 20-09; `correo-clasificador` se queda
+    # porque su cadena entera cabria hasta en un fallback corto (timeout 6, DGX-874).
     PERMITIDAS = {
-        "qwen38-flash-next": ["alibaba-q38-flash"],
         "correo-clasificador": ["alibaba-q38-flash"],
         "bge-m3": ["bge-m3-mac"],
         "bge-m3-embedding": ["bge-m3-mac"],
@@ -193,8 +199,8 @@ def test_proxy_fallbacks_never_leave_local_models():
         "whisper-1": ["stt-turbo-mac"],
         "stt-vivo": ["stt-turbo-mac"],
         "stt-parakeet": ["stt-turbo-mac"],
-        # DGX-2158 (09-12-2026, Dani): Qwen4 de dgx3 cae al residente LOCAL. Destino en casa; a Alibaba
-        # solo llega por la arista del propio residente (encadenada por el Router).
+        # DGX-2158 (09-12-2026, Dani): Qwen4 de dgx3 cae al residente LOCAL. Destino en casa; desde
+        # DGX-2205 ya no encadena a Alibaba: la arista del residente fuera, y el Router para aqui.
         "qwen4-35b": ["qwen38-flash-next"],
         "qwen4-35b-uncensored": ["qwen38-flash-next-uncensored"],
     }

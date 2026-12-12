@@ -147,19 +147,23 @@ def fallbacks(config):
     return tabla
 
 
-def test_los_censurados_llegan_a_la_red_de_nube(hook, fallbacks):
-    """C7 de OWU-50: con el residente saturado el chat contesta (cae en Alibaba).
+def test_los_censurados_ya_no_tienen_red_de_nube(hook, fallbacks):
+    """DGX-2205 (12-12-2026, Dani): los perfiles censurados fallan a la vista, como `tooling`.
 
-    No se mira `CAPABILITY_CHAINS` — ahi la red esta vacia a proposito. Se comprueba
-    la cadena que decide de verdad: alias censurado -> residente directo del perfil
-    -> entrada con destino en `router_settings.fallbacks`. Si alguien quita la red
-    del residente, esto rompe.
+    DEROGA el C7 de OWU-50 («con el residente saturado el chat contesta, cae en Alibaba»).
+    Los cuatro perfiles no declaran red propia: la heredaban del nombre DIRECTO del
+    residente, al que reescribe el hook, y esa arista salio del mapa porque su presupuesto
+    era mas corto que el del propio residente (Alibaba 60 s de silencio, residente 600 s):
+    un turno largo que caia moria donde el local todavia esperaba y pagaba el prefijo dos
+    veces. Lo que sigue pudiendo mover una sesion a Alibaba es la cadena de capacidad del
+    `session_router` (valvula, presupuesto KV, re-bind), con su interruptor del panel.
     """
     for alias in CENSURADOS:
         assert alias in hook.CAPABILITY_CHAINS, alias
     destino = hook.TOOLING_MODE_TARGETS["llm-tp"]
-    assert fallbacks.get(destino), (
-        f"{destino} sin entrada en router_settings.fallbacks: {sorted(fallbacks)}"
+    assert not fallbacks.get(destino), (
+        f"{destino} tiene arista a la nube ({fallbacks[destino]}): DGX-2205 la quito a "
+        "proposito — con ella, un turno largo muere en el gemelo de 60 s"
     )
 
 

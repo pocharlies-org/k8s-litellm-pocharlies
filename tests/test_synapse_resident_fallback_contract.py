@@ -166,19 +166,23 @@ def test_las_keys_que_nunca_estuvieron_selladas_siguen_igual(hook, router_mod, k
     assert reescrita is True and data["model"] == NUBE
 
 
-def test_el_router_solo_manda_a_la_nube_las_aristas_del_residente_y_del_clasificador():
-    """C3: ni `tooling` ni ninguna ruta abliterada tienen salto en el Router.
+def test_el_router_solo_manda_a_la_nube_la_arista_del_clasificador():
+    """C3: ni el residente ni `tooling` ni ninguna ruta abliterada tienen salto en el Router.
 
     13-10-2026 (DGX-874): segunda arista, `correo-clasificador` (el mismo residente con
-    timeout 6 para el clasificador de correo de Synapse) al mismo gemelo de Alibaba. La del
-    residente la siguen usando las keys sin sello; `synapse` ya no.
+    timeout 6 para el clasificador de correo de Synapse) al mismo gemelo de Alibaba.
+
+    12-12-2026 (DGX-2205, Dani): fuera la del residente. Su presupuesto de silencio (600 s)
+    es mas largo que el de Alibaba (60 s, INFRA-1425): un turno largo que caia moria donde
+    el local todavia esperaba. Lo que sigue moviendo trafico del residente a Alibaba es la
+    cadena de capacidad del `session_router` (valvula, presupuesto KV, re-bind), gobernaDA
+    por su interruptor del panel — y eso es lo que este contrato ya no mira.
     """
     graph = _router_fallbacks()
 
     # 09-11-2026 (INFRA-1243): las aristas a mac-casa (bge/STT, hardware propio) no
     # salen de casa; lo que fija este contrato es lo que va a la NUBE.
     assert {s: d for s, d in graph.items() if NUBE in d} == {
-        RESIDENTE: [NUBE],
         ALIAS: [NUBE],
     }
     assert "tooling" not in graph

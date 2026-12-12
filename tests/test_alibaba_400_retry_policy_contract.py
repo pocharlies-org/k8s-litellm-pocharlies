@@ -82,7 +82,13 @@ def test_la_clave_no_se_replica_en_otros_grupos(router_settings):
     assert set(policy) == {GRUPO, "qwen38-flash-next"}, f"grupos con politica inesperada: {sorted(policy)}"
 
 
-def test_un_timeout_del_residente_salta_a_alibaba_sin_reintento_local(router_settings):
-    """DGX-1075: a los 240 s del residente, directo a su fallback; solo el Timeout, nada mas."""
+def test_un_timeout_del_residente_no_se_reintenta_en_local(router_settings):
+    """DGX-1075: un Timeout del residente no paga otro intento local; solo el Timeout, nada mas.
+
+    DGX-2205 (12-12-2026) quito la arista `qwen38-flash-next -> alibaba-q38-flash`: el
+    `TimeoutErrorRetries: 0` sigue haciendo falta — sin el, el `num_retries: 1` global
+    pagaria otros 600 s de silencio antes de fallar — pero ya no salta a ninguna parte:
+    el turno falla a la vista, que es lo que se pidio.
+    """
     assert router_settings["model_group_retry_policy"]["qwen38-flash-next"] == {"TimeoutErrorRetries": 0}
-    assert {"qwen38-flash-next": ["alibaba-q38-flash"]} in router_settings["fallbacks"]
+    assert {"qwen38-flash-next": ["alibaba-q38-flash"]} not in router_settings["fallbacks"]

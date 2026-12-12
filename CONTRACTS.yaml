@@ -614,6 +614,7 @@ contracts:
       INFRA-1243 (09-11, segunda PR): num_retries 0 en los seis primarios con arista a mac-casa (bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo, whisper-1); la forma de la config no cambia.
       DGX-2023 (02-12, Dani 01-12): dos alias STT nuevos por papel, `stt` (Whisper, llm/stt-turbo) y `stt-vivo` (Parakeet, llm/stt-parakeet), con arista a stt-turbo-mac; `stt-turbo` y `whisper-1` vuelven a Whisper (DGX-1966 los habia llevado a Parakeet) y `stt-parakeet` queda como alias de `stt-vivo`. Ningun alias existente cambia de nombre ni de forma: sin .vN+1.
       INFRA-1243 (09-11, 2): alibaba.router_fallback=false ya no estampa fallbacks:[] sino router_settings.fallbacks sin los destinos alibaba-* (_fallbacks_sin_alibaba): corta qwen38-flash-next/correo-clasificador -> alibaba-q38-flash y deja las aristas *-mac. Mismo campo y mismos valores: sin .vN+1. Pinned by tests/test_router_fallback_switch_contract.py.
+      DGX-2205 (12-12-2026, Dani): fuera la arista `qwen38-flash-next -> alibaba-q38-flash` del mapa (Alibaba corta a 60 s de silencio y el residente sube a 600 s: el rebote mataba el turno largo). El interruptor `alibaba.router_fallback` no cambia de campo ni de valores; lo que apaga es lo que queda (correo-clasificador -> alibaba-q38-flash). Sin .vN+1.
   - id: dgx.litellm.claude-quota.v1
     kind: schema
     value: claude:quota:<account-id>
