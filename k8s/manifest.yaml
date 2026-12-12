@@ -15655,7 +15655,7 @@ spec:
   selector: { matchLabels: { app: litellm } }
   template:
     metadata:
-      labels: { app: litellm }
+      labels: { app: litellm, litellm-proxy: "true" }
       annotations:
         # The request-policy hook lives in the mounted ConfigMap and is imported at
         # process start, so every material hook change must roll this pod.
@@ -16124,19 +16124,26 @@ kind: Service
 metadata:
   name: litellm
   namespace: litellm
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
   # INFRA-1746: dos celdas detras del MISMO Service (contrato
-  # litellm.litellm.svc:4000: nombre y puerto intactos). Selector set-based sobre
-  # la etiqueta `app` de ambas celulas: los Deployments mantienen selectores
-  # disjuntos (app: litellm / app: litellm-ovh) porque dos Deployment con
-  # selectores solapados se disputan los pods. trafficDistribution es GA desde
-  # v1.31 (clúster v1.36.2+k3s1): cada cliente prefiere las réplicas de su zona y
-  # cae a la otra zona cuando no hay ninguna Ready — no es un filtro duro.
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [litellm, litellm-ovh] }
+  # litellm.litellm.svc:4000: nombre y puerto intactos). Un Service solo admite
+  # selectores de igualdad (spec.selector es map[string]string: matchExpressions
+  # lo rechaza el API server), asi que las plantillas de pod de las dos celdas
+  # llevan la etiqueta comun `litellm-proxy: "true"`; los Deployments mantienen
+  # selectores disjuntos por `app` (dos Deployment con selectores solapados se
+  # disputan los pods). sync-wave "1": los Deployments (ola 0) acaban de rodar
+  # con la etiqueta antes de que este Service cambie de selector; si cambiara
+  # antes, se quedaria sin endpoints mientras renuevan los pods de casa.
+  # trafficDistribution es GA desde v1.31 (clúster v1.36.2+k3s1): cada cliente
+  # prefiere las réplicas de su zona y cae a la otra zona cuando no hay ninguna
+  # Ready — no es un filtro duro.
+  selector: { litellm-proxy: "true" }
   trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
@@ -16162,14 +16169,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-active-peers
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
   # INFRA-1746: las dos celdas; el sidecar agrega tambien a las replicas OVH.
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [litellm, litellm-ovh] }
+  selector: { litellm-proxy: "true" }
   ports:
     - { name: active, port: 4001, targetPort: 4001 }
 ---
@@ -16192,14 +16201,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-openrouter
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
   # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [litellm, litellm-ovh] }
+  selector: { litellm-proxy: "true" }
   trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
@@ -16213,14 +16224,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-alibaba
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
   # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [litellm, litellm-ovh] }
+  selector: { litellm-proxy: "true" }
   trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
@@ -16235,14 +16248,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-chatgpt
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
   labels:
     app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
   # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [litellm, litellm-ovh] }
+  selector: { litellm-proxy: "true" }
   trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
@@ -16697,7 +16712,7 @@ spec:
   template:
     metadata:
       # `e-dani.com/vuelve-a-x86`: opt-in del descheduler.
-      labels: { app: plan-gateway, e-dani.com/vuelve-a-x86: "true" }
+      labels: { app: plan-gateway, e-dani.com/vuelve-a-x86: "true", plan-gateway-proxy: "true" }
       annotations:
         # Dos ConfigMaps gobiernan este pod y ninguno se relee en caliente: el
         # codigo del gateway (plan-gateway-config) y el selector `session_router.py`
@@ -16814,14 +16829,16 @@ apiVersion: v1
 kind: Service
 metadata:
   name: plan-gateway
+  annotations:
+    # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
+    # rodado con la etiqueta comun; ver el comentario del selector.
+    argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
 spec:
   type: ClusterIP
   # INFRA-1746: dos celdas (plan-gateway + plan-gateway-ovh) detras del mismo
   # contrato plan-gateway.litellm.svc:4002; preferencia de zona igual que `litellm`.
-  selector:
-    matchExpressions:
-      - { key: app, operator: In, values: [plan-gateway, plan-gateway-ovh] }
+  selector: { plan-gateway-proxy: "true" }
   trafficDistribution: PreferSameZone
   ports:
     - { name: http, port: 4002, targetPort: 4002 }
@@ -17029,6 +17046,7 @@ spec:
     metadata:
       labels:
         app: litellm-ovh
+        litellm-proxy: "true"
       annotations:
         config.k8s.e-dani.com/revision: config-2a5593991c8e
         active-requests-api/revision: 20260726-request-history-trace
@@ -17227,7 +17245,13 @@ spec:
         - name: HTTPS_PROXY
           value: http://squid-ovh.litellm.svc.cluster.local:3128
         - name: NO_PROXY
-          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16
+          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
+          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
+          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
+          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
+          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
+          # para clientes que sí las entienden, p.ej. aiohttp).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
         volumeMounts:
         - name: config
           mountPath: /config
@@ -17387,6 +17411,7 @@ spec:
     metadata:
       labels:
         app: plan-gateway-ovh
+        plan-gateway-proxy: "true"
       annotations:
         config.k8s.e-dani.com/revision: config-2a5593991c8e
         plan-gateway/revision: plan-gateway-baab3462c170
@@ -17497,7 +17522,13 @@ spec:
         - name: HTTPS_PROXY
           value: http://squid-ovh.litellm.svc.cluster.local:3128
         - name: NO_PROXY
-          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16
+          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
+          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
+          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
+          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
+          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
+          # para clientes que sí las entienden, p.ej. aiohttp).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
         volumeMounts:
         - name: gateway-code
           mountPath: /gw/plan_gateway.py

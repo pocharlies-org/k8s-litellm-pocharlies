@@ -72,9 +72,9 @@ def test_pdb_y_service_del_gateway():
     assert pdb["spec"]["selector"] == {"matchLabels": {"app": "plan-gateway"}}
     svc = _doc("Service", "plan-gateway")
     assert svc["spec"].get("type", "ClusterIP") == "ClusterIP"
-    # INFRA-1746: set-based — el mismo Service sirve a las dos celdas.
-    assert svc["spec"]["selector"] == {"matchExpressions": [
-        {"key": "app", "operator": "In", "values": ["plan-gateway", "plan-gateway-ovh"]}]}
+    # INFRA-1746: etiqueta comun de celda (un Service solo admite igualdad) —
+    # el mismo Service sirve a las dos celdas.
+    assert svc["spec"]["selector"] == {"plan-gateway-proxy": "true"}
     assert [p["port"] for p in svc["spec"]["ports"]] == [4002]
 
 

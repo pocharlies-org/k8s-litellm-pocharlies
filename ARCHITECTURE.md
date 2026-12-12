@@ -14,7 +14,7 @@
 | Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress`, fallback directo) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
 
 **Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
-`litellm` (selector set-based `app In [litellm, litellm-ovh]`; igual para los alias y `plan-gateway`). Los Services de
+`litellm` (selector de igualdad sobre la etiqueta comun de celda `litellm-proxy: "true"`, que llevan las plantillas de pod de ambas; igual para los alias y `plan-gateway` con `plan-gateway-proxy`; los Services que cambian de selector van en `argocd.argoproj.io/sync-wave: "1"` para no quedarse sin endpoints durante el rollout). Los Services de
 tráfico llevan `trafficDistribution: PreferSameZone`, **inerte hoy**: no existen las zonas
 (`topology.kubernetes.io/zone`, INFRA-1754 — Longhorn v1.13 la usa para repartir réplicas y por eso no se pone antes);
 cuando INFRA-1754 las etiquete, el reparto deja de cruzar la WAN sin tocar nada aquí.

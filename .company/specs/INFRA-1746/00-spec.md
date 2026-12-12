@@ -29,8 +29,14 @@ con respaldo directo.
    (GA desde v1.31; clúster v1.36.2+k3s1). **Hoy es inerte** (no hay zonas): el tráfico
    se reparte entre las dos celdas y empezará a preferir la zona del cliente solo
    cuando INFRA-1754 ponga las etiquetas, sin tocar nada más. Selector de los Services
-   pasa a `app In [litellm, litellm-ovh]` (set-based) para cubrir las dos celdas sin
-   solapar los selectores de los Deployments.
+   pasa a selector de igualdad sobre la etiqueta comun de celda
+   (`litellm-proxy: "true"`, y `plan-gateway-proxy: "true"` en el gateway) — un
+   Service solo admite igualdad (map[string]string; matchExpressions lo rechaza el
+   API server, medido en CI con kubeconform). Las plantillas de pod de las dos
+   celdas llevan la etiqueta; los Deployments mantienen selectores disjuntos por
+   `app`. Los Services que cambian de selector llevan
+   `argocd.argoproj.io/sync-wave: "1"` para que ArgoCD los aplique cuando los
+   Deployments (ola 0) ya rodaron con la etiqueta y no queden sin endpoints.
 3. Una Valkey por celda (caché de afinidad, TTL 1 h, no se comparte entre celdas).
 4. Salida a Internet de la celda OVH: Squid `squid-ovh` en el namespace `litellm`, en
    nodos ovh (2 réplicas, antiafinidad), con `cache_peer casa-egress.casa-egress parent
@@ -38,7 +44,9 @@ con respaldo directo.
    falla; `prefer_direct` queda off y no hay `never_direct`) y `connect_timeout 10
    seconds` para que una casa inalcanzable no haga esperar 30 s por petición.
    `litellm-ovh` y `plan-gateway-ovh` usan HTTP_PROXY/HTTPS_PROXY hacia él con NO_PROXY
-   para lo interno (`.svc`, `cluster.local`, 10.42.0.0/16, 10.43.0.0/16).
+   para lo interno (`.svc`, `cluster.local`, 10.42.0.0/16, 10.43.0.0/16) y la
+   tailnet (100.82.219.103, 100.64.0.0/10: los respaldos del Mac salen directos;
+   medido: httpx respeta la IP literal, no interpreta las CIDR).
    NetworkPolicy: solo el namespace `litellm` alcanza `squid-ovh:3128`. No se toca
    casa-egress.
 5. La celda de casa sigue saliendo directa.

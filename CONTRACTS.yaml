@@ -795,7 +795,7 @@ contracts:
     note: >-
       DGX-1053 (2026-10-18). Service alias of `litellm` (same selector and
       port 4000) consumed by Hermes. INFRA-1746 (2026-12-12): the selector is
-      set-based (`app In [litellm, litellm-ovh]`) and covers both cells behind
+      equality on the shared cell label (`litellm-proxy: "true"`) and covers both cells behind
       the same Service; name, port and behavior unchanged — additive, no .vN+1.
       (k8s-openclaw-qwen36-pocharlies#658, extraProviders `litellm-chatgpt`)
       so its /model picker renders the `gpt-*` aliases (ChatGPT account,
@@ -813,7 +813,7 @@ contracts:
     status: active
     note: >-
       Service alias of `litellm` (same selector and port 4000; since
-      INFRA-1746 the selector is set-based and covers both cells — name and
+      INFRA-1746 the selector is equality on the shared cell label and covers both cells — name and
       port unchanged, additive) consumed by Hermes (k8s-openclaw-qwen36-pocharlies helm/hermes/values.yaml,
       extraProviders[alibaba].baseUrl) so its /model picker renders the
       `alibaba-*` aliases in their own row, separate from the DGX Spark
@@ -2151,7 +2151,7 @@ contracts:
       que el MinIO de `upload_render.py`). Deployment propio, etiqueta
       `app: plan-gateway` (nunca `app: litellm`); desde INFRA-1746 (2026-12-12)
       hay un segundo Deployment `plan-gateway-ovh` (`app: plan-gateway-ovh`) en
-      la celda OVH detras del mismo Service (selector set-based; URL y puerto
+      la celda OVH detras del mismo Service (selector por etiqueta comun de celda; URL y puerto
       sin cambios). Codigo inline en el ConfigMap
       `plan-gateway-config` (`plan_gateway.py`). URL para los consumidores (espejo
       en dgx-infra y k8s-ai, DGX-619 P2/P4):

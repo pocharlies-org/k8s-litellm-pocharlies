@@ -44,8 +44,13 @@ CASA_TERMS = [{"matchExpressions": [
     {"key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"]},
 ]}]
 
-# Services que enrutan trafico de inferencia/gateway: los dos llevan a las dos
-# celdas y prefieren la zona del cliente (inerte hasta INFRA-1754).
+# Services que enrutan trafico de inferencia/gateway: cada uno lleva a las dos
+# celdas por etiqueta comun y prefiere la zona del cliente (inerte hasta
+# INFRA-1754). Un Service solo admite selectores de igualdad
+# (spec.selector = map[string]string: matchExpressions lo rechaza el API
+# server, medido en CI con kubeconform), de ahi la etiqueta de celda en las
+# plantillas de pod.
+CELL_LABEL = {"litellm": "litellm-proxy", "plan-gateway": "plan-gateway-proxy"}
 ROUTED = ["litellm", "litellm-openrouter", "litellm-alibaba", "litellm-chatgpt",
           "plan-gateway"]
 
@@ -53,13 +58,40 @@ ROUTED = ["litellm", "litellm-openrouter", "litellm-alibaba", "litellm-chatgpt",
 @pytest.mark.parametrize("svc", ROUTED)
 def test_services_cubren_las_dos_celdas_y_prefieren_zona(svc):
     spec = named("Service", svc)["spec"]
-    values = spec["selector"]["matchExpressions"][0]["values"]
-    assert set(values) in ({"litellm", "litellm-ovh"},
-                           {"plan-gateway", "plan-gateway-ovh"})
+    label = CELL_LABEL["plan-gateway"] if "plan-gateway" in svc else CELL_LABEL["litellm"]
+    assert spec["selector"] == {label: "true"}, (
+        "el selector tiene que ser de igualdad sobre la etiqueta comun de celda: "
+        "un Service con matchExpressions lo rechaza el API server")
     assert spec["trafficDistribution"] == "PreferSameZone", (
         "sin PreferSameZone, cuando INFRA-1754 ponga zonas el reparto seguiria "
         "cruzando la WAN; con el manifest.yaml ya preparado, no hay que tocar "
         "nada mas para activarlo")
+
+
+@pytest.mark.parametrize("dep,label", [("litellm", "litellm-proxy"),
+                                       ("litellm-ovh", "litellm-proxy"),
+                                       ("plan-gateway", "plan-gateway-proxy"),
+                                       ("plan-gateway-ovh", "plan-gateway-proxy")])
+def test_las_plantillas_llevan_la_etiqueta_comun(dep, label):
+    """El selector de igualdad del Service solo ve pods con la etiqueta.
+
+    Si una plantilla la pierde, sus pods desaparecen del Service en silencio:
+    la celda sigue Ready y el Service no la enruta.
+    """
+    labels = named("Deployment", dep)["spec"]["template"]["metadata"]["labels"]
+    assert labels.get(label) == "true"
+    # y el selector del Deployment sigue siendo disjunto (por app, no por la
+    # etiqueta comun: dos Deployments con selectores solapados se disputan pods)
+    assert named("Deployment", dep)["spec"]["selector"]["matchLabels"] == {"app": dep}
+
+
+@pytest.mark.parametrize("svc", ROUTED + ["litellm-active-peers"])
+def test_services_que_cambian_de_selector_van_en_sync_wave_uno(svc):
+    """Ola 1: ArgoCD los aplica cuando los Deployments (ola 0) ya rodaron con
+    la etiqueta comun. Si el Service cambiara de selector antes, se quedaria
+    sin endpoints mientras se renuevan los pods de casa."""
+    ann = named("Service", svc)["metadata"].get("annotations") or {}
+    assert ann.get("argocd.argoproj.io/sync-wave") == "1"
 
 
 def test_el_headless_de_pares_no_prefiere_zona():

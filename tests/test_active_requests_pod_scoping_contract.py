@@ -169,10 +169,10 @@ def test_ac3_service_headless_de_pares_con_publish_not_ready():
     peers = services["litellm-active-peers"]["spec"]
     assert peers["clusterIP"] == "None"
     assert peers["publishNotReadyAddresses"] is True
-    # INFRA-1746: set-based — los pares de las DOS celdas se agregan aqui
-    # (la vista de peticiones activas es global; el sidecar tolera el RTT).
-    assert peers["selector"] == {"matchExpressions": [
-        {"key": "app", "operator": "In", "values": ["litellm", "litellm-ovh"]}]}
+    # INFRA-1746: etiqueta comun de celda (un Service solo admite igualdad) —
+    # los pares de las DOS celdas se agregan aqui (la vista de peticiones
+    # activas es global; el sidecar tolera el RTT).
+    assert peers["selector"] == {"litellm-proxy": "true"}
     assert peers["ports"] == [{"name": "active", "port": 4001, "targetPort": 4001}]
 
     # El Service de trafico NO publica not-ready: ahi si importa que un pod que
