@@ -133,8 +133,9 @@ def test_no_automatic_path_reaches_a_gpt_alias():
     names.update((rs.get("model_group_alias") or {}).keys())
     assert not {n for n in names if str(n).startswith("gpt-")}, "un camino automatico llega a gpt-*"
     raw = _config()[0]["data"]["config.yaml"]
+    pool_items = {f"- {g}" for g in rs.get("chatgpt_profile_pool_model_groups") or ()}  # INFRA-1781: no es un camino
     for line in raw.splitlines():
-        if "model_name:" in line or line.strip().startswith("#"):
+        if "model_name:" in line or line.strip().startswith("#") or line.strip() in pool_items:
             continue
         for alias in ALIASES | IMAGE_ALIASES | LIVE_ALIASES:
             if f"model: chatgpt/{alias}" in line:
@@ -381,3 +382,16 @@ def test_the_keeper_watchdog_dumps_the_hang_and_exits_before_the_deadline(tmp_pa
     # no imprime la palabra literal «Traceback» en ningun CPython.
     assert "Timeout" in proc.stderr and "main" in proc.stderr
     assert time.time() - t0 < 30
+
+
+def test_mixed_profile_codex_groups_are_declared_pools():
+    """INFRA-1781: la base 1.115 tira con 500 un grupo ChatGPT con perfiles mezclados que no sea pool."""
+    _, config = _config()
+    profiles = {}
+    for m in config["model_list"]:
+        params = m.get("litellm_params", {})
+        if str(params.get("model", "")).startswith("chatgpt/"):
+            profiles.setdefault(m["model_name"], set()).add(params.get("chatgpt_auth_file"))
+    mixed = {name for name, files in profiles.items() if len(files) > 1}
+    assert mixed, "sin grupos mezclados el pool sobra: quitalo"
+    assert mixed == set(config["router_settings"]["chatgpt_profile_pool_model_groups"])
