@@ -3714,6 +3714,23 @@ data:
       # a 300 es el default del resto de grupos (Claude, ChatGPT, Alibaba...), que siguen
       # rotando por cooldown. Un residente caido sale de la rotacion por `live_backends`.
       cooldown_time: 300
+      # INFRA-1781: desde la base 1.115 (jibanez-staticduo) el Router rechaza un grupo ChatGPT con
+      # perfiles de auth mezclados («contains mixed authentication profiles») salvo que se declare
+      # pool. Los `gpt-*` mezclan a proposito personal (auth por defecto) y cloudblue
+      # (`chatgpt_auth_file`); la cuenta la elige `codex_account_filter`. 1.106 ignora la clave con
+      # un warning. Un grupo Codex nuevo con las dos cuentas entra aqui (lo exige un test).
+      chatgpt_profile_pool_model_groups:
+        - gpt-6.3-astra
+        - gpt-6.2-sol
+        - gpt-6.2-astra
+        - gpt-6.1-sol
+        - gpt-6.1-terra
+        - gpt-6-astra
+        - gpt-6-sol
+        - gpt-6-luna
+        - gpt-5.6-sol
+        - gpt-5.6-terra
+        - gpt-5.6-luna
       # Compatibilidad del nombre puntuado del 4B: RETIRADA (SC-384). El grupo
       # `qwen35-4b` ya no existe, asi que no hay alias oculto que resolver.
       # 07-09-2026: habia DOS modos de fallo con dos errores y dos capas. El
@@ -16080,7 +16097,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-682427cad3d4
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17138,7 +17155,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-682427cad3d4
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17470,7 +17487,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-682427cad3d4
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17852,7 +17869,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-682427cad3d4
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
