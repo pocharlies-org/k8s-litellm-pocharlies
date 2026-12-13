@@ -1,0 +1,116 @@
+import asyncio
+import base64
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from test_chatgpt_oauth_contract import ALIASES, _as_secret, _config, _keeper, _record
+from test_chatgpt_quota_contract import HEADERS, _module
+from test_claude_account_filter import FakeValkey, _kw, _pod
+
+
+MODEL = 'gpt-6.3-astra'
+PROFILES = {'personal': 'auth.json', 'cloudblue': 'cloudblue.json'}
+BOTH = [{'id': 'personal', 'salto_5h': 29}, {'id': 'cloudblue', 'salto_7d': 65}]
+
+
+def test_two_deployments_per_text_alias_and_no_other_profile():
+    _, config = _config()
+    ids = set()
+    for model in ALIASES:
+        deployments = [entry for entry in config['model_list'] if entry['model_name'] == model]
+        assert len(deployments) == 2
+        for profile, filename in PROFILES.items():
+            model_id = f'gpt-acct-{profile}-{model[4:]}'
+            [entry] = [dep for dep in deployments if dep['model_info']['id'] == model_id]
+            assert model_id not in ids
+            ids.add(model_id)
+            assert entry['litellm_params'] == {'model': f'chatgpt/{model}',
+                                               'chatgpt_auth_file': f'/var/run/chatgpt-oauth/{filename}'}
+            assert entry['model_info']['disable_background_health_check']
+
+
+@pytest.fixture
+def pool(tmp_path, monkeypatch):
+    monkeypatch.setenv('CHATGPT_TOKEN_DIR', str(tmp_path))
+    for name in PROFILES.values():
+        (tmp_path / name).write_text(json.dumps(_record(24)))
+    store = FakeValkey()
+    module = _pod(store)
+    module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH})
+    return module, store
+
+
+def pick(module, sid='thread'):
+    deployments = [{'model_info': {'id': f'gpt-acct-{name}-{MODEL[4:]}'}} for name in PROFILES]
+    result = asyncio.run(module.codex_account_filter(MODEL, deployments, _kw(sid=sid)))
+    return [module.codex_account(dep['model_info']['id']) for dep in result]
+
+
+def test_sticky_thresholds_reset_and_separate_claude_pin(pool):
+    module, store = pool
+    assert pick(module) == ['personal']
+    now = time.time()
+    weekly = {'used_percent': 20, 'window_minutes': 10080, 'reset_at': now + 3600}
+    store.data['chatgpt:quota:cloudblue'] = json.dumps({'primary': weekly})
+    assert pick(module) == ['personal']
+    assert pick(module, 'other') == ['cloudblue']
+    brief = {'window_minutes': 300, 'used_percent': 29, 'reset_at': now + 3600}
+    store.data['chatgpt:quota'] = json.dumps({'primary': brief})
+    assert pick(module) == ['cloudblue']
+    store.data['chatgpt:quota:cloudblue'] = json.dumps({'primary': {**weekly, 'used_percent': 65}})
+    assert pick(module) == []
+    store.data['chatgpt:quota'] = json.dumps({'primary': {**brief, 'reset_at': now - 1}})
+    assert pick(module) == ['personal']
+    assert not any(key.startswith('claude') for key in store.data)
+    assert module.CLAUDE_ACCOUNT_STATS['moves'] == 0
+
+
+def test_pinned_account_never_overrides_selection_or_expiry(pool, tmp_path):
+    module, store = pool
+    assert pick(module) == ['personal']
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [BOTH[1]]})
+    assert pick(module) == ['cloudblue']
+    (tmp_path / 'cloudblue.json').write_text(json.dumps(_record(-1)))
+    assert pick(module) == []
+    (tmp_path / 'cloudblue.json').unlink()
+    assert pick(module) == []
+    module._config_cache['config'] = module._sanitize({})
+    assert pick(module) == ['personal']
+    for policy in ([], None, [{'id': 'third'}]):
+        module._config_cache['config'] = module._sanitize({'codex_accounts': policy})
+        assert pick(module) == []
+
+
+def test_429_without_headers_preserves_account_and_moves_pin(pool):
+    module, store = pool
+    callback = _module(store).proxy_handler_instance
+    params = {'standard_logging_object': {'model_id': 'gpt-acct-cloudblue-6.3-astra'}}
+    headers = {**HEADERS, 'x-codex-secondary-reset-at': str(int(time.time()) + 600)}
+    asyncio.run(callback.async_log_success_event({**params, 'response_headers': headers}, None, None, None))
+    assert pick(module) == ['cloudblue']
+    asyncio.run(callback.async_log_failure_event({**params, 'exception': SimpleNamespace(status_code=429)}, None, None, None))
+    assert pick(module) == ['personal']
+    assert 'chatgpt:quota' not in store.data
+    assert json.loads(store.data['chatgpt:quota:cloudblue'])['secondary']['used_percent'] == 3
+    asyncio.run(callback._publish_profiles())
+    assert json.loads(store.data['chatgpt:profiles']) == list(PROFILES)
+
+
+def test_cloudblue_keeper_rejects_wrong_identity_then_patches_only_its_key(tmp_path):
+    seed = tmp_path / 'seed'
+    mod, calls, _ = _keeper(tmp_path, _as_secret(_record(200)))
+    mod.validate = lambda token: True
+    for email in ('someone@example.test', 'devopsai@cloudblue.com'):
+        claims = {'email': email, 'https://api.openai.com/auth': {'chatgpt_account_id': 'acc'}}
+        encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
+        seed.write_text(json.dumps({**_record(200), 'id_token': f'h.{encoded}.s'}))
+        if email == 'someone@example.test':
+            with pytest.raises(ValueError):
+                mod.maintain('cloudblue.json', seed)
+            assert [name for name, body in calls] == ['GET']
+        else:
+            assert mod.maintain('cloudblue.json', seed) == 0
+            assert calls[-1][0] == 'PATCH' and list(calls[-1][1]['data']) == ['cloudblue.json']

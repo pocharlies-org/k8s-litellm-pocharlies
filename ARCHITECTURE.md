@@ -34,11 +34,20 @@ cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni es
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
 
-**`chatgpt-token-keeper`** (DGX-1053) es el renovador **canónico** del token OAuth de la cuenta ChatGPT Plus de Dani y el
-**único escritor** del Secret `litellm-chatgpt-token`: lo crea desde la semilla de 1Password (ExternalSecret
-`litellm-chatgpt-oauth`, item `litellm` campo `CHATGPT_OAUTH_AUTH_JSON`) y lo renueva con 72 h de margen sobre 240 h. Los pods
-de `litellm` lo montan en solo lectura en `CHATGPT_TOKEN_DIR`: el provider `chatgpt/` no tiene cerrojo y OpenAI rota el
-refresh token, así que dos réplicas renovando revocarían la sesión. Sin RWX/NFS (SC-381). Re-login: cabecera del fichero.
+**Codex por suscripción** (13-12-2026). Los alias de texto tienen dos deployments por modelo, cada uno con su
+`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts` del panel,
+comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude: en ambas,
+mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin salirse de la selección. Los topes
+se comprueban antes de elegir con la última lectura, no son una reserva de consumo. Por defecto solo personal;
+si ninguna es apta o falla la lectura de Valkey no se elige ninguna. Imagen y voz siguen en la personal.
+
+**`chatgpt-token-keeper`** (DGX-1053) es el único escritor de `litellm-chatgpt-token`, montado en solo lectura.
+Cada perfil se siembra una vez y se renueva independientemente con PATCH de su clave; no se borra el Secret entero.
+Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudblue.com` en el campo
+`CHATGPT_CLOUDBLUE_OAUTH_AUTH_JSON` del item `litellm` (1Password), distinto de `CHATGPT_OAUTH_AUTH_JSON`.
+El keeper verifica el correo y el id de la cuenta al crear `cloudblue.json` y renovarlo. Nunca copiar un login de otro
+cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keeper, comprobar `chatgpt:profiles` en
+`/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
 **Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta

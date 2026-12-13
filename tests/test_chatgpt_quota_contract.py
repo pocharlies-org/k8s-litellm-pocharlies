@@ -39,12 +39,13 @@ class _Valkey:
 def _module(valkey):
     custom_logger = types.ModuleType("litellm.integrations.custom_logger")
     custom_logger.CustomLogger = object
-    router = types.ModuleType("session_router")
 
     async def _redis():
         return valkey
 
-    router._redis = _redis
+    from test_claude_account_filter import _pod
+    router = _pod(valkey)
+    router.codex_redis = _redis
     stubs = {"litellm": types.ModuleType("litellm"),
              "litellm.integrations": types.ModuleType("litellm.integrations"),
              "litellm.integrations.custom_logger": custom_logger,
@@ -54,6 +55,7 @@ def _module(valkey):
     try:
         mod = types.ModuleType("chatgpt_quota")
         exec(compile(config_data()["chatgpt_quota.py"], "<chatgpt_quota>", "exec"), mod.__dict__)  # noqa: S102
+        mod.proxy_handler_instance._next_profiles = float("inf")
         return mod
     finally:
         for k, v in saved.items():

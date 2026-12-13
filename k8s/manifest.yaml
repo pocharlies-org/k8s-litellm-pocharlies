@@ -1177,148 +1177,247 @@ data:
     - model_name: gpt-6.3-astra
       litellm_params:
         model: chatgpt/gpt-6.3-astra
-      model_info:
-        name: GPT-6.3 Astra · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6.3 Astra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_3_astra
+        id: gpt-acct-personal-6.3-astra
+        name: GPT-6.3 Astra · Codex (OAuth)
+        description: GPT-6.3 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        <<: *chatgpt_prompt_error_never_cools
+    - model_name: gpt-6.3-astra
+      litellm_params:
+        model: chatgpt/gpt-6.3-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
+      model_info:
+        <<: *codex_gpt_6_3_astra
+        id: gpt-acct-cloudblue-6.3-astra
+    - model_name: gpt-6.2-sol
+      litellm_params:
+        model: chatgpt/gpt-6.2-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_2_sol
+        id: gpt-acct-personal-6.2-sol
+        name: GPT-6.2 Sol · Codex (OAuth)
+        description: GPT-6.2 Sol - el mas nuevo (17-11-2026) via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        supported_reasoning_efforts: [low, medium, high, xhigh, max]
+        disable_background_health_check: true
+        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6.2-sol
       litellm_params:
         model: chatgpt/gpt-6.2-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6.2 Sol · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6.2 Sol - el mas nuevo (17-11-2026) via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-        supported_reasoning_efforts: [low, medium, high, xhigh, max]
-        disable_background_health_check: true
-        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
-        <<: *chatgpt_prompt_error_never_cools
+        <<: *codex_gpt_6_2_sol
+        id: gpt-acct-cloudblue-6.2-sol
     # DEPRECATED (DGX-2197, 12-12-2026): sustituto gpt-6.3-astra. Sigue sirviendo
     # (alias = contrato) hasta que ningun consumidor lo nombre.
     - model_name: gpt-6.2-astra
       litellm_params:
         model: chatgpt/gpt-6.2-astra
-      model_info:
-        name: GPT-6.2 Astra · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6.2 Astra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_2_astra
+        id: gpt-acct-personal-6.2-astra
+        name: GPT-6.2 Astra · Codex (OAuth)
+        description: GPT-6.2 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        <<: *chatgpt_prompt_error_never_cools
+    - model_name: gpt-6.2-astra
+      litellm_params:
+        model: chatgpt/gpt-6.2-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
+      model_info:
+        <<: *codex_gpt_6_2_astra
+        id: gpt-acct-cloudblue-6.2-astra
+    - model_name: gpt-6.1-sol
+      litellm_params:
+        model: chatgpt/gpt-6.1-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_1_sol
+        id: gpt-acct-personal-6.1-sol
+        name: GPT-6.1 Sol · Codex (OAuth)
+        description: GPT-6.1 Sol - el mas nuevo (29-09-2026) via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        supported_reasoning_efforts: [low, medium, high, xhigh, max]
+        disable_background_health_check: true
+        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6.1-sol
       litellm_params:
         model: chatgpt/gpt-6.1-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6.1 Sol · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6.1 Sol - el mas nuevo (29-09-2026) via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_6_1_sol
+        id: gpt-acct-cloudblue-6.1-sol
+    - model_name: gpt-6.1-terra
+      litellm_params:
+        model: chatgpt/gpt-6.1-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_1_terra
+        id: gpt-acct-personal-6.1-terra
+        name: GPT-6.1 Terra · Codex (OAuth)
+        description: GPT-6.1 Terra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6.1-terra
       litellm_params:
         model: chatgpt/gpt-6.1-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6.1 Terra · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6.1 Terra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_6_1_terra
+        id: gpt-acct-cloudblue-6.1-terra
+    - model_name: gpt-6-luna
+      litellm_params:
+        model: chatgpt/gpt-6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_luna
+        id: gpt-acct-personal-6-luna
+        name: GPT-6 Luna · Codex (OAuth)
+        description: GPT-6 Luna via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6-luna
       litellm_params:
         model: chatgpt/gpt-6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6 Luna · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6 Luna via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_6_luna
+        id: gpt-acct-cloudblue-6-luna
+    - model_name: gpt-6-astra
+      litellm_params:
+        model: chatgpt/gpt-6-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_astra
+        id: gpt-acct-personal-6-astra
+        name: GPT-6 Astra · Codex (OAuth)
+        description: GPT-6 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6-astra
       litellm_params:
         model: chatgpt/gpt-6-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6 Astra · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6 Astra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_6_astra
+        id: gpt-acct-cloudblue-6-astra
+    - model_name: gpt-6-sol
+      litellm_params:
+        model: chatgpt/gpt-6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_6_sol
+        id: gpt-acct-personal-6-sol
+        name: GPT-6 Sol · Codex (OAuth)
+        description: GPT-6 Sol via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-6-sol
       litellm_params:
         model: chatgpt/gpt-6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-6 Sol · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-6 Sol via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_6_sol
+        id: gpt-acct-cloudblue-6-sol
+    - model_name: gpt-5.6-sol
+      litellm_params:
+        model: chatgpt/gpt-5.6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_5_6_sol
+        id: gpt-acct-personal-5.6-sol
+        name: GPT-5.6 Sol · Codex (OAuth)
+        description: GPT-5.6 Sol via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-5.6-sol
       litellm_params:
         model: chatgpt/gpt-5.6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-5.6 Sol · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-5.6 Sol via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_5_6_sol
+        id: gpt-acct-cloudblue-5.6-sol
+    - model_name: gpt-5.6-terra
+      litellm_params:
+        model: chatgpt/gpt-5.6-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_5_6_terra
+        id: gpt-acct-personal-5.6-terra
+        name: GPT-5.6 Terra · Codex (OAuth)
+        description: GPT-5.6 Terra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-5.6-terra
       litellm_params:
         model: chatgpt/gpt-5.6-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-5.6 Terra · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-5.6 Terra via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
+        <<: *codex_gpt_5_6_terra
+        id: gpt-acct-cloudblue-5.6-terra
+    - model_name: gpt-5.6-luna
+      litellm_params:
+        model: chatgpt/gpt-5.6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_5_6_luna
+        id: gpt-acct-personal-5.6-luna
+        name: GPT-5.6 Luna · Codex (OAuth)
+        description: GPT-5.6 Luna via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
         supported_reasoning_efforts: [low, medium, high, xhigh, max]
         disable_background_health_check: true
         # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
         <<: *chatgpt_prompt_error_never_cools
     - model_name: gpt-5.6-luna
       litellm_params:
         model: chatgpt/gpt-5.6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/cloudblue.json
       model_info:
-        name: GPT-5.6 Luna · cuenta ChatGPT Plus de Dani (OAuth)
-        description: GPT-5.6 Luna via la suscripcion ChatGPT Plus de Dani (OAuth, sin API key). Solo seleccion manual.
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-        supported_reasoning_efforts: [low, medium, high, xhigh, max]
-        disable_background_health_check: true
-        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
-        # aparcar esta unica deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
-        <<: *chatgpt_prompt_error_never_cools
+        <<: *codex_gpt_5_6_luna
+        id: gpt-acct-cloudblue-5.6-luna
     # DGX-1077: imagen por la misma cuenta, para los motores `chatgpt-*` del DGX Studio
     # (key `studio-chatgpt`). Mismo gate `gpt-` y misma regla: solo seleccion manual.
     - model_name: gpt-image-2.6-flare
@@ -8681,10 +8780,16 @@ data:
             el orden no cambia nada."""
             if session_router is None:
                 # Sin el modulo no hay politica de cuentas: claude-* no abre ninguna.
-                if str(model or "").startswith("claude-"):
+                if str(model or "").startswith(("claude-", "gpt-")):
                     return []
                 return healthy_deployments
             deps = healthy_deployments
+            if str(model or "").startswith("gpt-"):
+                try:
+                    return await session_router.codex_account_filter(model, deps, request_kwargs)
+                except Exception as exc:
+                    log.warning("codex_account_filter fallo (%s); sin cuenta", exc.__class__.__name__)
+                    return []
             # DGX-1099: la cuenta de Claude de la key. SIN fail-open: si el filtro
             # revienta no se elige cuenta (lista vacia), nunca una de otra key.
             if str(model or "").startswith(session_router.CLAUDE_PREFIX):
@@ -8790,6 +8895,18 @@ data:
                     "chatgpt: key %r pidio %r y no esta en la lista",
                     _detail["key"], _detail["requested"])
                 raise HTTPException(status_code=403, detail=_detail)
+
+            if str(requested_model or "").startswith("gpt-"):
+                if "-acct-" in requested_model or "chatgpt_auth_file" in data:
+                    raise HTTPException(status_code=403, detail="El perfil Codex lo elige el router")
+                if session_router is not None and not requested_model.startswith(("gpt-live-", "gpt-image-")):
+                    headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+                    sid = headers.get("session_id") or headers.get("session-id") or session_router._session_id(data)
+                    if sid:
+                        bucket = "litellm_metadata" if call_type in ("aresponses", "responses") else "metadata"
+                        if not isinstance(data.get(bucket), dict):
+                            data[bucket] = {}
+                        data[bucket].setdefault("session_id", str(sid))
 
             # GPT-Live: voz por defecto (DGX-1808), detras de sus gates.
             if call_type == "arealtime_calls":
@@ -9764,6 +9881,7 @@ data:
     import re
     import time
     import uuid
+    from functools import lru_cache
     from urllib.parse import quote, urlsplit, urlunsplit
 
     import httpx
@@ -10484,6 +10602,8 @@ data:
             if isinstance(bots, list) else list(DEFAULT_BOT_KEYS)
         )
         config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
+        codex = raw.get("codex_accounts", [{"id": "personal"}])
+        config["codex_accounts"] = _sanitize_claude_accounts({"codex": codex}).get("codex", [])
         config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
         return config
 
@@ -10576,11 +10696,11 @@ data:
             espera = min(espera * 2, 30.0)
 
 
-    def _redis_url():
+    def _redis_url(url=None):
         """requirepass obligatorio (mandato A): la contraseña llega por
         ExternalSecret -> env SESSION_ROUTER_REDIS_PASSWORD y se inyecta en la URL.
         Nunca se loguea."""
-        url = REDIS_URL
+        url = url or REDIS_URL
         password = os.environ.get("SESSION_ROUTER_REDIS_PASSWORD") or ""
         if password:
             parts = urlsplit(url)
@@ -12086,7 +12206,7 @@ data:
             r = win.get("resets_at")
             if isinstance(r, (int, float)) and r <= now:
                 continue  # ventana ya reiniciada: la lectura vieja no vale
-            if float(win.get("utilization") or 0) * 100 >= entry[k]:
+            if float(win.get("utilization") or 0) >= entry[k] / 100:
                 return True
         return False
 
@@ -12213,38 +12333,123 @@ data:
             CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
         now = time.time()
         readings = await _claude_readings(client, [e["id"] for e in order])
+        return await _select_subscription(model, request_kwargs, alias, by_account, order, client,
+                                          readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
+
+
+    CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json"}
+    CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue"}
+    CODEX_STATS = dict.fromkeys(CLAUDE_ACCOUNT_STATS, 0)
+    _codex_client = None
+
+
+    async def codex_redis():
+        """Casa y OVH consumen las mismas suscripciones. El panel lee la Valkey de casa."""
+        global _codex_client
+        url = os.environ.get("CODEX_REDIS_URL", REDIS_URL)
+        if url == REDIS_URL:
+            return await _redis()
+        if _codex_client is None:
+            import redis.asyncio as aioredis
+            _codex_client = aioredis.from_url(_redis_url(url), decode_responses=True,
+                                             socket_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
+                                             socket_connect_timeout=STICKY_WRITE_TIMEOUT_SECONDS)
+        return _codex_client
+
+
+    def codex_account(model_id):
+        match = re.fullmatch(r"gpt-acct-(personal|cloudblue)-[a-z0-9.-]+", str(model_id or ""))
+        return match.group(1) if match else None
+
+
+    @lru_cache(maxsize=4)
+    def _codex_expires(path, inode, modified):
+        with open(path) as source:
+            record = json.load(source)
+        return float(record["expires_at"]) if record.get("access_token") else 0
+
+
+    def codex_profiles():
+        directory = os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")
+        profiles = []
+        for account, name in CODEX_FILES.items():
+            path = os.path.join(directory, name)
+            try:
+                stat = os.stat(path)
+                if _codex_expires(path, stat.st_ino, stat.st_mtime_ns) > time.time() + 60:
+                    profiles.append(account)
+            except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                continue
+        return profiles
+
+
+    def _codex_reading(raw):
+        reading = json.loads(raw) if raw else {}
+        quota = {"cooldown_until": reading.get("cooldown_until")}
+        for window in ("primary", "secondary"):
+            value = reading.get(window)
+            if value:
+                target = "seven_day" if value["window_minutes"] == 10080 else "five_hour"
+                quota[target] = {"utilization": value["used_percent"] / 100, "resets_at": value["reset_at"]}
+        return quota
+
+
+    async def codex_account_filter(model, deployments, request_kwargs):
+        if not deployments or str(model).startswith(("gpt-image-", "gpt-live-")):
+            return deployments
+        profiles = codex_profiles()
+        by_account = {}
+        for dep in deployments:
+            account = codex_account((dep.get("model_info") or {}).get("id"))
+            if account in profiles:
+                by_account[account] = dep
+        config = await _config()
+        order = [entry for entry in config.get("codex_accounts", []) if entry["id"] in by_account]
+        if not order:
+            return []
+        client = await codex_redis()
+        ids = [entry["id"] for entry in order]
+        raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
+                                     timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+        readings = {account: _codex_reading(value) for account, value in zip(ids, raw, strict=True)}
+        kwargs = request_kwargs or {}
+        return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
+                                          client, readings, time.time(), "codex_account_pin:v1", CODEX_STATS)
+
+
+    async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
         sid = _affinity_session_id(request_kwargs)
-        key = f"{CLAUDE_ACCOUNT_PIN_PREFIX}:{alias}:{sid}" if sid else None
+        key = f"{prefix}:{alias}:{sid}" if sid else None
         pinned = None
         if key and client is not None:
             try:
                 pinned = await _pin_get(client, key, CLAUDE_REDIS_TIMEOUT_SECONDS)
             except Exception:
-                CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
+                stats["redis_errors"] += 1
         entry = next((e for e in order if e["id"] == pinned), None)
         if pinned in by_account and entry and not _claude_over_salto(readings.get(pinned), entry, now, model):
-            CLAUDE_ACCOUNT_STATS["hits"] += 1
-            _schedule(_pin_keepalive(client, key, CLAUDE_ACCOUNT_PIN_TTL_SECONDS, CLAUDE_ACCOUNT_STATS))
+            stats["hits"] += 1
+            _schedule(_pin_keepalive(client, key, CLAUDE_ACCOUNT_PIN_TTL_SECONDS, stats))
             return [by_account[pinned]]
         libres = [e for e in order if not _claude_over_salto(readings.get(e["id"]), e, now, model)]
         # max() se queda con la primera en empate: el orden de la lista desempata.
         choice = max(libres, key=lambda e: _claude_margen_por_hora(readings.get(e["id"]), e, now))["id"] if libres else None
         if choice is None:
-            CLAUDE_ACCOUNT_STATS["empty"] += 1
-            _warn_throttled(f"claude-sin-cupo:{alias}",
-                            f"claude: todas las cuentas de {alias!r} han pasado su salto")
+            stats["empty"] += 1
+            _warn_throttled(f"{prefix}-sin-cupo:{alias}",
+                            f"{prefix}: todas las cuentas de {alias!r} han pasado su salto")
             return []
         if pinned is not None:
-            CLAUDE_ACCOUNT_STATS["moves"] += 1
-            log.warning("claude: sesion %s de %s muda de cuenta %s -> %s", str(sid)[:24], alias, pinned, choice)
+            stats["moves"] += 1
+            log.warning("%s: sesion %s de %s muda de cuenta %s -> %s", prefix, str(sid)[:24], alias, pinned, choice)
         else:
-            CLAUDE_ACCOUNT_STATS["claims"] += 1
+            stats["claims"] += 1
         if key and client is not None:
             try:
                 await asyncio.wait_for(client.set(key, choice, ex=CLAUDE_ACCOUNT_PIN_TTL_SECONDS),
                                        timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
             except Exception:
-                CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
+                stats["redis_errors"] += 1
         return [by_account[choice]]
 
 
@@ -14850,7 +15055,7 @@ data:
             return None
 
 
-    @lru_cache(maxsize=1)
+    @lru_cache(maxsize=2)
     def _account_metadata(path, mtime_ns):
         record = json.loads(path.read_text())
         payload = record["id_token"].split(".")[1]
@@ -14868,9 +15073,9 @@ data:
                 "subscription_last_checked": _date(auth.get("chatgpt_subscription_last_checked"))}
 
 
-    def account_metadata():
+    def account_metadata(profile="personal"):
         try:
-            path = Path(os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")) / "auth.json"
+            path = Path(os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")) / session_router.CODEX_FILES[profile]
             return _account_metadata(path, path.stat().st_mtime_ns)
         except Exception:  # Solo metadatos: nunca frenar la captura de cuota ni imprimir el token.
             return None
@@ -14930,6 +15135,8 @@ data:
         # agotada) solo las trae en la excepcion, y es justo la lectura que mas importa.
         return codex_headers(
             kwargs.get("response_headers"),
+            getattr(kwargs.get("httpx_response"), "headers", None),
+            ((kwargs.get("standard_logging_object") or {}).get("hidden_params") or {}).get("additional_headers"),
             hidden.get("additional_headers"),
             hidden.get("headers"),
             getattr(exc, "litellm_response_headers", None),
@@ -14938,23 +15145,56 @@ data:
 
 
     class ChatGPTQuota(CustomLogger):
+        _next_profiles = 0
+
         async def _capture(self, kwargs, response_obj):
             try:
+                if time.monotonic() >= self._next_profiles:
+                    self._next_profiles = time.monotonic() + 60
+                    session_router._schedule(self._publish_profiles())
+                params = kwargs.get("litellm_params") or {}
+                model_id = (params.get("model_info") or {}).get("id")
+                logged_id = (kwargs.get("standard_logging_object") or {}).get("model_id")
+                profile = session_router.codex_account(model_id) or session_router.codex_account(logged_id)
+                park = profile and getattr(kwargs.get("exception"), "status_code", None) == 429
                 reading = quota_from_headers(_headers_of(kwargs, response_obj))
-                if reading is None:
+                if reading is None and not park:
                     return
-                account = account_metadata()
-                if account:
-                    reading["accounts"] = [{**account, **{key: reading[key] for key in ("primary", "secondary")}}]
-                client = await session_router._redis()
+                if not profile:
+                    model = str(params.get("model") or kwargs.get("model") or "").removeprefix("chatgpt/")
+                    if model and not model.startswith(("gpt-live-", "gpt-image-")):
+                        return
+                    profile = "personal"
+                client = await session_router.codex_redis()
                 if client is None:
                     return
+                key = session_router.CODEX_QUOTA_KEYS[profile]
+                if not reading or not all(reading.get(name) for name in ("primary", "secondary")):
+                    raw = await asyncio.wait_for(client.get(key), timeout=WRITE_TIMEOUT_SECONDS)
+                    previous = json.loads(raw) if raw else {}
+                    reading = reading or {"observed_at": time.time()}
+                    for name in ("primary", "secondary"):
+                        reading[name] = reading.get(name) or previous.get(name)
+                if park:
+                    reading["cooldown_until"] = time.time() + session_router.CLAUDE_PARK_SECONDS
+                account = account_metadata(profile)
+                if account:
+                    reading["accounts"] = [{**account, **{name: reading[name] for name in ("primary", "secondary")}}]
                 await asyncio.wait_for(
-                    client.set(CHATGPT_QUOTA_KEY, json.dumps(reading), ex=CHATGPT_QUOTA_TTL_SECONDS),
+                    client.set(key, json.dumps(reading), ex=CHATGPT_QUOTA_TTL_SECONDS),
                     timeout=WRITE_TIMEOUT_SECONDS,
                 )
             except Exception as exc:  # noqa: BLE001 - fail-open: es un adorno del panel
                 log.warning("chatgpt_quota: no se guardo la lectura (%s)", exc.__class__.__name__)
+
+        async def _publish_profiles(self):
+            try:
+                client = await session_router.codex_redis()
+                profiles = session_router.codex_profiles()
+                await asyncio.wait_for(client.set("chatgpt:profiles", json.dumps(profiles), ex=300),
+                                       timeout=WRITE_TIMEOUT_SECONDS)
+            except Exception as exc:
+                log.warning("chatgpt_quota: perfiles no publicados (%s)", exc.__class__.__name__)
 
         async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
             await self._capture(kwargs, response_obj)
@@ -15713,7 +15953,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8c7724408875
+        config.k8s.e-dani.com/revision: config-19a0f48fc7a9
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16001,6 +16241,7 @@ spec:
             # bot nuevo con key propia entra aqui ademas de en las dos puertas de arriba.
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
             - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
+            - { name: CODEX_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
             # DGX-1053: sin token valido, el provider ya no lanza el device login (15 min esperando a un
             # humano, el pod no llegaba a Ready): el alias da 401 y el pod se recupera solo cuando el
@@ -16770,7 +17011,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8c7724408875
+        config.k8s.e-dani.com/revision: config-19a0f48fc7a9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17102,7 +17343,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8c7724408875
+        config.k8s.e-dani.com/revision: config-19a0f48fc7a9
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17292,6 +17533,8 @@ spec:
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
           value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: CODEX_REDIS_URL
+          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         - name: CHATGPT_TOKEN_DIR
           value: /var/run/chatgpt-oauth
         - name: CHATGPT_DEVICE_LOGIN
@@ -17482,7 +17725,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8c7724408875
+        config.k8s.e-dani.com/revision: config-19a0f48fc7a9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
