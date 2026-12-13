@@ -160,3 +160,53 @@ def test_cableado_en_el_proxy():
     litellm = next(c for c in pod["containers"] if c["name"] == "litellm")
     assert {"name": "config", "mountPath": "/app/chatgpt_quota.py", "subPath": "chatgpt_quota.py",
             "readOnly": True} in litellm["volumeMounts"]
+
+
+def test_lectura_por_perfil_solo_get_y_sin_identificadores_de_canje(monkeypatch, tmp_path):
+    import base64
+    import httpx
+    from test_claude_account_filter import FakeValkey
+
+    store = FakeValkey()
+    mod = _module(store)
+    monkeypatch.setenv('CHATGPT_TOKEN_DIR', str(tmp_path))
+    seen = []
+    for profile, filename in mod.session_router.CODEX_FILES.items():
+        claims = {'https://api.openai.com/auth': {'chatgpt_account_id': profile}}
+        payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
+        (tmp_path / filename).write_text(json.dumps({'id_token': f'h.{payload}.s', 'account_id': profile,
+                                                     'access_token': 'private-' + profile}))
+
+    def reply(request):
+        profile = request.headers['ChatGPT-Account-Id']
+        assert request.method == 'GET' and request.url.host == 'chatgpt.com'
+        assert request.headers['Authorization'] == 'Bearer private-' + profile
+        seen.append((profile, request.url.path))
+        if request.url.path == '/backend-api/wham/usage':
+            return httpx.Response(200, json={'account_id': profile, 'plan_type': 'prolite', 'user_id': 'private-user',
+                'rate_limit': {'primary_window': {'used_percent': 22 if profile == 'personal' else 0,
+                               'limit_window_seconds': 604800, 'reset_at': 1797765676}},
+                'rate_limit_reset_credits': {'available_count': 0, 'applicable_available_count': 0}})
+        assert request.url.path == '/backend-api/wham/rate-limit-reset-credits'
+        if profile == 'cloudblue':
+            return httpx.Response(503)
+        return httpx.Response(200, json={'available_count': 1, 'total_earned_count': 2, 'credits': [
+            {'id': 'private-credit', 'status': 'available', 'granted_at': '2026-12-01T04:30:00Z',
+             'expires_at': '2026-12-31T04:30:00Z', 'description': 'private-description'}]})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(reply), **kw))
+    for profile in ('personal', 'cloudblue', 'personal'):
+        asyncio.run(mod._publish_usage(store, profile))
+    assert len(seen) == 4
+    personal = json.loads(store.data['chatgpt:usage:personal'])
+    cloud = json.loads(store.data['chatgpt:usage:cloudblue'])
+    assert personal['primary']['window_minutes'] == 10080 and 'secondary' not in personal
+    assert personal['resets']['left'] == 1 and personal['resets']['total'] == 2
+    assert personal['resets']['grants'][0]['endsAt'] == '2026-12-31T04:30:00Z'
+    assert cloud['primary']['used_percent'] == 0 and cloud['resets']['left'] == 0
+    assert cloud['resets']['total'] is None
+    assert 'private-' not in json.dumps(store.data)
+    assert mod._reset_credits({}, {}) is None
+    assert mod._reset_credits({}, {'available_count': 0, 'total_earned_count': 0})['total'] == 0
+    assert mod._usage_snapshot({'id': 'personal'}, {'account_id': 'cloudblue'}, {}) is None

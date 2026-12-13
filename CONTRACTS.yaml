@@ -1309,6 +1309,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      DGX-2230: `chatgpt:usage:<perfil>` (TTL 900 s) contiene observed_at, plan_type, accounts,
+      ventanas como en quota y resets opcional {left, total, applicable, grants: [{status,
+      grantedAt, endsAt, usedAt}]}. Sin identificadores de canje. Los nulos no son ceros.
       Aditivo 2026-12-13: `chatgpt:quota` sigue siendo personal; `chatgpt:quota:cloudblue` tiene
       la misma forma. `cooldown_until` opcional (epoch s). `chatgpt:profiles` es una lista JSON de ids
       de perfiles montados no caducados, con TTL 300 s, sin credenciales. Ambas celdas usan la Valkey de casa.

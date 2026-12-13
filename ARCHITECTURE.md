@@ -41,6 +41,11 @@ mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin
 se comprueban antes de elegir con la última lectura, no son una reserva de consumo. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna. Imagen y voz siguen en la personal.
 
+**Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos
+manuales de cada cuenta conectada sin enviar prompts, también si no está seleccionada. Un bloqueo en Valkey
+limita la lectura a una por perfil cada 3 min entre ambas celdas. La proyección `chatgpt:usage:<perfil>`
+caduca a los 15 min y no pisa las cabeceras ni el cooldown del router. No se canjea ningún crédito.
+
 **`chatgpt-token-keeper`** (DGX-1053) es el único escritor de `litellm-chatgpt-token`, montado en solo lectura.
 Cada perfil se siembra una vez y se renueva independientemente con PATCH de su clave; no se borra el Secret entero.
 Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudblue.com` en el campo
