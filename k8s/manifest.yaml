@@ -9135,6 +9135,7 @@ data:
             if session_router is not None:
                 session_router.stamp_alibaba_session_affinity(data)
                 session_router.stamp_claude_request(data)
+                session_router.stamp_codex_session(data)
 
             # DGX-852: el MISMO sid del hook, estampado tambien en las peticiones
             # del residente, que desde el 2+1 necesitan ligadura a UN vLLM
@@ -12239,6 +12240,35 @@ data:
         elif isinstance(obj, list):
             for v in obj:
                 _strip_claude_bad_keys(v)
+
+
+    def stamp_codex_session(data):
+        """Para peticiones Codex `gpt-*` de texto: su id de conversación en `litellm_session_id`, que es lo
+        que el proveedor `chatgpt` manda a OpenAI como cabecera `session_id`. Sin él manda el `litellm_call_id`
+        (uno nuevo por petición) y OpenAI no reutiliza la caché: medido el 13-12, 0 % con la cabecera
+        `session_id` de Codex frente a 97 % con este campo (DGX-2228). La cabecera de Codex solo llega a
+        `litellm_trace_id`, que el proveedor no lee.
+        shortcut: el fork arregla esto en el proveedor (pocharlies-org/litellm d9aae590e3, solo en `main`); cuando el
+        pin de `pocharlies-codex` lo incluya, esta función y su llamada en el hook se borran."""
+        model = str(data.get("model") or "")
+        if not model.startswith("gpt-") or model.startswith(("gpt-image-", "gpt-live-")):
+            return None
+        if data.get("litellm_session_id"):
+            return str(data["litellm_session_id"])
+        sid = data.get("prompt_cache_key")
+        if not sid:
+            md = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+            for source in (data.get("headers"), md.get("headers"),
+                           (data.get("proxy_server_request") or {}).get("headers")):
+                headers = {str(k).lower(): v for k, v in (source or {}).items()}
+                sid = next((headers[h] for h in ("session_id", "session-id", "conversation_id", "thread-id")
+                            if headers.get(h)), None)
+                if sid:
+                    break
+        if not sid:
+            return None
+        data["litellm_session_id"] = str(sid)
+        return data["litellm_session_id"]
 
 
     def stamp_claude_request(data):
@@ -16050,7 +16080,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
+        config.k8s.e-dani.com/revision: config-f1890d66c714
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17108,7 +17138,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
+        config.k8s.e-dani.com/revision: config-f1890d66c714
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17440,7 +17470,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
+        config.k8s.e-dani.com/revision: config-f1890d66c714
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17822,7 +17852,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
+        config.k8s.e-dani.com/revision: config-f1890d66c714
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18080,20 +18110,26 @@ spec:
 # squid-ovh: la salida a Internet de la celda OVH (INFRA-1746).
 #
 # Es la config de casa-egress (INFRA-1353) MAS un padre: cada peticion intenta
-# primero `casa-egress.casa-egress` (el tunel residencial del x86) y, si el
-# padre falla o no responde, sale directa por el nodo OVH. Con `default` y sin
-# `prefer_direct`/`never_direct` Squid usa el padre para casi todo y guarda la
-# directa como respaldo (docs squid-cache.org: config/cache_peer,
-# config/prefer_direct). C4 se mide con un eco de IP: casa encendida da IP de
-# casa; casa caída da la de OVH y la peticion sigue funcionando.
+# primero casa-egress (el tunel residencial del x86, IP de casa) y, si el padre
+# falla o no responde, sale directa por atlantic (149.202.64.152). Dani 13-12:
+# la IP de salida es SIEMPRE la de casa y, si casa cae, SIEMPRE la misma de OVH;
+# por eso las dos replicas van a atlantic y ninguna a sauvage (otra IP).
+#
+# Dos cosas que hacian que el padre no se usara nunca (medido 13-12: la celda
+# salia alternando 149.202.64.152 / 57.129.17.172):
+# - el resolver interno de Squid no aplica los dominios de busqueda de
+#   resolv.conf (`dns_defnames off`): `casa-egress.casa-egress` no resolvia
+#   («DNS lookup ... failed»). Va el FQDN.
+# - `nonhierarchical_direct on` (default) manda directo lo no cacheable, y un
+#   CONNECT (todo HTTPS) lo es. `off` lo pasa por el padre; sin
+#   `never_direct` la directa sigue de respaldo (docs squid-cache.org,
+#   Features/CacheHierarchy).
 #
 # connect_timeout 10s: si la casa entera esta inalcanzable el TCP connect al
 # padre cuelga; con los 30s por defecto cada peticion pagaria 30s antes de la
-# directa. 10s es el peor caso del primer fallo (medible en C4).
+# directa. 10s es el peor caso del primer fallo.
 #
-# OJO (k8s-infra#688): para que el padre funcione, la NetworkPolicy de
-# casa-egress debe admitir trafico desde el namespace litellm. Sin ese permiso
-# la celda OVH funciona igual (cae a directa) pero con la IP de OVH.
+# La NetworkPolicy de casa-egress admite el namespace litellm (k8s-infra#688).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18116,7 +18152,8 @@ data:
     http_access allow clientes_cluster
     http_access deny all
 
-    cache_peer casa-egress.casa-egress parent 3128 0 no-query default
+    cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 no-query default
+    nonhierarchical_direct off
     connect_timeout 10 seconds
 
     cache deny all
@@ -18132,10 +18169,10 @@ data:
 
     pinger_enable off
 ---
-# Dos replicas, una por nodo (antiafinidad por hostname): si el proxy de la
-# celda se queda sin endpoints, litellm-ovh no puede salir a Internet (el
-# CONNECT falla con la conexion rechazada, sin bypass), asi que su
-# disponibilidad es la de litellm-ovh misma.
+# Dos replicas, las dos en atlantic: la directa de respaldo sale con la IP de
+# su nodo y tiene que ser siempre la misma (arriba). Si el proxy se queda sin
+# endpoints litellm-ovh no sale a Internet (sin bypass); con atlantic caido
+# sirve la celda de casa detras del mismo Service.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18145,45 +18182,13 @@ metadata:
     app: squid-ovh
 spec:
   replicas: 2
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge);
-      # el 25% por defecto redondea a 1 con 2 replicas y atasca igual.
-      maxSurge: 0
-      maxUnavailable: 1
   selector: { matchLabels: { app: squid-ovh } }
   template:
     metadata:
       labels: { app: squid-ovh }
     spec:
-      tolerations:
-      # sauvage lleva role=edge:NoSchedule; sin tolerarlo la replica que
-      # antiafinidad pone ahi se queda Pending eterna (medido 2026-12-13).
-      - key: role
-        operator: Equal
-        value: edge
-        effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - ovh
-                - remote
-              - key: workload
-                operator: In
-                values:
-                - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: squid-ovh
+      nodeSelector:
+        kubernetes.io/hostname: atlantic
       securityContext:
         runAsNonRoot: true
         runAsUser: 13

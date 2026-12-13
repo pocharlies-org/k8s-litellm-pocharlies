@@ -11,7 +11,7 @@
 | Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.105.1 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
-| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress`, fallback directo) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa siempre por atlantic, sus dos réplicas allí) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
 
 **Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
 `litellm` (selector de igualdad sobre la etiqueta comun de celda `litellm-proxy: "true"`, que llevan las plantillas de pod de ambas; igual para los alias y `plan-gateway` con `plan-gateway-proxy`; los Services que cambian de selector van en `argocd.argoproj.io/sync-wave: "1"` para no quedarse sin endpoints durante el rollout). Los Services de
@@ -42,7 +42,10 @@ mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin
 se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
-si ninguna es apta o falla la lectura de Valkey no se elige ninguna. Imagen y voz siguen en la personal.
+si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
+La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: `stamp_codex_session`
+copia ahí el id de conversación de Codex (`prompt_cache_key` o su cabecera `session_id`); sin él cada petición
+lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
 
 **Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos
 manuales de cada cuenta conectada sin enviar prompts, también si no está seleccionada. Un bloqueo en Valkey

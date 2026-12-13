@@ -173,3 +173,21 @@ def test_codex_per_key_weekly_cap_uses_freshest_quota_and_respects_cooldown(pool
     assert pick(module, alias='claude-cloudblue') == []
     del store.data['chatgpt:quota']
     assert pick(module, alias='orca-atlantic') == ['personal']
+
+
+def test_codex_conversation_id_reaches_the_upstream_session():
+    module, _ = _pod_and_store()
+    data = {'model': MODEL, 'prompt_cache_key': 'hilo-1', 'litellm_trace_id': 'hilo-1'}
+    assert module.stamp_codex_session(data) == 'hilo-1' and data['litellm_session_id'] == 'hilo-1'
+    header = {'model': MODEL, 'proxy_server_request': {'headers': {'Session_ID': 'hilo-2'}}}
+    assert module.stamp_codex_session(header) == 'hilo-2'
+    kept = {'model': MODEL, 'litellm_session_id': 'propio', 'prompt_cache_key': 'otro'}
+    assert module.stamp_codex_session(kept) == 'propio'
+    for other in ({'model': 'gpt-image-2', 'prompt_cache_key': 'x'}, {'model': 'claude-opus-5-5', 'prompt_cache_key': 'x'},
+                  {'model': MODEL}):
+        assert module.stamp_codex_session(other) is None and 'litellm_session_id' not in other
+
+
+def _pod_and_store():
+    store = FakeValkey()
+    return _pod(store), store

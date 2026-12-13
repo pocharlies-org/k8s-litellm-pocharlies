@@ -102,7 +102,7 @@ def test_el_headless_de_pares_no_prefiere_zona():
 
 
 def test_celda_ovh_al_nodo_cpu_y_repartida():
-    for dep in ("litellm-ovh", "plan-gateway-ovh", "squid-ovh"):
+    for dep in ("litellm-ovh", "plan-gateway-ovh"):
         assert _terms(dep) == OVH_TERMS, (
             f"{dep}: la celda OVH va a topology=ovh|remote + workload=cpu; los "
             "ks5 (workload=core) y los Sparks no son elegibles")
@@ -117,8 +117,15 @@ def test_la_celda_de_casa_sigue_sin_pinar_por_host():
     # declara por etiquetas (hoy solo ubuntu cumple topology=lan+cpu+amd64).
     for dep in ("litellm", "plan-gateway", "litellm-valkey"):
         assert _terms(dep) == CASA_TERMS
-    # squid-ovh no es casa: sale por su nodo.
-    assert _terms("squid-ovh") == OVH_TERMS
+
+
+def test_squid_ovh_sale_siempre_por_atlantic():
+    # La directa de respaldo sale con la IP del nodo del pod: las dos replicas
+    # en atlantic para que sea siempre la misma (Dani 13-12); en sauvage seria
+    # otra IP y la salida alternaria por conexion.
+    spec = _spec("squid-ovh")
+    assert spec["nodeSelector"] == {"kubernetes.io/hostname": "atlantic"}
+    assert "affinity" not in spec
 
 
 def test_misma_imagen_en_las_dos_celdas():
@@ -165,8 +172,13 @@ def test_pdb_de_la_celda_ovh():
 
 def test_squid_ovh_es_padre_con_respaldo_directo():
     conf = named("ConfigMap", "squid-ovh-conf")["data"]["squid.conf"]
-    assert "cache_peer casa-egress.casa-egress parent 3128 0 no-query default" in conf, (
-        "sin el padre `default` la salida de la celda OVH no pasa por casa (C4)")
+    assert ("cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 "
+            "no-query default") in conf, (
+        "sin el padre `default` la salida de la celda OVH no pasa por casa (C4); "
+        "y sin FQDN no resuelve: el resolver de Squid no usa los search domains")
+    assert "nonhierarchical_direct off" in conf, (
+        "con el default (on) todo CONNECT, o sea todo HTTPS, sale directo y el "
+        "padre no se usa nunca")
     assert "never_direct" not in conf, (
         "never_direct mataria el respaldo: con casa caída la celda OVH se "
         "quedaria sin salida (C4 pide que funcione con la IP de OVH)")
@@ -178,7 +190,7 @@ def test_squid_ovh_es_padre_con_respaldo_directo():
         "los 30 s por defecto en cada peticion")
 
 
-OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "squid-ovh", "litellm-valkey-ovh")
+OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "litellm-valkey-ovh")
 
 
 def test_la_celda_ovh_rota_sin_surge():
@@ -205,7 +217,6 @@ def test_la_celda_ovh_rota_sin_surge():
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():
     # sauvage (topology=remote) lleva el taint role=edge:NoSchedule: lo que
     # puede ir ahi tiene que tolerarlo o su replica se queda Pending eterna
-    # (la segunda de squid-ovh con la #431).
     for dep in OVH_DEPS:
         values = {v for t in _terms(dep)[0]["matchExpressions"]
                   if t["key"] == "topology" for v in t["values"]}
