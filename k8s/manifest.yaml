@@ -18115,6 +18115,11 @@ spec:
 #   CONNECT (todo HTTPS) lo es. `off` lo pasa por el padre; sin
 #   `never_direct` la directa sigue de respaldo (docs squid-cache.org,
 #   Features/CacheHierarchy).
+# - netdb: si el padre falla una vez (p. ej. al arrancar) la peticion sale
+#   directa, netdb apunta el RTT al destino (~1 ms en OVH) y desde entonces
+#   `minimum_direct_rtt` (400 ms por defecto) la manda SIEMPRE directa sin mirar
+#   el padre (peer_select.cc checkNetdbDirect, medido con debug 13-12). A 0 las
+#   dos, la decision es solo padre vivo o no.
 #
 # connect_timeout 10s: si la casa entera esta inalcanzable el TCP connect al
 # padre cuelga; con los 30s por defecto cada peticion pagaria 30s antes de la
@@ -18145,6 +18150,8 @@ data:
 
     cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 no-query default
     nonhierarchical_direct off
+    minimum_direct_rtt 0
+    minimum_direct_hops 0
     connect_timeout 10 seconds
 
     cache deny all
@@ -18177,6 +18184,8 @@ spec:
   template:
     metadata:
       labels: { app: squid-ovh }
+      annotations:
+        config.k8s.e-dani.com/revision: squid-97ccf4a38c07
     spec:
       nodeSelector:
         kubernetes.io/hostname: atlantic

@@ -179,6 +179,9 @@ def test_squid_ovh_es_padre_con_respaldo_directo():
     assert "nonhierarchical_direct off" in conf, (
         "con el default (on) todo CONNECT, o sea todo HTTPS, sale directo y el "
         "padre no se usa nunca")
+    assert "minimum_direct_rtt 0" in conf and "minimum_direct_hops 0" in conf, (
+        "con los defaults, un fallo del padre deja en netdb el RTT al destino y "
+        "desde entonces todo sale directo aunque casa este viva")
     assert "never_direct" not in conf, (
         "never_direct mataria el respaldo: con casa caída la celda OVH se "
         "quedaria sin salida (C4 pide que funcione con la IP de OVH)")
