@@ -17086,8 +17086,12 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+      # maxSurge 0: con antiafinidad requerida por hostname y dos unicos
+      # nodos elegibles no hay sitio para el pod de surge y el rollout se
+      # atasca (medido 2026-12-13). Se libera un nodo primero y luego entra
+      # el nuevo; mientras rota, la celda de casa sirve detras del Service.
+      maxSurge: 0
+      maxUnavailable: 1
   progressDeadlineSeconds: 600
   selector:
     matchLabels:
@@ -17465,8 +17469,9 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge).
+      maxSurge: 0
+      maxUnavailable: 1
   progressDeadlineSeconds: 300
   selector:
     matchLabels:
@@ -17800,11 +17805,25 @@ metadata:
     app: squid-ovh
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge);
+      # el 25% por defecto redondea a 1 con 2 replicas y atasca igual.
+      maxSurge: 0
+      maxUnavailable: 1
   selector: { matchLabels: { app: squid-ovh } }
   template:
     metadata:
       labels: { app: squid-ovh }
     spec:
+      tolerations:
+      # sauvage lleva role=edge:NoSchedule; sin tolerarlo la replica que
+      # antiafinidad pone ahi se queda Pending eterna (medido 2026-12-13).
+      - key: role
+        operator: Equal
+        value: edge
+        effect: NoSchedule
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
