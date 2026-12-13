@@ -370,7 +370,8 @@ def test_the_keeper_watchdog_dumps_the_hang_and_exits_before_the_deadline(tmp_pa
     # Cuelgue inyectado: urlopen no vuelve nunca, como un getaddrinfo colgado.
     hang = "import time, urllib.request\nurllib.request.urlopen = lambda *a, **k: time.sleep(3600)\n"
     script = tmp_path / "keeper_colgado.py"
-    script.write_text(hang + src)
+    fake_kube = 'def kube(*args, **kwargs):\n    urllib.request.urlopen("https://example.invalid")\n\n'
+    script.write_text(hang + src.replace('if __name__ == "__main__":', fake_kube + 'if __name__ == "__main__":'))
     t0 = time.time()
     proc = subprocess.run([sys.executable, "-I", str(script)],
                           env=dict(os.environ, WATCHDOG_S="10"),

@@ -178,6 +178,45 @@ def test_squid_ovh_es_padre_con_respaldo_directo():
         "los 30 s por defecto en cada peticion")
 
 
+OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "squid-ovh", "litellm-valkey-ovh")
+
+
+def test_la_celda_ovh_rota_sin_surge():
+    # Con 2 replicas, 2 nodos elegibles (atlantic, sauvage) y antiafinidad
+    # requerida por hostname no hay nodo libre para el pod de surge: maxSurge 1
+    # (o el 25% por defecto, que con 2 replicas redondea a 1) atasca el
+    # rollout para siempre — el viejo no se retira y el de mas no cabe
+    # (medido en vivo el 2026-12-13: litellm-ovh bloqueado desde las 00:35Z).
+    # maxSurge 0 + maxUnavailable 1 libera un nodo y luego programa el nuevo;
+    # mientras rota, la celda de casa sigue sirviendo detras del mismo Service.
+    for dep in OVH_DEPS:
+        spec = named("Deployment", dep)["spec"]
+        required = _spec(dep).get("affinity", {}).get("podAntiAffinity", {}).get(
+            "requiredDuringSchedulingIgnoredDuringExecution")
+        if not required:
+            continue
+        ru = spec["strategy"]["rollingUpdate"]
+        assert ru["maxSurge"] == 0 and ru["maxUnavailable"] == 1, (
+            f"{dep}: con antiafinidad requerida por hostname y dos unicos "
+            "nodos elegibles, cualquier surge atasca el rollout; la unica "
+            "estrategia que avanza es maxSurge 0 / maxUnavailable 1")
+
+
+def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():
+    # sauvage (topology=remote) lleva el taint role=edge:NoSchedule: lo que
+    # puede ir ahi tiene que tolerarlo o su replica se queda Pending eterna
+    # (la segunda de squid-ovh con la #431).
+    for dep in OVH_DEPS:
+        values = {v for t in _terms(dep)[0]["matchExpressions"]
+                  if t["key"] == "topology" for v in t["values"]}
+        if "remote" not in values:
+            continue
+        tol = {(t.get("key"), t.get("effect")) for t in _spec(dep).get("tolerations", [])}
+        assert ("role", "NoSchedule") in tol, (
+            f"{dep}: puede ir a sauvage (topology incluye remote) y no "
+            "tolera role=edge:NoSchedule; su replica en sauvage no arranca")
+
+
 def test_squid_ovh_solo_alcanzable_desde_litellm():
     np = named("NetworkPolicy", "squid-ovh")["spec"]
     assert np["podSelector"] == {"matchLabels": {"app": "squid-ovh"}}
