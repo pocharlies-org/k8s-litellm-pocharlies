@@ -18101,20 +18101,26 @@ spec:
 # squid-ovh: la salida a Internet de la celda OVH (INFRA-1746).
 #
 # Es la config de casa-egress (INFRA-1353) MAS un padre: cada peticion intenta
-# primero `casa-egress.casa-egress` (el tunel residencial del x86) y, si el
-# padre falla o no responde, sale directa por el nodo OVH. Con `default` y sin
-# `prefer_direct`/`never_direct` Squid usa el padre para casi todo y guarda la
-# directa como respaldo (docs squid-cache.org: config/cache_peer,
-# config/prefer_direct). C4 se mide con un eco de IP: casa encendida da IP de
-# casa; casa caída da la de OVH y la peticion sigue funcionando.
+# primero casa-egress (el tunel residencial del x86, IP de casa) y, si el padre
+# falla o no responde, sale directa por atlantic (149.202.64.152). Dani 13-12:
+# la IP de salida es SIEMPRE la de casa y, si casa cae, SIEMPRE la misma de OVH;
+# por eso las dos replicas van a atlantic y ninguna a sauvage (otra IP).
+#
+# Dos cosas que hacian que el padre no se usara nunca (medido 13-12: la celda
+# salia alternando 149.202.64.152 / 57.129.17.172):
+# - el resolver interno de Squid no aplica los dominios de busqueda de
+#   resolv.conf (`dns_defnames off`): `casa-egress.casa-egress` no resolvia
+#   («DNS lookup ... failed»). Va el FQDN.
+# - `nonhierarchical_direct on` (default) manda directo lo no cacheable, y un
+#   CONNECT (todo HTTPS) lo es. `off` lo pasa por el padre; sin
+#   `never_direct` la directa sigue de respaldo (docs squid-cache.org,
+#   Features/CacheHierarchy).
 #
 # connect_timeout 10s: si la casa entera esta inalcanzable el TCP connect al
 # padre cuelga; con los 30s por defecto cada peticion pagaria 30s antes de la
-# directa. 10s es el peor caso del primer fallo (medible en C4).
+# directa. 10s es el peor caso del primer fallo.
 #
-# OJO (k8s-infra#688): para que el padre funcione, la NetworkPolicy de
-# casa-egress debe admitir trafico desde el namespace litellm. Sin ese permiso
-# la celda OVH funciona igual (cae a directa) pero con la IP de OVH.
+# La NetworkPolicy de casa-egress admite el namespace litellm (k8s-infra#688).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18137,7 +18143,8 @@ data:
     http_access allow clientes_cluster
     http_access deny all
 
-    cache_peer casa-egress.casa-egress parent 3128 0 no-query default
+    cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 no-query default
+    nonhierarchical_direct off
     connect_timeout 10 seconds
 
     cache deny all
@@ -18153,10 +18160,10 @@ data:
 
     pinger_enable off
 ---
-# Dos replicas, una por nodo (antiafinidad por hostname): si el proxy de la
-# celda se queda sin endpoints, litellm-ovh no puede salir a Internet (el
-# CONNECT falla con la conexion rechazada, sin bypass), asi que su
-# disponibilidad es la de litellm-ovh misma.
+# Dos replicas, las dos en atlantic: la directa de respaldo sale con la IP de
+# su nodo y tiene que ser siempre la misma (arriba). Si el proxy se queda sin
+# endpoints litellm-ovh no sale a Internet (sin bypass); con atlantic caido
+# sirve la celda de casa detras del mismo Service.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18166,45 +18173,13 @@ metadata:
     app: squid-ovh
 spec:
   replicas: 2
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge);
-      # el 25% por defecto redondea a 1 con 2 replicas y atasca igual.
-      maxSurge: 0
-      maxUnavailable: 1
   selector: { matchLabels: { app: squid-ovh } }
   template:
     metadata:
       labels: { app: squid-ovh }
     spec:
-      tolerations:
-      # sauvage lleva role=edge:NoSchedule; sin tolerarlo la replica que
-      # antiafinidad pone ahi se queda Pending eterna (medido 2026-12-13).
-      - key: role
-        operator: Equal
-        value: edge
-        effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - ovh
-                - remote
-              - key: workload
-                operator: In
-                values:
-                - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: squid-ovh
+      nodeSelector:
+        kubernetes.io/hostname: atlantic
       securityContext:
         runAsNonRoot: true
         runAsUser: 13
