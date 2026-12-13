@@ -2653,12 +2653,10 @@ async def codex_account_filter(model, deployments, request_kwargs):
     readings = {account: _codex_reading(value, now) for account, value in zip(ids, raw, strict=True)}
     kwargs = request_kwargs or {}
     return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
-                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS,
-                                      in_order=True)
+                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS)
 
 
-async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats,
-                               in_order=False):
+async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
     sid = _affinity_session_id(request_kwargs)
     key = f"{prefix}:{alias}:{sid}" if sid else None
     pinned = None
@@ -2673,12 +2671,8 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
         _schedule(_pin_keepalive(client, key, CLAUDE_ACCOUNT_PIN_TTL_SECONDS, stats))
         return [by_account[pinned]]
     libres = [e for e in order if not _claude_over_salto(readings.get(e["id"]), e, now, model)]
-    # Codex (Dani 13-12): la primera libre de la lista, cada cuenta se gasta hasta su tope antes de pasar a la siguiente.
-    # Claude: la de más margen por hora; max() se queda con la primera en empate.
-    if in_order:
-        choice = libres[0]["id"] if libres else None
-    else:
-        choice = max(libres, key=lambda e: _claude_margen_por_hora(readings.get(e["id"]), e, now))["id"] if libres else None
+    # max() se queda con la primera en empate: el orden de la lista desempata.
+    choice = max(libres, key=lambda e: _claude_margen_por_hora(readings.get(e["id"]), e, now))["id"] if libres else None
     if choice is None:
         stats["empty"] += 1
         _warn_throttled(f"{prefix}-sin-cupo:{alias}",
