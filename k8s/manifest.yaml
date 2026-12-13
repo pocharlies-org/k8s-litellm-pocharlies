@@ -15032,9 +15032,8 @@ data:
     # estado de cuota en cabeceras `x-codex-*`: la ventana corta (`primary`, 300 min) y la
     # semanal (`secondary`, 10080 min), cada una con % usado, minutos y reset en epoch
     # (medido el 18-10-2026 en una respuesta de gpt-6-luna). Este callback guarda la ultima
-    # lectura en el Valkey del router (CHATGPT_QUOTA_KEY) y el dashboard la lee de ahi: sin
-    # polling, sin salir a Internet y sin tocar el token (su unico renovador es el CronJob
-    # chatgpt-token-keeper).
+    # lectura en el Valkey del router. La lectura de uso y resets para DGX va por separado:
+    # solo GET, fuera del camino de inferencia. Solo el keeper renueva las credenciales.
     #
     # Solo cuota y metadatos permitidos del id_token ya montado: nunca tokens ni turn-state.
     # La vigencia es el ultimo periodo informado por OpenAI, no la caducidad OAuth.
@@ -15049,6 +15048,7 @@ data:
     from datetime import datetime, timezone
     from functools import lru_cache
 
+    import httpx
     from litellm.integrations.custom_logger import CustomLogger
 
     import session_router
@@ -15159,6 +15159,84 @@ data:
         )
 
 
+    def _count(value):
+        return value if type(value) is int and value >= 0 else None
+
+
+    def _reset_credits(usage, details):
+        summary = usage.get("rate_limit_reset_credits") or {}
+        left = _count(details.get("available_count"))
+        if left is None:
+            left = _count(summary.get("available_count"))
+        if left is None:
+            return None
+        grants = []
+        for entry in details.get("credits") or []:
+            if not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            grants.append({
+                "status": status if status in ("available", "used", "redeemed", "consumed", "expired", "revoked") else "unknown",
+                "grantedAt": _date(entry.get("granted_at")), "endsAt": _date(entry.get("expires_at")),
+                "usedAt": _date(entry.get("redeemed_at") or entry.get("consumed_at") or entry.get("used_at")),
+            })
+        return {"left": left, "total": _count(details.get("total_earned_count")),
+                "applicable": _count(summary.get("applicable_available_count")), "grants": grants}
+
+
+    def _usage_snapshot(account, usage, details):
+        if not account or usage.get("account_id") != account["id"]:
+            return None
+        limits = usage.get("rate_limit") or {}
+        reading = {"observed_at": time.time(), "resets": _reset_credits(usage, details)}
+        for name in ("primary", "secondary"):
+            window = limits.get(name + "_window") or {}
+            seconds = _count(window.get("limit_window_seconds"))
+            reset = _count(window.get("reset_at"))
+            used = window.get("used_percent")
+            if seconds and reset and type(used) in (float, int) and 0 <= used <= 100:
+                reading[name] = {"used_percent": used, "window_minutes": max(1, seconds // 60), "reset_at": reset}
+        plan = usage.get("plan_type")
+        reading["plan_type"] = plan if isinstance(plan, str) else account["plan_type"]
+        reading["accounts"] = [{**account, "plan_type": reading["plan_type"]}]
+        return reading
+
+
+    async def _read_usage(profile):
+        path = Path(os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")) / session_router.CODEX_FILES[profile]
+        record = json.loads(path.read_text())
+        account = account_metadata(profile)
+        if not account or record.get("account_id") != account["id"]:
+            return None
+        headers = {"Authorization": "Bearer " + record["access_token"], "ChatGPT-Account-Id": account["id"],
+                   "Accept": "application/json", "originator": "codex_cli_rs"}
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False, headers=headers) as http:
+            response = await http.get("https://chatgpt.com/backend-api/wham/usage")
+            response.raise_for_status()
+            usage = response.json()
+            if usage.get("account_id") != account["id"]:
+                return None
+            try:
+                response = await http.get("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")
+                response.raise_for_status()
+                details = response.json()
+            except (httpx.HTTPError, ValueError):
+                details = {}
+        return _usage_snapshot(account, usage, details if isinstance(details, dict) else {})
+
+
+    async def _publish_usage(client, profile):
+        try:
+            key = "chatgpt:usage:" + profile
+            if not await asyncio.wait_for(client.set(key + ":lock", "1", nx=True, ex=180), WRITE_TIMEOUT_SECONDS):
+                return
+            reading = await asyncio.wait_for(_read_usage(profile), timeout=20)
+            if reading:
+                await asyncio.wait_for(client.set(key, json.dumps(reading), ex=900), WRITE_TIMEOUT_SECONDS)
+        except Exception as exc:
+            log.warning("chatgpt_quota: lectura de uso %s no disponible (%s)", profile, type(exc).__name__)
+
+
     class ChatGPTQuota(CustomLogger):
         _next_profiles = 0
 
@@ -15208,6 +15286,7 @@ data:
                 profiles = session_router.codex_profiles()
                 await asyncio.wait_for(client.set("chatgpt:profiles", json.dumps(profiles), ex=300),
                                        timeout=WRITE_TIMEOUT_SECONDS)
+                await asyncio.gather(*(_publish_usage(client, profile) for profile in profiles))
             except Exception as exc:
                 log.warning("chatgpt_quota: perfiles no publicados (%s)", exc.__class__.__name__)
 
@@ -15968,7 +16047,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-243f0972609d
+        config.k8s.e-dani.com/revision: config-599e765f882e
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17026,7 +17105,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-243f0972609d
+        config.k8s.e-dani.com/revision: config-599e765f882e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17358,7 +17437,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-243f0972609d
+        config.k8s.e-dani.com/revision: config-599e765f882e
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17740,7 +17819,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-243f0972609d
+        config.k8s.e-dani.com/revision: config-599e765f882e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
