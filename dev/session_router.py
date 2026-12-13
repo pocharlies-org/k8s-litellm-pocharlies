@@ -2471,35 +2471,6 @@ def _strip_claude_bad_keys(obj):
             _strip_claude_bad_keys(v)
 
 
-def stamp_codex_session(data):
-    """Para peticiones Codex `gpt-*` de texto: su id de conversación en `litellm_session_id`, que es lo
-    que el proveedor `chatgpt` manda a OpenAI como cabecera `session_id`. Sin él manda el `litellm_call_id`
-    (uno nuevo por petición) y OpenAI no reutiliza la caché: medido el 13-12, 0 % con la cabecera
-    `session_id` de Codex frente a 97 % con este campo (DGX-2228). La cabecera de Codex solo llega a
-    `litellm_trace_id`, que el proveedor no lee.
-    shortcut: el fork arregla esto en el proveedor (pocharlies-org/litellm d9aae590e3, solo en `main`); cuando el
-    pin de `pocharlies-codex` lo incluya, esta función y su llamada en el hook se borran."""
-    model = str(data.get("model") or "")
-    if not model.startswith("gpt-") or model.startswith(("gpt-image-", "gpt-live-")):
-        return None
-    if data.get("litellm_session_id"):
-        return str(data["litellm_session_id"])
-    sid = data.get("prompt_cache_key")
-    if not sid:
-        md = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-        for source in (data.get("headers"), md.get("headers"),
-                       (data.get("proxy_server_request") or {}).get("headers")):
-            headers = {str(k).lower(): v for k, v in (source or {}).items()}
-            sid = next((headers[h] for h in ("session_id", "session-id", "conversation_id", "thread-id")
-                        if headers.get(h)), None)
-            if sid:
-                break
-    if not sid:
-        return None
-    data["litellm_session_id"] = str(sid)
-    return data["litellm_session_id"]
-
-
 def stamp_claude_request(data):
     """Para peticiones `claude-*`: el sid en metadata (lo lee el filtro de cuenta) y
     sin mensajes en los callbacks de logging (Langfuse): estos prompts, CloudBlue

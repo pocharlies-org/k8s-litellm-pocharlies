@@ -9135,7 +9135,6 @@ data:
             if session_router is not None:
                 session_router.stamp_alibaba_session_affinity(data)
                 session_router.stamp_claude_request(data)
-                session_router.stamp_codex_session(data)
 
             # DGX-852: el MISMO sid del hook, estampado tambien en las peticiones
             # del residente, que desde el 2+1 necesitan ligadura a UN vLLM
@@ -12240,35 +12239,6 @@ data:
         elif isinstance(obj, list):
             for v in obj:
                 _strip_claude_bad_keys(v)
-
-
-    def stamp_codex_session(data):
-        """Para peticiones Codex `gpt-*` de texto: su id de conversación en `litellm_session_id`, que es lo
-        que el proveedor `chatgpt` manda a OpenAI como cabecera `session_id`. Sin él manda el `litellm_call_id`
-        (uno nuevo por petición) y OpenAI no reutiliza la caché: medido el 13-12, 0 % con la cabecera
-        `session_id` de Codex frente a 97 % con este campo (DGX-2228). La cabecera de Codex solo llega a
-        `litellm_trace_id`, que el proveedor no lee.
-        shortcut: el fork arregla esto en el proveedor (pocharlies-org/litellm d9aae590e3, solo en `main`); cuando el
-        pin de `pocharlies-codex` lo incluya, esta función y su llamada en el hook se borran."""
-        model = str(data.get("model") or "")
-        if not model.startswith("gpt-") or model.startswith(("gpt-image-", "gpt-live-")):
-            return None
-        if data.get("litellm_session_id"):
-            return str(data["litellm_session_id"])
-        sid = data.get("prompt_cache_key")
-        if not sid:
-            md = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-            for source in (data.get("headers"), md.get("headers"),
-                           (data.get("proxy_server_request") or {}).get("headers")):
-                headers = {str(k).lower(): v for k, v in (source or {}).items()}
-                sid = next((headers[h] for h in ("session_id", "session-id", "conversation_id", "thread-id")
-                            if headers.get(h)), None)
-                if sid:
-                    break
-        if not sid:
-            return None
-        data["litellm_session_id"] = str(sid)
-        return data["litellm_session_id"]
 
 
     def stamp_claude_request(data):
@@ -16080,7 +16050,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16370,10 +16340,10 @@ spec:
             - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             - { name: CODEX_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
-            # DGX-1053: sin token valido, el provider ya no lanza el device login (15 min esperando a un
-            # humano, el pod no llegaba a Ready): el alias da 401 y el pod se recupera solo cuando el
-            # keeper deja el token. `never` explicito aunque `auto` ya lo es sin TTY.
-            - { name: CHATGPT_DEVICE_LOGIN, value: never }
+            # DGX-1053: el provider no lanza nunca el device login (15 min esperando a un humano, el
+            # pod no llegaba a Ready) ni escribe el token: lee la foto que deja el keeper en el volumen
+            # de solo lectura. Sin token valido el alias da 401 hasta que el keeper lo renueva.
+            - { name: STATICDUO_AUTH_READ_ONLY, value: "true" }
             - name: _DBUSER
               valueFrom: { secretKeyRef: { name: litellm-postgres-creds, key: username } }
             - name: _DBPASS
@@ -17138,7 +17108,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17470,7 +17440,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17664,8 +17634,8 @@ spec:
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         - name: CHATGPT_TOKEN_DIR
           value: /var/run/chatgpt-oauth
-        - name: CHATGPT_DEVICE_LOGIN
-          value: never
+        - name: STATICDUO_AUTH_READ_ONLY
+          value: "true"
         - name: _DBUSER
           valueFrom:
             secretKeyRef:
@@ -17852,7 +17822,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1890d66c714
+        config.k8s.e-dani.com/revision: config-d82dc2bdcba3
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
