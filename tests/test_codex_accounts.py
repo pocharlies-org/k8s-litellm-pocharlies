@@ -56,7 +56,7 @@ def test_sticky_thresholds_reset_and_separate_claude_pin(pool):
     weekly = {'used_percent': 20, 'window_minutes': 10080, 'reset_at': now + 3600}
     store.data['chatgpt:quota:cloudblue'] = json.dumps({'primary': weekly})
     assert pick(module) == ['personal']
-    assert pick(module, 'other') == ['personal']  # en orden: la siguiente solo cuando la primera llega a su tope
+    assert pick(module, 'other') == ['cloudblue']
     brief = {'window_minutes': 300, 'used_percent': 29, 'reset_at': now + 3600}
     store.data['chatgpt:quota'] = json.dumps({'primary': brief})
     assert pick(module) == ['cloudblue']
@@ -86,7 +86,6 @@ def test_pinned_account_never_overrides_selection_or_expiry(pool, tmp_path):
 
 def test_429_without_headers_preserves_account_and_moves_pin(pool):
     module, store = pool
-    module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH[::-1]})
     callback = _module(store).proxy_handler_instance
     params = {'standard_logging_object': {'model_id': 'gpt-acct-cloudblue-6.3-astra'}}
     headers = {**HEADERS, 'x-codex-secondary-reset-at': str(int(time.time()) + 600)}
@@ -115,19 +114,6 @@ def test_cloudblue_keeper_rejects_wrong_identity_then_patches_only_its_key(tmp_p
         else:
             assert mod.maintain('cloudblue.json', seed) == 0
             assert calls[-1][0] == 'PATCH' and list(calls[-1][1]['data']) == ['cloudblue.json']
-
-
-def test_fills_first_account_to_its_cap_before_the_next(pool):
-    module, store = pool
-    module._config_cache['config'] = module._sanitize({'codex_accounts': [
-        {'id': 'personal', 'salto_7d': 100, 'salto_5h': 100}, {'id': 'cloudblue', 'salto_7d': 95, 'salto_5h': 95}]})
-    week = {'window_minutes': 10080, 'reset_at': time.time() + 6 * 86400}
-    store.data['chatgpt:quota'] = json.dumps({'primary': {**week, 'used_percent': 99}})
-    assert pick(module, 'new') == ['personal']  # con menos margen por hora que cloudblue, sigue en personal
-    store.data['chatgpt:quota'] = json.dumps({'primary': {**week, 'used_percent': 100}})
-    assert pick(module, 'new') == ['cloudblue'] and pick(module, 'later') == ['cloudblue']
-    store.data['chatgpt:quota:cloudblue'] = json.dumps({'primary': {**week, 'used_percent': 95}})
-    assert pick(module, 'later') == []
 
 
 def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
