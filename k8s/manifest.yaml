@@ -17104,11 +17104,25 @@ spec:
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
+      # INFRA-1746: la anti-affinity exige las dos réplicas en hosts distintos y solo
+      # atlantic y sauvage cumplen topología; sauvage lleva role=edge:NoSchedule.
       tolerations:
       - key: pool
         operator: Equal
         value: dev
         effect: PreferNoSchedule
+      - key: role
+        operator: Equal
+        value: edge
+        effect: NoSchedule
+      - key: node.kubernetes.io/unreachable
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -17633,11 +17647,25 @@ spec:
       labels:
         app: litellm-valkey-ovh
     spec:
+      # INFRA-1746: la valkey sigue al proxy a donde vaya (contrato de afinidad);
+      # mismas tolerancias que litellm-ovh para no quedarse fuera de sauvage.
       tolerations:
       - key: pool
         operator: Equal
         value: dev
         effect: PreferNoSchedule
+      - key: role
+        operator: Equal
+        value: edge
+        effect: NoSchedule
+      - key: node.kubernetes.io/unreachable
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
