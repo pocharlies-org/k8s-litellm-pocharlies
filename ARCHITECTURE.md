@@ -35,10 +35,11 @@ cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni es
 pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
 
 **Codex por suscripción** (13-12-2026). Los alias de texto tienen dos deployments por modelo, cada uno con su
-`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts` del panel,
+`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`) y el Mac CloudBlue
+(`claude-cloudblue`), con `codex_accounts` para claves sin política propia. Ambas
 comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude: en ambas,
 mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin salirse de la selección. Los topes
-se comprueban antes de elegir con la última lectura, no son una reserva de consumo; una lectura de más de 10 min
+se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
