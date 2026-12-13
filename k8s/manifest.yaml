@@ -18350,7 +18350,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-2c55d0270bd@sha256:5fd8f768ddcf98519fe26a31ecc431fa64be5d56973330d5d702da93d91fcc06
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
