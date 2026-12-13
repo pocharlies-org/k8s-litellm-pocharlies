@@ -834,6 +834,12 @@ def _sanitize(raw):
     config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
     codex = raw.get("codex_accounts", [{"id": "personal"}])
     config["codex_accounts"] = _sanitize_claude_accounts({"codex": codex}).get("codex", [])
+    scoped = raw.get("codex_accounts_by_key", {})
+    policies = _sanitize_claude_accounts(scoped)
+    config["codex_accounts_by_key"] = {
+        alias: policies.get(alias, []) for alias in ("orca-atlantic", "claude-cloudblue")
+        if not isinstance(scoped, dict) or alias in scoped
+    }
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     return config
 
@@ -2613,15 +2619,15 @@ def codex_profiles():
     return profiles
 
 
-# La cuota de Codex solo se lee en las cabeceras de una respuesta: una cuenta aparcada no recibe ninguna y un
-# reset manual de OpenAI no avisa. Pasado este plazo sus ventanas no aparcan y la siguiente respuesta (o su 429,
-# que la aparca de nuevo) rehace la lectura (DGX-2228, 13-12).
 CODEX_READING_STALE_SECONDS = 600
 
 
-def _codex_reading(raw, now):
+def _codex_reading(raw, now, usage_raw=None):
     reading = json.loads(raw) if raw else {}
     quota = {"cooldown_until": reading.get("cooldown_until")}
+    usage = json.loads(usage_raw) if usage_raw else {}
+    if (usage.get("primary") or usage.get("secondary")) and (usage.get("observed_at") or 0) > (reading.get("observed_at") or 0):
+        reading = usage
     if now - float(reading.get("observed_at") or now) > CODEX_READING_STALE_SECONDS:
         return quota
     for window in ("primary", "secondary"):
@@ -2642,17 +2648,20 @@ async def codex_account_filter(model, deployments, request_kwargs):
         if account in profiles:
             by_account[account] = dep
     config = await _config()
-    order = [entry for entry in config.get("codex_accounts", []) if entry["id"] in by_account]
+    kwargs = request_kwargs or {}
+    alias = _key_alias(kwargs) or "default"
+    policy = config.get("codex_accounts_by_key", {}).get(alias, config.get("codex_accounts", []))
+    order = [entry for entry in policy if entry["id"] in by_account]
     if not order:
         return []
     client = await codex_redis()
     ids = [entry["id"] for entry in order]
-    raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
-                                 timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+    keys = [CODEX_QUOTA_KEYS[account] for account in ids] + ["chatgpt:usage:" + account for account in ids]
+    raw = await asyncio.wait_for(client.mget(keys), timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
     now = time.time()
-    readings = {account: _codex_reading(value, now) for account, value in zip(ids, raw, strict=True)}
-    kwargs = request_kwargs or {}
-    return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
+    readings = {account: _codex_reading(headers, now, usage)
+                for account, headers, usage in zip(ids, raw[:len(ids)], raw[len(ids):], strict=True)}
+    return await _select_subscription(model, kwargs, alias, by_account, order,
                                       client, readings, now, "codex_account_pin:v1", CODEX_STATS)
 
 

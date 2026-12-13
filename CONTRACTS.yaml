@@ -485,6 +485,8 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
+      `claude-cloudblue`). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       Aditivo 2026-12-13: `codex_accounts` es la lista ordenada de perfiles admitidos para texto
       con `{id, salto_5h, salto_7d}`. Si el panel anterior no da el campo: personal. Lista vacía: ninguno.
       2026-09-30 (DGX-454, C7 de DGX-451). Misma ruta y mismos campos que

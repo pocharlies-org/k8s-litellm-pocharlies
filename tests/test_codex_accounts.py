@@ -43,9 +43,9 @@ def pool(tmp_path, monkeypatch):
     return module, store
 
 
-def pick(module, sid='thread'):
+def pick(module, sid='thread', alias='claude-atlantic-compania'):
     deployments = [{'model_info': {'id': f'gpt-acct-{name}-{MODEL[4:]}'}} for name in PROFILES]
-    result = asyncio.run(module.codex_account_filter(MODEL, deployments, _kw(sid=sid)))
+    result = asyncio.run(module.codex_account_filter(MODEL, deployments, _kw(alias=alias, sid=sid)))
     return [module.codex_account(dep['model_info']['id']) for dep in result]
 
 
@@ -129,3 +129,47 @@ def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
     # Un 429 reciente sigue aparcando aunque la lectura sea vieja.
     store.data['chatgpt:quota'] = json.dumps({'observed_at': old, 'primary': week, 'cooldown_until': now + 60})
     assert pick(module, 'parked') == ['cloudblue']
+
+
+def test_codex_keys_force_separate_accounts_even_with_same_session(pool):
+    module, store = pool
+    policies = {'orca-atlantic': [BOTH[0]], 'claude-cloudblue': [BOTH[1]]}
+    config = {'codex_accounts': BOTH, 'codex_accounts_by_key': policies}
+    module._config_cache['config'] = module._sanitize(config)
+    assert pick(module, alias='ORCA-ATLANTIC') == ['personal']
+    assert pick(module, alias='claude-cloudblue') == ['cloudblue']
+    assert pick(module, alias='pm') == ['personal']
+    policies['orca-atlantic'] = [BOTH[1]]
+    module._config_cache['config'] = module._sanitize(config)
+    assert pick(module, alias='orca-atlantic') == ['cloudblue']
+    for invalid in [[], None, [{'id': 'unknown'}]]:
+        policies['claude-cloudblue'] = invalid
+        module._config_cache['config'] = module._sanitize(config)
+        assert pick(module, alias='claude-cloudblue') == []
+        assert pick(module, alias='orca-atlantic') == ['cloudblue']
+
+
+def test_codex_per_key_weekly_cap_uses_freshest_quota_and_respects_cooldown(pool):
+    module, store = pool
+    now = time.time()
+
+    def snapshot(used, age=0, **extra):
+        return json.dumps({'observed_at': now - age, 'primary': {'window_minutes': 10080,
+                           'reset_at': now + 86400, 'used_percent': used}, **extra})
+
+    policies = {'orca-atlantic': [{'id': 'personal', 'salto_7d': 80}],
+                'claude-cloudblue': [{'id': 'personal', 'salto_7d': 95}, BOTH[1]]}
+    module._config_cache['config'] = module._sanitize({'codex_accounts_by_key': policies})
+    store.data['chatgpt:quota'] = snapshot(1, 90)
+    store.data['chatgpt:usage:personal'] = snapshot(80, 20)
+    assert pick(module, alias='orca-atlantic') == []
+    assert pick(module, alias='claude-cloudblue') == ['personal']
+    store.data['chatgpt:quota'] = snapshot(95)
+    assert pick(module, alias='claude-cloudblue') == ['cloudblue']
+    store.data['chatgpt:quota'] = snapshot(1, 60, cooldown_until=now + 200)
+    store.data['chatgpt:usage:personal'] = snapshot(0)
+    assert pick(module, alias='orca-atlantic') == []
+    store.data['chatgpt:usage:cloudblue'] = snapshot(65)
+    assert pick(module, alias='claude-cloudblue') == []
+    del store.data['chatgpt:quota']
+    assert pick(module, alias='orca-atlantic') == ['personal']
