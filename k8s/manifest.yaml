@@ -18272,3 +18272,373 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: litellm }
       ports:
         - { protocol: TCP, port: 3128 }
+---
+# INFRA-1781 · CANARIO TEMPORAL de la imagen con base jibanez-staticduo (1.115). Un pod con la imagen
+# nueva sobre litellm_canary, una copia de la base sin los datos de SpendLogs. La imagen migra esa copia,
+# nunca la base de produccion: el pin de produccion va despues, por su PR. Sin la etiqueta
+# litellm-proxy no entra en el Service litellm ni en los peers: solo le llega trafico por
+# litellm-canary:4000. Se borra en cuanto el pin este en produccion.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-canary
+  namespace: litellm
+  labels:
+    app: litellm-canary
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels:
+      app: litellm-canary
+  template:
+    metadata:
+      labels:
+        app: litellm-canary
+      annotations:
+        config.k8s.e-dani.com/revision: config-f1890d66c714
+        active-requests-api/revision: 20260726-request-history-trace
+        rollout.k8s.e-dani.com/stamp: 2026-12-11T12:05Z
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 720
+      tolerations:
+      - key: pool
+        operator: Equal
+        value: dev
+        effect: PreferNoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: topology
+                operator: In
+                values:
+                - lan
+              - key: workload
+                operator: In
+                values:
+                - cpu
+              - key: kubernetes.io/arch
+                operator: In
+                values:
+                - amd64
+      initContainers:
+      - name: seed-xai-oauth
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - install -m 600 /seed/auth.json /var/run/xai-oauth/auth.json
+        volumeMounts:
+        - name: xai-oauth-seed
+          mountPath: /seed
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+      imagePullSecrets:
+      - name: harbor-pull
+      containers:
+      - name: litellm
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        args:
+        - --config=/config/config.yaml
+        - --host=0.0.0.0
+        - --port=4000
+        - --use_v2_migration_resolver
+        - --enforce_prisma_migration_check
+        ports:
+        - name: http
+          containerPort: 4000
+        envFrom:
+        - secretRef:
+            name: litellm-claude-cuentas
+            optional: true
+        - secretRef:
+            name: litellm-anthropic-api
+            optional: true
+        env:
+        - name: MALLOC_ARENA_MAX
+          value: '2'
+        - name: LITELLM_LOG
+          value: INFO
+        - name: LITELLM_STORE_AUDIT_LOGS
+          value: 'true'
+        - name: LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES
+          value: 'true'
+        - name: PYTHONPATH
+          value: /app
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_DRAIN_TIMEOUT_SEC
+          value: '660'
+        - name: COMPUTE_MODE_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
+        - name: COMPUTE_MODE_CACHE_SECONDS
+          value: '5'
+        - name: COMPUTE_MODE_TIMEOUT_SECONDS
+          value: '10'
+        - name: COMPUTE_MODE_RETRY_AFTER_SECONDS
+          value: '5'
+        - name: SESSION_ROUTER_REDIS_URL
+          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        - name: MODEL_ROUTING_CONFIG_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+        - name: SESSION_ROUTER_REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: litellm-valkey-creds
+              key: password
+              optional: true
+        - name: SESSION_ROUTER_WAIT_TOLERANCE_S
+          value: '20'
+        - name: SESSION_ROUTER_VLLM_METRICS_URL
+          value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        - name: LANGFUSE_PUBLIC_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_PUBLIC_KEY
+        - name: LANGFUSE_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_SECRET_KEY
+        - name: LANGFUSE_HOST
+          value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: OPENROUTER_API_KEY
+        - name: CLOUDBLUE_LITELLM_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: CLOUDBLUE_LITELLM_KEY
+        - name: DASHSCOPE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba
+              key: DASHSCOPE_API_KEY
+              optional: true
+        - name: DASHSCOPE_API_KEY_2
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-2
+              key: DASHSCOPE_API_KEY_2
+              optional: true
+        - name: DASHSCOPE_API_KEY_3
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-3
+              key: DASHSCOPE_API_KEY_3
+              optional: true
+        - name: LITELLM_OPENROUTER_ALLOWED_KEYS
+          value: hermes,hermes-batch,copilot-jake-chat
+        - name: LITELLM_UNCENSORED_ALLOWED_KEYS
+          value: openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: XAI_OAUTH_TOKEN_DIR
+          value: /var/run/xai-oauth
+        - name: LITELLM_GROK_ALLOWED_KEYS
+          value: grok-account,grok-probe
+        - name: LITELLM_CHATGPT_ALLOWED_KEYS
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
+          value: voz-duplex,nova
+        - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
+          value: work-personal,works-shared,flash,max,sergio
+        - name: LITELLM_ORCA_MESA_KEYS
+          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: CODEX_REDIS_URL
+          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        - name: CHATGPT_TOKEN_DIR
+          value: /var/run/chatgpt-oauth
+        - name: STATICDUO_AUTH_READ_ONLY
+          value: 'true'
+        - name: _DBUSER
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: username
+        - name: _DBPASS
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://$(_DBUSER):$(_DBPASS)@postgres-shared-rw.databases.svc.cluster.local:5432/litellm_canary
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: config
+          mountPath: /app/litellm_strip_params.py
+          subPath: litellm_strip_params.py
+          readOnly: true
+        - name: config
+          mountPath: /app/session_router.py
+          subPath: session_router.py
+          readOnly: true
+        - name: config
+          mountPath: /app/active_request_tracking.py
+          subPath: active_request_tracking.py
+          readOnly: true
+        - name: config
+          mountPath: /app/xai_account_provider.py
+          subPath: xai_account_provider.py
+          readOnly: true
+        - name: config
+          mountPath: /app/chatgpt_quota.py
+          subPath: chatgpt_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/claude_quota.py
+          subPath: claude_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/orca_limits.py
+          subPath: orca_limits.py
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        - name: chatgpt-oauth
+          mountPath: /var/run/chatgpt-oauth
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+        resources:
+          requests:
+            cpu: 150m
+            memory: 2Gi
+          limits:
+            memory: 6Gi
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - python
+              - /config/litellm_drain.py
+        startupProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 4
+        readinessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          initialDelaySeconds: 20
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 5
+      - name: active-requests-api
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -u
+        - /active-api/active_requests_api.py
+        ports:
+        - name: active
+          containerPort: 4001
+        env:
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: LITELLM_ACTIVE_PEER_SERVICE
+          value: litellm-active-peers.litellm.svc.cluster.local
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        volumeMounts:
+        - name: config
+          mountPath: /active-api
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 4001
+          initialDelaySeconds: 2
+          periodSeconds: 10
+      volumes:
+      - name: config
+        configMap:
+          name: litellm-config
+      - name: xai-oauth-seed
+        secret:
+          secretName: litellm-xai-oauth
+      - name: xai-oauth
+        emptyDir:
+          medium: Memory
+      - name: chatgpt-oauth
+        secret:
+          secretName: litellm-chatgpt-token
+          optional: true
+          defaultMode: 256
+      - name: tracking
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-canary
+  namespace: litellm
+  labels:
+    app: litellm-canary
+spec:
+  selector:
+    app: litellm-canary
+  ports:
+  - name: http
+    port: 4000
+    targetPort: 4000
