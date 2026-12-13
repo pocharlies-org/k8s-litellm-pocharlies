@@ -128,3 +128,18 @@ def test_fills_first_account_to_its_cap_before_the_next(pool):
     assert pick(module, 'new') == ['cloudblue'] and pick(module, 'later') == ['cloudblue']
     store.data['chatgpt:quota:cloudblue'] = json.dumps({'primary': {**week, 'used_percent': 95}})
     assert pick(module, 'later') == []
+
+
+def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
+    module, store = pool
+    now = time.time()
+    week = {'used_percent': 98, 'window_minutes': 10080, 'reset_at': now + 5 * 86400}
+    old = now - module.CODEX_READING_STALE_SECONDS - 60
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': now, 'primary': week})
+    assert pick(module, 'fresh') == ['cloudblue']
+    # 13-12: reset manual de OpenAI sin trafico; la lectura de 98 % ya no dice nada.
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': old, 'primary': week})
+    assert pick(module, 'probe') == ['personal']
+    # Un 429 reciente sigue aparcando aunque la lectura sea vieja.
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': old, 'primary': week, 'cooldown_until': now + 60})
+    assert pick(module, 'parked') == ['cloudblue']

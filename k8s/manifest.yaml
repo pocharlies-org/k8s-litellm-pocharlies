@@ -12383,9 +12383,17 @@ data:
         return profiles
 
 
-    def _codex_reading(raw):
+    # La cuota de Codex solo se lee en las cabeceras de una respuesta: una cuenta aparcada no recibe ninguna y un
+    # reset manual de OpenAI no avisa. Pasado este plazo sus ventanas no aparcan y la siguiente respuesta (o su 429,
+    # que la aparca de nuevo) rehace la lectura (DGX-2228, 13-12).
+    CODEX_READING_STALE_SECONDS = 600
+
+
+    def _codex_reading(raw, now):
         reading = json.loads(raw) if raw else {}
         quota = {"cooldown_until": reading.get("cooldown_until")}
+        if now - float(reading.get("observed_at") or now) > CODEX_READING_STALE_SECONDS:
+            return quota
         for window in ("primary", "secondary"):
             value = reading.get(window)
             if value:
@@ -12411,10 +12419,11 @@ data:
         ids = [entry["id"] for entry in order]
         raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
                                      timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
-        readings = {account: _codex_reading(value) for account, value in zip(ids, raw, strict=True)}
+        now = time.time()
+        readings = {account: _codex_reading(value, now) for account, value in zip(ids, raw, strict=True)}
         kwargs = request_kwargs or {}
         return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
-                                          client, readings, time.time(), "codex_account_pin:v1", CODEX_STATS,
+                                          client, readings, now, "codex_account_pin:v1", CODEX_STATS,
                                           in_order=True)
 
 
@@ -16038,7 +16047,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2f04a8c5c261
+        config.k8s.e-dani.com/revision: config-599e765f882e
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17096,7 +17105,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2f04a8c5c261
+        config.k8s.e-dani.com/revision: config-599e765f882e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17428,7 +17437,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2f04a8c5c261
+        config.k8s.e-dani.com/revision: config-599e765f882e
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17810,7 +17819,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2f04a8c5c261
+        config.k8s.e-dani.com/revision: config-599e765f882e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

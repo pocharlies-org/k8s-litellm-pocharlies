@@ -39,7 +39,9 @@ pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey ca�
 comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude, pero en orden
 (Dani 13-12): en ambas, la primera de la lista se gasta hasta su tope y solo entonces entran las sesiones en la
 siguiente; afinidad hasta el tope de 5 h o 7 d o un 429, sin salirse de la selección. Los topes
-se comprueban antes de elegir con la última lectura, no son una reserva de consumo. Por defecto solo personal;
+se comprueban antes de elegir con la última lectura, no son una reserva de consumo; una lectura de más de 10 min
+(`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
+OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna. Imagen y voz siguen en la personal.
 
 **Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos

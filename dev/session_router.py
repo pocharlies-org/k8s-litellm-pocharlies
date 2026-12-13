@@ -2613,9 +2613,17 @@ def codex_profiles():
     return profiles
 
 
-def _codex_reading(raw):
+# La cuota de Codex solo se lee en las cabeceras de una respuesta: una cuenta aparcada no recibe ninguna y un
+# reset manual de OpenAI no avisa. Pasado este plazo sus ventanas no aparcan y la siguiente respuesta (o su 429,
+# que la aparca de nuevo) rehace la lectura (DGX-2228, 13-12).
+CODEX_READING_STALE_SECONDS = 600
+
+
+def _codex_reading(raw, now):
     reading = json.loads(raw) if raw else {}
     quota = {"cooldown_until": reading.get("cooldown_until")}
+    if now - float(reading.get("observed_at") or now) > CODEX_READING_STALE_SECONDS:
+        return quota
     for window in ("primary", "secondary"):
         value = reading.get(window)
         if value:
@@ -2641,10 +2649,11 @@ async def codex_account_filter(model, deployments, request_kwargs):
     ids = [entry["id"] for entry in order]
     raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
                                  timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
-    readings = {account: _codex_reading(value) for account, value in zip(ids, raw, strict=True)}
+    now = time.time()
+    readings = {account: _codex_reading(value, now) for account, value in zip(ids, raw, strict=True)}
     kwargs = request_kwargs or {}
     return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
-                                      client, readings, time.time(), "codex_account_pin:v1", CODEX_STATS,
+                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS,
                                       in_order=True)
 
 
