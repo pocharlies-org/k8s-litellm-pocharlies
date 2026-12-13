@@ -111,6 +111,7 @@ import random
 import re
 import time
 import uuid
+from functools import lru_cache
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
@@ -831,6 +832,8 @@ def _sanitize(raw):
         if isinstance(bots, list) else list(DEFAULT_BOT_KEYS)
     )
     config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
+    codex = raw.get("codex_accounts", [{"id": "personal"}])
+    config["codex_accounts"] = _sanitize_claude_accounts({"codex": codex}).get("codex", [])
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     return config
 
@@ -923,11 +926,11 @@ async def _config_stream():
         espera = min(espera * 2, 30.0)
 
 
-def _redis_url():
+def _redis_url(url=None):
     """requirepass obligatorio (mandato A): la contraseña llega por
     ExternalSecret -> env SESSION_ROUTER_REDIS_PASSWORD y se inyecta en la URL.
     Nunca se loguea."""
-    url = REDIS_URL
+    url = url or REDIS_URL
     password = os.environ.get("SESSION_ROUTER_REDIS_PASSWORD") or ""
     if password:
         parts = urlsplit(url)
@@ -2433,7 +2436,7 @@ def _claude_over_salto(reading, entry, now, model=None):
         r = win.get("resets_at")
         if isinstance(r, (int, float)) and r <= now:
             continue  # ventana ya reiniciada: la lectura vieja no vale
-        if float(win.get("utilization") or 0) * 100 >= entry[k]:
+        if float(win.get("utilization") or 0) >= entry[k] / 100:
             return True
     return False
 
@@ -2560,38 +2563,123 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
         CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
     now = time.time()
     readings = await _claude_readings(client, [e["id"] for e in order])
+    return await _select_subscription(model, request_kwargs, alias, by_account, order, client,
+                                      readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
+
+
+CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json"}
+CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue"}
+CODEX_STATS = dict.fromkeys(CLAUDE_ACCOUNT_STATS, 0)
+_codex_client = None
+
+
+async def codex_redis():
+    """Casa y OVH consumen las mismas suscripciones. El panel lee la Valkey de casa."""
+    global _codex_client
+    url = os.environ.get("CODEX_REDIS_URL", REDIS_URL)
+    if url == REDIS_URL:
+        return await _redis()
+    if _codex_client is None:
+        import redis.asyncio as aioredis
+        _codex_client = aioredis.from_url(_redis_url(url), decode_responses=True,
+                                         socket_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
+                                         socket_connect_timeout=STICKY_WRITE_TIMEOUT_SECONDS)
+    return _codex_client
+
+
+def codex_account(model_id):
+    match = re.fullmatch(r"gpt-acct-(personal|cloudblue)-[a-z0-9.-]+", str(model_id or ""))
+    return match.group(1) if match else None
+
+
+@lru_cache(maxsize=4)
+def _codex_expires(path, inode, modified):
+    with open(path) as source:
+        record = json.load(source)
+    return float(record["expires_at"]) if record.get("access_token") else 0
+
+
+def codex_profiles():
+    directory = os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")
+    profiles = []
+    for account, name in CODEX_FILES.items():
+        path = os.path.join(directory, name)
+        try:
+            stat = os.stat(path)
+            if _codex_expires(path, stat.st_ino, stat.st_mtime_ns) > time.time() + 60:
+                profiles.append(account)
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return profiles
+
+
+def _codex_reading(raw):
+    reading = json.loads(raw) if raw else {}
+    quota = {"cooldown_until": reading.get("cooldown_until")}
+    for window in ("primary", "secondary"):
+        value = reading.get(window)
+        if value:
+            target = "seven_day" if value["window_minutes"] == 10080 else "five_hour"
+            quota[target] = {"utilization": value["used_percent"] / 100, "resets_at": value["reset_at"]}
+    return quota
+
+
+async def codex_account_filter(model, deployments, request_kwargs):
+    if not deployments or str(model).startswith(("gpt-image-", "gpt-live-")):
+        return deployments
+    profiles = codex_profiles()
+    by_account = {}
+    for dep in deployments:
+        account = codex_account((dep.get("model_info") or {}).get("id"))
+        if account in profiles:
+            by_account[account] = dep
+    config = await _config()
+    order = [entry for entry in config.get("codex_accounts", []) if entry["id"] in by_account]
+    if not order:
+        return []
+    client = await codex_redis()
+    ids = [entry["id"] for entry in order]
+    raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
+                                 timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+    readings = {account: _codex_reading(value) for account, value in zip(ids, raw, strict=True)}
+    kwargs = request_kwargs or {}
+    return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
+                                      client, readings, time.time(), "codex_account_pin:v1", CODEX_STATS)
+
+
+async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
     sid = _affinity_session_id(request_kwargs)
-    key = f"{CLAUDE_ACCOUNT_PIN_PREFIX}:{alias}:{sid}" if sid else None
+    key = f"{prefix}:{alias}:{sid}" if sid else None
     pinned = None
     if key and client is not None:
         try:
             pinned = await _pin_get(client, key, CLAUDE_REDIS_TIMEOUT_SECONDS)
         except Exception:
-            CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
+            stats["redis_errors"] += 1
     entry = next((e for e in order if e["id"] == pinned), None)
     if pinned in by_account and entry and not _claude_over_salto(readings.get(pinned), entry, now, model):
-        CLAUDE_ACCOUNT_STATS["hits"] += 1
-        _schedule(_pin_keepalive(client, key, CLAUDE_ACCOUNT_PIN_TTL_SECONDS, CLAUDE_ACCOUNT_STATS))
+        stats["hits"] += 1
+        _schedule(_pin_keepalive(client, key, CLAUDE_ACCOUNT_PIN_TTL_SECONDS, stats))
         return [by_account[pinned]]
     libres = [e for e in order if not _claude_over_salto(readings.get(e["id"]), e, now, model)]
     # max() se queda con la primera en empate: el orden de la lista desempata.
     choice = max(libres, key=lambda e: _claude_margen_por_hora(readings.get(e["id"]), e, now))["id"] if libres else None
     if choice is None:
-        CLAUDE_ACCOUNT_STATS["empty"] += 1
-        _warn_throttled(f"claude-sin-cupo:{alias}",
-                        f"claude: todas las cuentas de {alias!r} han pasado su salto")
+        stats["empty"] += 1
+        _warn_throttled(f"{prefix}-sin-cupo:{alias}",
+                        f"{prefix}: todas las cuentas de {alias!r} han pasado su salto")
         return []
     if pinned is not None:
-        CLAUDE_ACCOUNT_STATS["moves"] += 1
-        log.warning("claude: sesion %s de %s muda de cuenta %s -> %s", str(sid)[:24], alias, pinned, choice)
+        stats["moves"] += 1
+        log.warning("%s: sesion %s de %s muda de cuenta %s -> %s", prefix, str(sid)[:24], alias, pinned, choice)
     else:
-        CLAUDE_ACCOUNT_STATS["claims"] += 1
+        stats["claims"] += 1
     if key and client is not None:
         try:
             await asyncio.wait_for(client.set(key, choice, ex=CLAUDE_ACCOUNT_PIN_TTL_SECONDS),
                                    timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
         except Exception:
-            CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
+            stats["redis_errors"] += 1
     return [by_account[choice]]
 
 
