@@ -106,9 +106,8 @@ def test_celda_ovh_al_nodo_cpu_y_repartida():
         assert _terms(dep) == OVH_TERMS, (
             f"{dep}: la celda OVH va a topology=ovh|remote + workload=cpu; los "
             "ks5 (workload=core) y los Sparks no son elegibles")
-        anti = _spec(dep)["affinity"]["podAntiAffinity"][
-            "requiredDuringSchedulingIgnoredDuringExecution"]
-        assert anti[0]["topologyKey"] == "kubernetes.io/hostname"
+        spread = _spec(dep)["topologySpreadConstraints"]
+        assert [s["topologyKey"] for s in spread] == ["kubernetes.io/hostname"]
         assert named("Deployment", dep)["spec"]["replicas"] == 2
 
 
@@ -215,6 +214,29 @@ def test_la_celda_ovh_rota_sin_surge():
             f"{dep}: con antiafinidad requerida por hostname y dos unicos "
             "nodos elegibles, cualquier surge atasca el rollout; la unica "
             "estrategia que avanza es maxSurge 0 / maxUnavailable 1")
+
+
+@pytest.mark.parametrize("dep", ["litellm-ovh", "plan-gateway-ovh"])
+def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
+    # INFRA-1783 (14-12): con maxSurge 0 el pod nuevo esperaba a que el viejo drenase
+    # (720 s en litellm-ovh) porque la antiafinidad cuenta los pods en Terminating; la
+    # celda tardo 40+ min y sirvio 1.106 y 1.115 a la vez. El reparto por host va ahora
+    # en un topologySpread con matchLabelKeys=pod-template-hash: solo cuenta los pods de
+    # la misma revision, asi que el de surge cabe con los dos nodos ocupados por viejos
+    # y en regimen sigue habiendo una replica por nodo. Quitar matchLabelKeys revive el
+    # candado del 14-08 (surge + DoNotSchedule contando los viejos = rollout muerto).
+    spec = _spec(dep)
+    assert "podAntiAffinity" not in spec.get("affinity", {}), (
+        f"{dep}: la antiafinidad requerida cuenta los pods que drenan y deja el surge Pending")
+    (spread,) = spec["topologySpreadConstraints"]
+    assert spread["maxSkew"] == 1
+    assert spread["whenUnsatisfiable"] == "DoNotSchedule"
+    assert spread["labelSelector"] == {"matchLabels": {"app": dep}}
+    assert spread["matchLabelKeys"] == ["pod-template-hash"], (
+        f"{dep}: sin matchLabelKeys el spread cuenta los pods viejos y el surge no cabe")
+    ru = named("Deployment", dep)["spec"]["strategy"]["rollingUpdate"]
+    assert (ru["maxSurge"], ru["maxUnavailable"]) == (1, 0), (
+        f"{dep}: sin surge cada replica espera el drenaje de la anterior")
 
 
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():

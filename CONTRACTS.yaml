@@ -2171,7 +2171,9 @@ contracts:
       `app: plan-gateway` (nunca `app: litellm`); desde INFRA-1746 (2026-12-12)
       hay un segundo Deployment `plan-gateway-ovh` (`app: plan-gateway-ovh`) en
       la celda OVH detras del mismo Service (selector por etiqueta comun de celda; URL y puerto
-      sin cambios). Codigo inline en el ConfigMap
+      sin cambios). INFRA-1783 (2026-12-14): `plan-gateway-ovh` reparte por host con un
+      topologySpread sobre `app: plan-gateway-ovh` + `pod-template-hash` y rueda con surge;
+      solo cambia la programacion de sus pods, no el Service, la URL ni el puerto. Codigo inline en el ConfigMap
       `plan-gateway-config` (`plan_gateway.py`). URL para los consumidores (espejo
       en dgx-infra y k8s-ai, DGX-619 P2/P4):
       `http://plan-gateway.litellm.svc.cluster.local:4002`.
