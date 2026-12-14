@@ -16352,6 +16352,10 @@ spec:
             # medido con la key del proceso y con la del bot `pm`.
             # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
+            # INFRA-1783 (14-12-2026): `gate-imagen`, la key del job gate-imagen de la CI, que
+            # prueba Codex sobre gpt-6.2-sol contra el canario y produccion antes de cada cambio
+            # de imagen.
+            # CONTRACT: dgx.litellm.virtual-key.gate-imagen.v1
             - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
