@@ -101,3 +101,14 @@ def test_the_required_check_name_and_its_fail_closed_shape():
     # El detector se lee de la rama base, no del PR que se juzga.
     detect = next(st for st in jobs["gate-imagen-cambio"]["steps"] if st.get("id") == "diff")["run"]
     assert 'git show "origin/${{ github.base_ref }}:gate/render_canary.py"' in detect
+
+
+def test_the_canary_does_not_wait_out_a_production_drain():
+    # Recreate: el pod nuevo espera a que muera el viejo. Con los 720 s de produccion cada pase de la
+    # puerta esperaba 12 min a un pod sin trafico (14-12, #451).
+    canary = next(d for d in yaml.safe_load_all((ROOT / "k8s-canary" / "canary.yaml").read_text())
+                  if d and d.get("kind") == "Deployment")
+    spec = canary["spec"]["template"]["spec"]
+    assert spec["terminationGracePeriodSeconds"] <= 60
+    env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+    assert int(env["LITELLM_DRAIN_TIMEOUT_SEC"]) < spec["terminationGracePeriodSeconds"]
