@@ -190,7 +190,6 @@ jobs:
             "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" "@openai/codex@${CODEX_CLI_VERSION}"
           printf '%s\n' "$RUNNER_TEMP/cli/bin" >> "$GITHUB_PATH"
       - name: Run Claude CLI and Codex against canary and production
-        id: gate
         if: steps.diff.outputs.changed == 'true'
         env:
           GATE_IMAGEN_KEY: ${{ secrets.GATE_IMAGEN_KEY }}
