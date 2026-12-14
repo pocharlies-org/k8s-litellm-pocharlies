@@ -27,7 +27,9 @@ spec:
         app: litellm-canary
     spec:
       enableServiceLinks: false
-      terminationGracePeriodSeconds: 720
+      # Sin trafico real que drenar: con 720 s (los de produccion) cada pase de gate-imagen esperaba 12 min
+      # a que muriera el pod viejo antes de crear el nuevo (Recreate). 14-12, #451.
+      terminationGracePeriodSeconds: 30
       tolerations:
       - key: pool
         operator: Equal
@@ -111,7 +113,7 @@ spec:
         - name: LITELLM_ACTIVE_STALE_AFTER_SEC
           value: '900'
         - name: LITELLM_DRAIN_TIMEOUT_SEC
-          value: '660'
+          value: '20'
         - name: COMPUTE_MODE_URL
           value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
