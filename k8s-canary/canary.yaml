@@ -1,8 +1,11 @@
-# INFRA-1781 · CANARIO TEMPORAL de la imagen con base jibanez-staticduo (1.115). Un pod con la imagen
-# nueva sobre litellm_canary, una copia de la base sin los datos de SpendLogs. La imagen migra esa copia,
-# nunca la base de produccion: el pin de produccion va despues, por su PR. Sin la etiqueta
-# litellm-proxy no entra en el Service litellm ni en los peers: solo le llega trafico por
-# litellm-canary:4000. Se borra en cuanto el pin este en produccion.
+# INFRA-1783 · CANARIO de la puerta gate-imagen (nacio temporal en INFRA-1781). Un pod sin trafico real:
+# sin la etiqueta litellm-proxy no entra en el Service litellm ni en los peers, solo le llega lo que
+# manda la puerta por litellm-canary:4000. Usa litellm_canary, una copia de la base sin SpendLogs: la
+# imagen candidata migra esa copia, nunca la de produccion.
+#
+# Este fichero es la PLANTILLA. Lo despliega la Application `litellm-canary` (k8s-gitops) desde la rama
+# `gate/canary`, que escribe el job gate-imagen de la CI con gate/render_canary.py: la imagen y el
+# litellm-config del PR (como ConfigMap `litellm-canary-config`). Nada de main lo despliega.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,10 +25,6 @@ spec:
     metadata:
       labels:
         app: litellm-canary
-      annotations:
-        config.k8s.e-dani.com/revision: config-d826f38de487
-        active-requests-api/revision: 20260726-request-history-trace
-        rollout.k8s.e-dani.com/stamp: 2026-12-11T12:05Z
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
@@ -189,7 +188,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
@@ -338,7 +337,7 @@ spec:
       volumes:
       - name: config
         configMap:
-          name: litellm-config
+          name: litellm-canary-config
       - name: xai-oauth-seed
         secret:
           secretName: litellm-xai-oauth

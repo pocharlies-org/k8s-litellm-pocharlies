@@ -16343,7 +16343,11 @@ spec:
             # medido con la key del proceso y con la del bot `pm`.
             # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
+            # INFRA-1783 (14-12-2026): `gate-imagen`, la key del job gate-imagen de la CI, que
+            # prueba Codex sobre gpt-6.2-sol contra el canario y produccion antes de cada cambio
+            # de imagen.
+            # CONTRACT: dgx.litellm.virtual-key.gate-imagen.v1
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
@@ -17653,7 +17657,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
@@ -18276,3 +18280,39 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: litellm }
       ports:
         - { protocol: TCP, port: 3128 }
+---
+# INFRA-1783 · gate-imagen: el job de la CI espera a que el canario corra el candidato con un
+# `kubectl wait` (watch, no sondeo). Solo lectura de lo que necesita esa espera, solo en ns litellm,
+# para los SA de los runners arc-k8s (las tres celdas de la etiqueta). Ni secrets ni escritura.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gate-imagen-lectura
+  namespace: litellm
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gate-imagen-lectura
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gate-imagen-lectura
+subjects:
+- kind: ServiceAccount
+  name: arc-k8s-gha-rs-no-permission
+  namespace: arc-runners
+- kind: ServiceAccount
+  name: arc-k8s-atlantic-gha-rs-no-permission
+  namespace: arc-runners
+- kind: ServiceAccount
+  name: arc-k8s-sauvage-gha-rs-no-permission
+  namespace: arc-runners
