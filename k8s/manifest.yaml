@@ -3517,7 +3517,13 @@ data:
       # 25 x 4 = 100 deja 300 al resto de tenants. Se fija aqui y no en el DSN a
       # proposito: el mismo parametro en la URL tumba el arranque de cualquier
       # consumidor psycopg que la herede.
-      database_connection_pool_limit: 25
+      # INFRA-1783 (14-12): 25 -> 11. Con la base 1.115 este tope es el TOTAL del pod (Prisma
+      # 7 + pool Rust 4, `connection_budget.py`), y el rol `litellm` tiene connectionLimit 100
+      # (k8s-infra, SC-6824: protege al resto de tenants). En un rollout conviven hasta 7 pods
+      # (casa 2+1, OVH 2+1, canario 1) y el dashboard de control-nexus usa el mismo rol (~10):
+      # 7 x 25 = 175 tumbaba el pod de surge con «too many connections». 7 x 11 + 10 + 4 de
+      # migracion = 91. La cuenta la vigila tests/test_db_connection_budget_contract.py.
+      database_connection_pool_limit: 11
       database_connection_timeout: 60
       background_health_checks: true
       # 2026-08-19: el intervalo estaba IMPLICITO en el default de upstream
@@ -16076,7 +16082,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d826f38de487
+        config.k8s.e-dani.com/revision: config-bdcc0522f6a8
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17134,7 +17140,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d826f38de487
+        config.k8s.e-dani.com/revision: config-bdcc0522f6a8
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17450,12 +17456,13 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # maxSurge 0: con antiafinidad requerida por hostname y dos unicos
-      # nodos elegibles no hay sitio para el pod de surge y el rollout se
-      # atasca (medido 2026-12-13). Se libera un nodo primero y luego entra
-      # el nuevo; mientras rota, la celda de casa sirve detras del Service.
-      maxSurge: 0
-      maxUnavailable: 1
+      # INFRA-1783: surge 1 / maxUnavailable 0, como la celda de casa. Con maxSurge 0 el pod
+      # nuevo esperaba a que el viejo drenase sus 720 s (la antiafinidad contaba el pod en
+      # Terminating): el 14-12 la celda tardo 40+ min y sirvio dos versiones a la vez. El
+      # reparto por host lo hace ahora el topologySpread con matchLabelKeys, que solo cuenta
+      # los pods de la MISMA revision: el de surge cabe aunque los dos nodos tengan uno viejo.
+      maxSurge: 1
+      maxUnavailable: 0
   progressDeadlineSeconds: 600
   selector:
     matchLabels:
@@ -17466,13 +17473,13 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d826f38de487
+        config.k8s.e-dani.com/revision: config-bdcc0522f6a8
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
-      # INFRA-1746: la anti-affinity exige las dos réplicas en hosts distintos y solo
+      # INFRA-1746: el reparto por host pone una réplica en cada nodo elegible y solo
       # atlantic y sauvage cumplen topología; sauvage lleva role=edge:NoSchedule.
       tolerations:
       - key: pool
@@ -17505,12 +17512,17 @@ spec:
                 operator: In
                 values:
                 - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: litellm-ovh
+      # INFRA-1783: una replica de cada revision por host (atlantic y sauvage). matchLabelKeys
+      # con pod-template-hash deja fuera los pods viejos que drenan: el surge no se queda Pending.
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: litellm-ovh
+        matchLabelKeys:
+        - pod-template-hash
       initContainers:
       - name: seed-xai-oauth
         image: python:3.12-slim
@@ -17835,9 +17847,9 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge).
-      maxSurge: 0
-      maxUnavailable: 1
+      # INFRA-1783: surge 1 / maxUnavailable 0 con el mismo reparto por revision que litellm-ovh.
+      maxSurge: 1
+      maxUnavailable: 0
   progressDeadlineSeconds: 300
   selector:
     matchLabels:
@@ -17848,7 +17860,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d826f38de487
+        config.k8s.e-dani.com/revision: config-bdcc0522f6a8
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17884,12 +17896,15 @@ spec:
                 operator: In
                 values:
                 - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: plan-gateway-ovh
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: plan-gateway-ovh
+        matchLabelKeys:
+        - pod-template-hash
       imagePullSecrets:
       - name: harbor-pull
       containers:
