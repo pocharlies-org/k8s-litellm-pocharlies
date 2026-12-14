@@ -37,6 +37,12 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 # proxy las mete en el prompt (14-12). El tope separa los dos casos con margen.
 MAX_TURN_TOKENS = 70_000
 TIMEOUT_S = int(os.environ.get("GATE_CASE_TIMEOUT_S", "300"))
+# Falta de cupo del upstream (cuentas ChatGPT en cooldown, Alibaba saturado): no dice nada de la
+# imagen. Se reintenta una vez y, si sigue, el caso queda indeterminado, nunca como regresion
+# (medido el 14-12: gpt-6.2-sol alternaba 429 «No deployments available» y «at capacity» en los
+# dos lados).
+CAPACITY_MARKERS = ("No deployments available", "at capacity", "rate_limit", "Rate limit", "overloaded",
+                    "(429)", "429 ", "timeout ")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -60,6 +66,10 @@ class Result:
     seconds: float
     turn_tokens: int = 0
 
+    @property
+    def capacity(self):
+        return not self.ok and any(m in self.detail for m in CAPACITY_MARKERS)
+
 
 def cases():
     out = []
@@ -73,8 +83,8 @@ def cases():
         out += [Case("claude", model, f"esfuerzo_{e}", f"Responde solo con: {PONG}", PONG, effort=e) for e in EFFORTS]
     for model in CODEX_MODELS:
         out.append(Case("codex", model, "basico", f"Responde solo con: {PONG}", PONG))
-        out.append(Case("codex", model, "fichero", "Lee el fichero dato.txt y responde solo con su contenido.",
-                        FILE_TOKEN))
+        # Sin caso de fichero: Codex lee con la shell y su sandbox (bwrap) no arranca en los pods de
+        # los runners; la ida y vuelta de herramienta la prueba el MCP.
         out.append(Case("codex", model, "mcp", "Llama a la herramienta gate_lookup y responde solo con lo que devuelva.",
                         TOKEN, mcp=True))
         out += [Case("codex", model, f"esfuerzo_{e}", f"Responde solo con: {PONG}", PONG, effort=e)
@@ -161,8 +171,10 @@ def run_codex(case, base_url, key, tmp):
         f'base_url = "{base_url.rstrip("/")}/v1"', 'env_key = "GATE_IMAGEN_KEY"', 'wire_api = "responses"',
     ]
     if case.mcp:
+        # 20 herramientas: Codex no difiere MCP (las manda todas en cada turno); aqui solo se mide
+        # la ida y vuelta. approve: con approval_policy never, una tool MCP sin aprobar no corre.
         config += ["[mcp_servers.gate]", f'command = "{sys.executable}"',
-                   f'args = ["{HERE / "mcp_stub.py"}", "300"]']
+                   f'args = ["{HERE / "mcp_stub.py"}", "20"]', 'default_tools_approval_mode = "approve"']
     (home / "config.toml").write_text("\n".join(config) + "\n")
     env = _clean_env({"CODEX_HOME": str(home), "GATE_IMAGEN_KEY": key})
     cmd = [os.environ.get("GATE_CODEX_BIN", "codex"), "exec", "--json", "--skip-git-repo-check", "--ephemeral",
@@ -189,7 +201,7 @@ def run_codex(case, base_url, key, tmp):
     return False, (errors[-1] if errors else text.strip()[:240] or proc.stderr.strip()[-240:]), tokens
 
 
-def run_case(case, target, base_url, key):
+def _attempt(case, target, base_url, key):
     start = time.monotonic()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix=f"gate-{case.client}-"))
     try:
@@ -202,7 +214,14 @@ def run_case(case, target, base_url, key):
     return Result(case, target, ok, detail, time.monotonic() - start, tokens)
 
 
+def run_case(case, target, base_url, key):
+    result = _attempt(case, target, base_url, key)
+    return _attempt(case, target, base_url, key) if result.capacity else result
+
+
 def verdict(base, cand):
+    if cand.capacity or base.capacity:
+        return "indeterminado (sin cupo upstream)"
     if base.ok and not cand.ok:
         return "REGRESION"
     if cand.ok and not base.ok:
@@ -219,7 +238,7 @@ def report(results):
         v = verdict(base, cand)
         if v == "REGRESION":
             regressions.append((case, cand))
-        cell = lambda r: ("✅" if r.ok else "❌") + f" {r.seconds:.0f}s" + (f" · {r.turn_tokens // 1000}k" if r.turn_tokens else "")
+        cell = lambda r: ("✅" if r.ok else "⚠️" if r.capacity else "❌") + f" {r.seconds:.0f}s" + (f" · {r.turn_tokens // 1000}k" if r.turn_tokens else "")
         rows.append(f"| {case.client} | {case.model} | {case.name} | {cell(base)} | {cell(cand)} | {v} |")
     lines = ["## gate-imagen", "", *rows, ""]
     for case, cand in regressions:

@@ -1696,6 +1696,24 @@ contracts:
       (dgx.orca.mesa-header.v1). Un bot fuera de esa env solo cuenta por la
       cabecera. tests/test_orca_limits_contract.py exige que la env sea
       exactamente este value.
+  - id: dgx.litellm.virtual-key.gate-imagen.v1
+    # kind allowlist: alias de la key virtual de la puerta gate-imagen en LITELLM_CHATGPT_ALLOWED_KEYS
+    # (casa, OVH y la plantilla del canario).
+    kind: allowlist
+    value: gate-imagen
+    anchor: secretaria,gate-imagen
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-1783 (14-12-2026, Dani). Key virtual con la que el job gate-imagen de la CI lanza
+      Claude CLI y Codex contra el canario y contra produccion antes de cada cambio de imagen.
+      Entra en LITELLM_CHATGPT_ALLOWED_KEYS porque la matriz prueba `gpt-6.2-sol` por los dos
+      clientes; fuera de la lista esos casos dan 403 en los dos lados y la puerta deja de ver
+      regresiones de ChatGPT. Existe con el mismo valor en la base de produccion y en
+      litellm_canary (la crea security con /key/generate en las dos) y llega al job como el
+      secreto de Actions GATE_IMAGEN_KEY. Models: los de la matriz (gate/run_gate.py).
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado

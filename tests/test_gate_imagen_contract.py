@@ -65,6 +65,9 @@ def test_a_regression_is_only_what_production_passes_and_the_candidate_fails():
     assert run_gate.verdict(r("produccion", True), r("candidato", False)) == "REGRESION"
     assert run_gate.verdict(r("produccion", False), r("candidato", False)) == "falla en los dos"
     assert run_gate.verdict(r("produccion", False), r("candidato", True)) == "arregla"
+    busy = run_gate.Result(case, "candidato", False, "API Error (429) No deployments available", 1.0)
+    assert run_gate.verdict(r("produccion", True), busy).startswith("indeterminado"), (
+        "sin cupo upstream no es culpa de la imagen: no puede bloquear el PR")
     text, regressions = run_gate.report([r("produccion", True), r("candidato", False)])
     assert regressions and "REGRESION" in text
 
