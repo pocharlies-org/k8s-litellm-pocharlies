@@ -58,8 +58,8 @@ def render(repo, out):
     image, config = production((repo / "k8s/manifest.yaml").read_text())
     template = _docs((repo / "k8s-canary/canary.yaml").read_text())
     deploy = _named(template, "Deployment", "litellm-canary")
+    rid = render_id(image, config, template)  # antes de tocar la plantilla: la imagen ya va aparte
     _container(deploy)["image"] = image
-    rid = render_id(image, config, template)
     deploy["spec"]["template"]["metadata"].setdefault("annotations", {})[RENDER_ANNOTATION] = rid
     configmap = {
         "apiVersion": "v1", "kind": "ConfigMap",
