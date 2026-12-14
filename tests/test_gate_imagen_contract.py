@@ -83,3 +83,18 @@ def test_the_matrix_covers_both_clients_and_the_four_backends():
     assert any(c.name == "tool_search" and c.max_turn_tokens for c in cases)
     # Lo que trajo el #446: el turno reanudado de Codex sobre ChatGPT sale de la cache.
     assert any(c.client == "codex" and c.name == "cache" and c.model.startswith("gpt-") for c in cases)
+
+
+def test_the_required_check_name_and_its_fail_closed_shape():
+    # El ruleset gate-imagen-required (id 29465460) exige este nombre exacto en main.
+    # Renombrarlo deja cada PR esperando un check que no llega.
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    gate = jobs["gate-imagen"]
+    assert gate["name"] == "gate-imagen (Claude CLI + Codex, canario vs produccion)"
+    # Solo el job pesado toma el grupo del canario: la deteccion no espera a la matriz en curso.
+    assert gate["concurrency"]["group"] == "gate-imagen-canario"
+    assert "concurrency" not in jobs["gate-imagen-cambio"]
+    # Falla cerrado: si la deteccion no termina bien, la puerta corre y sale roja.
+    assert gate["needs"] == "gate-imagen-cambio"
+    assert "needs.gate-imagen-cambio.result != 'success'" in gate["if"]
+    assert gate["steps"][0]["run"].rstrip().endswith("exit 1")
