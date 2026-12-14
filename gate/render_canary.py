@@ -5,7 +5,7 @@
 
 La plantilla es k8s-canary/canary.yaml. Salen dos ficheros para la rama `gate/canary`:
 el Deployment con la imagen del Deployment `litellm` del arbol y la anotacion
-`gate.k8s.e-dani.com/render` (hash de imagen + config, la espera de la CI la lee), y el
+`gate.k8s.e-dani.com/render` (hash de imagen + config + plantilla, la espera de la CI la lee), y el
 ConfigMap `litellm-canary-config`, copia exacta de `litellm-config`. Asi el canario corre
 el MISMO par imagen+config que el PR quiere llevar a produccion.
 """
@@ -46,8 +46,10 @@ def production(manifest_text):
     return image, _named(docs, "ConfigMap", "litellm-config")["data"]
 
 
-def render_id(image, config):
-    blob = json.dumps({"image": image, "config": config}, sort_keys=True).encode()
+def render_id(image, config, template):
+    # La plantilla entra en el hash: si solo cambia ella (#454, 14-12), la espera pasaba con el
+    # pod viejo y ArgoCD recreaba el canario a mitad de la matriz.
+    blob = json.dumps({"image": image, "config": config, "template": template}, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest()[:16]
 
 
@@ -57,7 +59,7 @@ def render(repo, out):
     template = _docs((repo / "k8s-canary/canary.yaml").read_text())
     deploy = _named(template, "Deployment", "litellm-canary")
     _container(deploy)["image"] = image
-    rid = render_id(image, config)
+    rid = render_id(image, config, template)
     deploy["spec"]["template"]["metadata"].setdefault("annotations", {})[RENDER_ANNOTATION] = rid
     configmap = {
         "apiVersion": "v1", "kind": "ConfigMap",
