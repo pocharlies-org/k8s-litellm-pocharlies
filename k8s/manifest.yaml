@@ -598,6 +598,12 @@ data:
         # El resto de la familia (27B, 4B) sigue con [none, high, max]: ahi no
         # hay medicion nueva.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        # INFRA-1791 (14-12-2026): `reasoning_effort_levels` es la clave que lee el core de la
+        # imagen (`declared_reasoning_efforts`, v1.115) para el menu de /model_group/info y el
+        # catalogo de Codex; `supported_reasoning_efforts` la siguen leyendo el hook y los tests.
+        # Sin la nueva, un modelo fuera del mapa de LiteLLM (todo openai/* local y Alibaba) sale
+        # sin niveles. Mismo valor en las dos: lo exige tests/test_reasoning_effort_levels_twin_contract.py.
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Cooldown y politica de fallos: el ancla `&resident_never_cools` (top del ConfigMap).
         # Va en `model_info`, nunca en `litellm_params` (se copia a la llamada al proveedor).
         # Un motor caido sigue saliendo de la rotacion por `live_backends` (/metrics mudo).
@@ -716,6 +722,7 @@ data:
         # mentiria. `none` y no la lista vacia, como `qwen38-off`: Hermes lee «sin
         # declaracion» como la escalera completa.
         supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
         # Sin cooldown propio: hereda `&resident_never_cools` (cero). Cada peticion prueba
         # antes al residente y paga su timeout de 6 s antes de caer al respaldo, que es lo
         # que se quiere (el local primero); aparcado, todo el correo iria a Alibaba.
@@ -796,6 +803,7 @@ data:
         # oficial none/low/medium/xhigh, igual que la censurada; high/max siguen
         # aceptados y traducidos si un cliente los manda.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Mismo motor que la entrada censurada, luego mismo trato con el bucle
         # de fondo: el health-check deduplica por model_info.id y no por
         # api_base, asi que los alias de un mismo backend se callan TODOS o
@@ -858,6 +866,7 @@ data:
         supports_reasoning: true
         # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un motor que
         # piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como unhealthy y enfria
         # el alias.
@@ -893,6 +902,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
         <<: *resident_never_cools
     # 26-09-2026: `qwen38-27b` / `qwen38-27b-uncensored` RETIRADOS (orden del
@@ -982,6 +992,7 @@ data:
         # El perfil `creative` esta retirado desde el 21-09, asi que el 27B que
         # describe el parrafo de arriba ya no esta detras de este alias.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # 02-09-2026 (STA-9): el alias de capacidad apunta al MISMO Service de pool
         # que el nombre directo del residente vivo, y el bucle de fondo deduplica
         # por model_info.id y no por api_base (ver bge-m3-embedding): sondear los
@@ -1103,11 +1114,13 @@ data:
       model_info:
         <<: *tooling_pool_info
         supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
     - model_name: qwen38-u-off
       litellm_params: *tooling_pool_params
       model_info:
         <<: *tooling_pool_info
         supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
     # ── RETIRADOS 2026-08-10: `deepseek-v4-flash-openclaw` y `-opencode` ────────
     #
     # Eran dos entradas estaticas con el sampling de DeepSeek ya puesto, una por
@@ -1952,6 +1965,7 @@ data:
         # Medido el 11-11-2026 (arriba): los cuatro de siempre; `high` y `max` se aceptan y
         # caen a `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla).
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -1991,6 +2005,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2029,6 +2044,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # ── El gemelo cloud del residente. UN alias, y por el plano OpenAI ───────
     #
@@ -2115,6 +2131,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -2164,6 +2181,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2212,6 +2230,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     - model_name: alibaba-q38-max
       litellm_params:
@@ -2246,6 +2265,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -2288,6 +2308,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2329,6 +2350,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     - model_name: alibaba-q37-plus
       litellm_params:
@@ -2729,6 +2751,11 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     # Espejo en la segunda cuenta: failover puro (order 2); para activarlo, order 1
     # y su regla en `alibaba-q38-flash`.
@@ -2753,6 +2780,11 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2778,6 +2810,11 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     - model_name: alibaba-dsv4-pro
       litellm_params:
@@ -16088,7 +16125,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-090e4de56117
+        config.k8s.e-dani.com/revision: config-de8a737306ef
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17155,7 +17192,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-090e4de56117
+        config.k8s.e-dani.com/revision: config-de8a737306ef
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17489,7 +17526,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-090e4de56117
+        config.k8s.e-dani.com/revision: config-de8a737306ef
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17881,7 +17918,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-090e4de56117
+        config.k8s.e-dani.com/revision: config-de8a737306ef
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
