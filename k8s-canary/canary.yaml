@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 0f7d7a81c33eb4b4
+        gate.k8s.e-dani.com/render: 1fe78f6aef2cebc0
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
