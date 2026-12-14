@@ -36,7 +36,7 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 # Turno de Claude CLI con 300 herramientas diferidas: ~45k tokens si se difieren y 120k+ si el
 # proxy las mete en el prompt (14-12). El tope separa los dos casos con margen.
 MAX_TURN_TOKENS = 70_000
-CACHE_MIN = 0.5
+CACHE_MIN = 0.8
 TIMEOUT_S = int(os.environ.get("GATE_CASE_TIMEOUT_S", "300"))
 # Falta de cupo del upstream (cuentas ChatGPT en cooldown, Alibaba saturado): no dice nada de la
 # imagen. Se reintenta una vez y, si sigue, el caso queda indeterminado, nunca como regresion
@@ -89,7 +89,7 @@ def cases():
         if model.startswith("gpt-"):
             # Lo que trajo la 1.115 (#446): la sesion de Codex conserva su session_id hacia
             # ChatGPT y el segundo turno sale de la cache. Turno + `exec resume`; el reanudado
-            # tiene que leer de cache al menos CACHE_MIN de su entrada.
+            # tiene que leer de cache al menos CACHE_MIN de lo que mando el primero.
             out.append(Case("codex", model, "cache", f"Responde solo con: {PONG}", PONG))
         out.append(Case("codex", model, "mcp", "Llama a la herramienta gate_lookup y responde solo con lo que devuelva.",
                         TOKEN, mcp=True))
@@ -181,6 +181,10 @@ def run_codex(case, base_url, key, tmp):
         # la ida y vuelta. approve: con approval_policy never, una tool MCP sin aprobar no corre.
         config += ["[mcp_servers.gate]", f'command = "{sys.executable}"',
                    f'args = ["{HERE / "mcp_stub.py"}", "20"]', 'default_tools_approval_mode = "approve"']
+        # Codex lanza el MCP con solo HOME/PATH; el python de setup-python necesita LD_LIBRARY_PATH para
+        # cargar su libpython (14-12, #451: el stub moria al arrancar y Codex no veia gate_lookup).
+        if os.environ.get("LD_LIBRARY_PATH"):
+            config += ["[mcp_servers.gate.env]", f'LD_LIBRARY_PATH = "{os.environ["LD_LIBRARY_PATH"]}"']
     (home / "config.toml").write_text("\n".join(config) + "\n")
     env = _clean_env({"CODEX_HOME": str(home), "GATE_IMAGEN_KEY": key})
     codex = os.environ.get("GATE_CODEX_BIN", "codex")
@@ -196,12 +200,15 @@ def run_codex(case, base_url, key, tmp):
         # El primer turno deja la sesion grabada; el reanudado lleva el mismo session_id.
         rc, text, errors, usage = _codex([codex, "exec", *flags, "-s", "read-only", "-C", str(work),
                                           "-m", case.model, case.prompt], env, work)
+        first = usage.get("input_tokens") or 0
         if rc == 0 and case.expect in text:
             rc, text, errors, usage = _codex([codex, "exec", "resume", "--last", *flags, case.prompt],
                                              env, work)
+            # Medido 14-12 en el runner: el reanudado manda 23609 y lee de cache 11648, todo el primer turno
+            # (11.7k); contra su propia entrada daba 49 %. Sin session_id la cache cae a 0.
             cached, total = usage.get("cached_input_tokens") or 0, usage.get("input_tokens") or 0
-            if rc == 0 and case.expect in text and cached < CACHE_MIN * total:
-                return False, f"cache {cached}/{total} en el turno reanudado (< {CACHE_MIN:.0%})", total
+            if rc == 0 and case.expect in text and cached < CACHE_MIN * first:
+                return False, f"cache {cached} en el turno reanudado; el primero mando {first} (< {CACHE_MIN:.0%})", total
     tokens = usage.get("input_tokens") or 0   # input_tokens ya incluye los cacheados
     if case.expect in text and rc == 0:
         return True, "", tokens
