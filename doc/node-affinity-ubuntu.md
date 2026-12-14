@@ -8,8 +8,10 @@ Service `litellm` (contrato `litellm.litellm.svc:4000`):
   nodo, `ubuntu`; se declara por etiquetas y no por hostname para que la
   afinidad sobreviva a rebautizar la maquina.
 - **Celda OVH** (`litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh`):
-  `topology In [ovh, remote]` + `workload=cpu`, antiafinidad por hostname (una
-  replica en `atlantic`, otra en `sauvage`) y PDB. Su salida a Internet pasa por
+  `topology In [ovh, remote]` + `workload=cpu` y PDB. Los dos proxies llevan un
+  topologySpread por hostname que solo cuenta su revision (`matchLabelKeys: pod-template-hash`) y surge 1, para
+  que el pod nuevo no espere al drenaje del viejo (INFRA-1783). En regimen, una
+  replica en `atlantic` y otra en `sauvage`. Su salida a Internet pasa por
   `squid-ovh` (sus dos replicas en `atlantic`), que encadena `casa-egress` como
   padre y cae a directa: la identidad que ve la nube es la IP de casa, y con casa
   caída siempre la misma de OVH (149.202.64.152, la de atlantic).
