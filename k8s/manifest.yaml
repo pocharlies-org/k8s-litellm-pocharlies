@@ -17702,7 +17702,8 @@ spec:
           # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
           # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
           # para clientes que sí las entienden, p.ej. aiohttp).
-          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
+          # 100.125.62.10 = mac-cb (puente cloudblue-litellm-bridge :8720 de los alias deepseek de CloudBlue): por squid-ovh daba 403 (Safe_ports no incluye 8720).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.125.62.10,100.64.0.0/10
         volumeMounts:
         - name: config
           mountPath: /config
