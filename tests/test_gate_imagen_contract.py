@@ -1,0 +1,80 @@
+"""gate-imagen (INFRA-1783): el canario corre el par imagen+config del arbol y nunca recibe trafico real.
+
+Si el render se equivoca de imagen o de config, la puerta mide otra cosa que lo que va a produccion
+y su verde no vale nada. Si el canario lleva `litellm-proxy`, entra en el Service `litellm` y los
+clientes reales caen en el candidato.
+"""
+import importlib.util
+import pathlib
+
+import yaml
+
+from manifest_docs import config_data, named
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "gate" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+render_canary = _load("render_canary")
+run_gate = _load("run_gate")
+
+
+def _rendered(tmp_path):
+    render_canary.render(ROOT, tmp_path)
+    out = tmp_path / "k8s-canary"
+    docs = [d for d in yaml.safe_load_all((out / "canary.yaml").read_text()) if d]
+    deploy = next(d for d in docs if d["kind"] == "Deployment")
+    return deploy, yaml.safe_load((out / "configmap.yaml").read_text())
+
+
+def test_the_canary_runs_the_production_image_and_config_of_the_tree(tmp_path):
+    deploy, configmap = _rendered(tmp_path)
+    prod = named("Deployment", "litellm")["spec"]["template"]["spec"]["containers"]
+    canary = deploy["spec"]["template"]["spec"]["containers"]
+    image = lambda cs: next(c["image"] for c in cs if c["name"] == "litellm")
+    assert image(canary) == image(prod)
+    assert configmap["metadata"]["name"] == "litellm-canary-config"
+    assert configmap["data"] == config_data()
+    volumes = {v["name"]: v for v in deploy["spec"]["template"]["spec"]["volumes"]}
+    assert volumes["config"]["configMap"]["name"] == "litellm-canary-config"
+
+
+def test_the_canary_never_joins_the_production_service(tmp_path):
+    deploy, _ = _rendered(tmp_path)
+    assert "litellm-proxy" not in deploy["spec"]["template"]["metadata"]["labels"]
+    assert deploy["spec"]["strategy"]["type"] == "Recreate"
+
+
+def test_the_render_id_follows_image_and_config(tmp_path):
+    deploy, _ = _rendered(tmp_path)
+    rid = deploy["spec"]["template"]["metadata"]["annotations"][render_canary.RENDER_ANNOTATION]
+    image, config = render_canary.production((ROOT / "k8s/manifest.yaml").read_text())
+    assert rid == render_canary.render_id(image, config)
+    assert rid != render_canary.render_id(image, {**config, "config.yaml": config["config.yaml"] + "\n"})
+
+
+def test_a_regression_is_only_what_production_passes_and_the_candidate_fails():
+    case = run_gate.Case("claude", "qwen38-flash-next", "esfuerzo_high", "p", "PONG")
+    r = lambda target, ok: run_gate.Result(case, target, ok, "" if ok else "400", 1.0)
+    assert run_gate.verdict(r("produccion", True), r("candidato", False)) == "REGRESION"
+    assert run_gate.verdict(r("produccion", False), r("candidato", False)) == "falla en los dos"
+    assert run_gate.verdict(r("produccion", False), r("candidato", True)) == "arregla"
+    text, regressions = run_gate.report([r("produccion", True), r("candidato", False)])
+    assert regressions and "REGRESION" in text
+
+
+def test_the_matrix_covers_both_clients_and_the_four_backends():
+    cases = run_gate.cases()
+    claude = {c.model for c in cases if c.client == "claude"}
+    codex = {c.model for c in cases if c.client == "codex"}
+    assert {"qwen38-flash-next", "alibaba-q38-flash", "gpt-6.2-sol"} <= claude & codex
+    assert any(m.startswith("claude-") for m in claude)
+    # El caso del 14-12: Claude CLI con esfuerzo alto sobre el residente.
+    assert any(c.client == "claude" and c.model == "qwen38-flash-next" and c.effort == "high" for c in cases)
+    assert any(c.name == "tool_search" and c.max_turn_tokens for c in cases)

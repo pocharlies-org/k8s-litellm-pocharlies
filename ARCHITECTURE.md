@@ -12,6 +12,7 @@
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
 | Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa siempre por atlantic, sus dos réplicas allí) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
 
 **Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
 `litellm` (selector de igualdad sobre la etiqueta comun de celda `litellm-proxy: "true"`, que llevan las plantillas de pod de ambas; igual para los alias y `plan-gateway` con `plan-gateway-proxy`; los Services que cambian de selector van en `argocd.argoproj.io/sync-wave: "1"` para no quedarse sin endpoints durante el rollout). Los Services de
@@ -148,10 +149,19 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 ## 7. CI/CD y despliegue
 
 - `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
-  (integration)»; `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+  (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
+- **`gate-imagen`** (INFRA-1783, 14-12-2026): todo PR que cambia la imagen del proxy (también el repin nocturno de
+  `litellm-fork-update`) despliega su par imagen + `litellm-config` en el canario (render a la rama `gate/canary`, que sigue
+  la app `litellm-canary`), espera con `kubectl wait` (Role `gate-imagen-lectura`, solo lectura en ns `litellm` para los SA de
+  los runners) y lanza Claude CLI y Codex reales (`gate/run_gate.py`, versiones fijadas en el job) contra el canario y contra
+  producción: básico, lectura de fichero, ToolSearch con 300 herramientas diferidas (tope de tokens por turno), MCP y niveles
+  de esfuerzo, con qwen38, Alibaba, `claude-*` y `gpt-*`. **Rojo si algo que pasa en producción falla en el candidato**; la
+  matriz queda como comentario en el PR. Un candidato en el canario a la vez (`concurrency: gate-imagen-canario`). La clave
+  es `GATE_IMAGEN_KEY` (secreto de Actions, la escribe security). Nació del #446: la 1.115 rompió Claude CLI sobre qwen38
+  con la CI en verde.
 
 ## 8. Decisiones y trampas
 
