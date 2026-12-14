@@ -29,9 +29,8 @@ TOKEN = "GATE-7F3K-OK"   # lo devuelve mcp_stub.gate_lookup
 FILE_TOKEN = "GATE-FICHERO-31"
 PONG = "PONG-GATE"
 
-# Modelos por cliente: el residente, Alibaba, una cuenta Claude y una ChatGPT por suscripcion.
-CLAUDE_MODELS = ("qwen38-flash-next", "alibaba-q38-flash", "claude-haiku-5-5", "gpt-6.2-sol")
-CODEX_MODELS = ("qwen38-flash-next", "alibaba-q38-flash", "gpt-6.2-sol")
+# Los dos clientes contra el residente, Alibaba, una cuenta Claude y una ChatGPT por suscripcion.
+MODELS = ("qwen38-flash-next", "alibaba-q38-flash", "claude-haiku-5-5", "gpt-6.2-sol")
 EFFORTS = ("low", "medium", "high", "xhigh")
 # Turno de Claude CLI con 300 herramientas diferidas: ~45k tokens si se difieren y 120k+ si el
 # proxy las mete en el prompt (14-12). El tope separa los dos casos con margen.
@@ -74,7 +73,7 @@ class Result:
 
 def cases():
     out = []
-    for model in CLAUDE_MODELS:
+    for model in MODELS:
         out.append(Case("claude", model, "basico", f"Responde solo con: {PONG}", PONG))
         out.append(Case("claude", model, "fichero", "Lee el fichero dato.txt y responde solo con su contenido.",
                         FILE_TOKEN))
@@ -82,7 +81,7 @@ def cases():
                         "Usa ToolSearch para cargar mcp__gate__gate_lookup, llamala y responde solo con lo que devuelva.",
                         TOKEN, mcp=True, max_turn_tokens=MAX_TURN_TOKENS))
         out += [Case("claude", model, f"esfuerzo_{e}", f"Responde solo con: {PONG}", PONG, effort=e) for e in EFFORTS]
-    for model in CODEX_MODELS:
+    for model in MODELS:
         out.append(Case("codex", model, "basico", f"Responde solo con: {PONG}", PONG))
         # Sin caso de fichero: Codex lee con la shell y su sandbox (bwrap) no arranca en los pods de
         # los runners; la ida y vuelta de herramienta la prueba el MCP.
