@@ -16316,7 +16316,8 @@ spec:
             # CONTRACT: dgx.litellm.virtual-key.claude-cloudblue.v1
             # CONTRACT: dgx.litellm.virtual-key.codex-mac.v1
             # DGX-1942 (Dani 27-11): `codex-mac`, la key del Codex del MacBook de casa (Orca), con los
-            # mismos models que `claude-atlantic`; entra aqui por sus dos alias uncensored.
+            # models de `claude-atlantic` sin `claude-*` (INFRA-1790: catalogo de Codex < 1 MiB);
+            # entra aqui por sus dos alias uncensored.
             # SC-4576 (04-11-2026): anadido `socialmedia`, la key unica de socialmedia
             # (k8s-socialmedia-pocharlies). La pide el CronJob
             # `whatsapp-mcp/sauvage-verificacion-diaria` (auditoria diaria de la cara
