@@ -77,12 +77,18 @@ data:
     # por tipo de excepcion, asi que un prompt flagged ni siquiera sube el contador base que
     # usa el motor): el error del prompt se devuelve AL llamador sin aparcar, y un
     # 429/5xx/timeout (sin campo nombrado en la politica) sigue cayendo al
-    # `allowed_fails: 3` + `cooldown_time: 300` del router, que es el cooldown real pedido.
+    # `allowed_fails: 3` del router, que es el cooldown real pedido.
     # La semantica es la del fuente pineado (160cffc07b) en
     # litellm/router_utils/cooldown_handlers.py: `_should_cooldown_based_on_deployment_policy`
     # + `should_cooldown_based_on_allowed_fails_policy`.
+    # 14-12-2026 (Dani, INFRA-1787): ese cooldown real dura 30 s, no los 300 del router. Con la
+    # cuenta personal al 100 % semanal solo queda CloudBlue, y OpenAI le devuelve «servers
+    # overloaded» ~50/h: 300 s convertian cada rafaga en 5 min sin `gpt-6.2-sol` para todos
+    # (64 aparcamientos en 8 h). `cooldown_time` en model_info lo lee primero
+    # `deployment_callback_on_failure` (camino 1 del ancla de arriba).
     # Lo fija tests/test_subscription_prompt_error_never_cools_contract.py.
     chatgpt_prompt_error_never_cools: &chatgpt_prompt_error_never_cools
+      cooldown_time: 30
       allowed_fails_policy:
         ContentPolicyViolationErrorAllowedFails: 1000000000
     model_list:
