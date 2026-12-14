@@ -1626,7 +1626,11 @@ contracts:
     note: >-
       DGX-1942 (27-11-2026, Dani). Clave virtual de LiteLLM del Codex del
       MacBook de casa (mac-casa), el que lanza Orca; Codex habla la interfaz
-      OpenAI (/v1/responses). Mismos models que claude-atlantic; entra en
+      OpenAI (/v1/responses). Models de claude-atlantic SIN `claude-*`
+      (INFRA-1790, 14-12-2026): Codex 0.178 descarta el catalogo de /v1/models?client_version
+      si pasa de 1 MiB, y cada modelo pesa ~21 KB de base_instructions; con los 28 claude-*
+      eran 1,32 MB y la app ChatGPT caia a su lista de serie. Sin ellos: 21 modelos, 699 KB.
+      Antes de anadir modelos a esta key, medir ese catalogo. Entra en
       LITELLM_UNCENSORED_ALLOWED_KEYS, LITELLM_CHATGPT_ALLOWED_KEYS y
       priority_by_alias (-5, uso personal). Se crea por /key/generate; su valor
       vive en el Mac (~/.codex/auth.json, por codex login --with-api-key),
