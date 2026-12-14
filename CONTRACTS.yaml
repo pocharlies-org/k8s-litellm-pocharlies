@@ -1630,7 +1630,9 @@ contracts:
       (INFRA-1790, 14-12-2026): Codex 0.178 descarta el catalogo de /v1/models?client_version
       si pasa de 1 MiB, y cada modelo pesa ~21 KB de base_instructions; con los 28 claude-*
       eran 1,32 MB y la app ChatGPT caia a su lista de serie. Sin ellos: 21 modelos, 699 KB.
-      Antes de anadir modelos a esta key, medir ese catalogo. Entra en
+      Antes de anadir modelos a esta key, medir ese catalogo. El ORDEN de su lista `models`
+      es el orden del picker de Codex (qwen, tooling, gpt-*, alibaba-*, pedido por Dani el
+      14-12): /key/update con la lista reordenada, nunca ordenada alfabeticamente. Entra en
       LITELLM_UNCENSORED_ALLOWED_KEYS, LITELLM_CHATGPT_ALLOWED_KEYS y
       priority_by_alias (-5, uso personal). Se crea por /key/generate; su valor
       vive en el Mac (~/.codex/auth.json, por codex login --with-api-key),
