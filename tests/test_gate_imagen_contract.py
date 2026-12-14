@@ -98,3 +98,6 @@ def test_the_required_check_name_and_its_fail_closed_shape():
     assert gate["needs"] == "gate-imagen-cambio"
     assert "needs.gate-imagen-cambio.result != 'success'" in gate["if"]
     assert gate["steps"][0]["run"].rstrip().endswith("exit 1")
+    # El detector se lee de la rama base, no del PR que se juzga.
+    detect = next(st for st in jobs["gate-imagen-cambio"]["steps"] if st.get("id") == "diff")["run"]
+    assert 'git show "origin/${{ github.base_ref }}:gate/render_canary.py"' in detect

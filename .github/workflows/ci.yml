@@ -120,7 +120,9 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --require-hashes --only-binary=:all: -r .github/requirements/litellm-contracts.txt
           git fetch --quiet origin "${{ github.base_ref }}"
-          changed=$(python gate/render_canary.py --repo . --base-ref "origin/${{ github.base_ref }}" --changed)
+          # El detector sale de la rama base: un PR que cambia la imagen no puede editarlo para saltarse la puerta.
+          git show "origin/${{ github.base_ref }}:gate/render_canary.py" > "$RUNNER_TEMP/render_canary.py"
+          changed=$(python "$RUNNER_TEMP/render_canary.py" --repo . --base-ref "origin/${{ github.base_ref }}" --changed)
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           if [ "$changed" != true ]; then
             echo "El PR no cambia la imagen del proxy; gate-imagen no despliega nada." >> "$GITHUB_STEP_SUMMARY"
