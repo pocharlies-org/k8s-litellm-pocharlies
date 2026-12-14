@@ -17456,13 +17456,14 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # INFRA-1783: surge 1 / maxUnavailable 0, como la celda de casa. Con maxSurge 0 el pod
-      # nuevo esperaba a que el viejo drenase sus 720 s (la antiafinidad contaba el pod en
-      # Terminating): el 14-12 la celda tardo 40+ min y sirvio dos versiones a la vez. El
-      # reparto por host lo hace ahora el topologySpread con matchLabelKeys, que solo cuenta
-      # los pods de la MISMA revision: el de surge cabe aunque los dos nodos tengan uno viejo.
+      # INFRA-1783: surge 1 para que el pod nuevo entre sin esperar al drenaje de 720 s
+      # cuando hay hueco (sauvage lo tiene), y maxUnavailable 1 porque atlantic va al 99 %
+      # de CPU pedida: con maxUnavailable 0 el pod que le toca a atlantic (reparto por
+      # revision) no cabe mientras el viejo siga alli, y el controlador no retira el viejo
+      # hasta que el nuevo este Ready. Medido 14-12 08:56Z: rollout muerto. El reparto por
+      # host es el topologySpread con matchLabelKeys (solo cuenta la MISMA revision).
       maxSurge: 1
-      maxUnavailable: 0
+      maxUnavailable: 1
   progressDeadlineSeconds: 600
   selector:
     matchLabels:
@@ -17847,9 +17848,10 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # INFRA-1783: surge 1 / maxUnavailable 0 con el mismo reparto por revision que litellm-ovh.
+      # INFRA-1783: surge 1 / maxUnavailable 1 y el mismo reparto por revision que litellm-ovh
+      # (atlantic sin CPU libre: con maxUnavailable 0 el rollout se queda muerto).
       maxSurge: 1
-      maxUnavailable: 0
+      maxUnavailable: 1
   progressDeadlineSeconds: 300
   selector:
     matchLabels:
