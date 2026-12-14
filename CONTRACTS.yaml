@@ -848,6 +848,12 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-1791 (2026-12-14), additive: the image's core (v1.115) builds the group menu
+      (/model_group/info, Codex catalog) from `model_info.reasoning_effort_levels`, not from
+      `supported_reasoning_efforts`; off-map deployments (local qwen, Alibaba) declared only
+      the old key and published no levels. Every non-chatgpt deployment now declares both
+      with the same value (tests/test_reasoning_effort_levels_twin_contract.py), and
+      alibaba-ds41f1017 publishes [none, high]: measured on/off only.
       INFRA-1036 (2026-10-30), additive: all seven ChatGPT chat aliases publish
       low, medium, high, xhigh, max, verified with 35 real API calls. The Codex
       catalog also lists ultra for some models, but upstream rejects it as an
