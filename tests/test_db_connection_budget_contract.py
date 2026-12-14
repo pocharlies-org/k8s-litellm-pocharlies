@@ -21,7 +21,9 @@ import yaml
 
 from manifest_docs import config_data
 
-K8S = Path(__file__).resolve().parents[1] / "k8s"
+ROOT = Path(__file__).resolve().parents[1]
+# k8s-canary/: el canario permanente usa el mismo rol (su BD litellm_canary vive en el mismo cluster).
+MANIFESTS = sorted((ROOT / "k8s").glob("*.yaml")) + sorted((ROOT / "k8s-canary").glob("*.yaml"))
 
 # k8s-infra databases/postgres-shared/cluster.yaml, rol `litellm`. Si alli cambia, aqui tambien.
 ROLE_CONNECTION_LIMIT = 100
@@ -32,7 +34,7 @@ MIGRATION_HEADROOM = 4
 
 
 def _deployments_with_litellm_role():
-    for path in sorted(K8S.glob("*.yaml")):
+    for path in MANIFESTS:
         for doc in yaml.safe_load_all(path.read_text()):
             if not doc or doc.get("kind") != "Deployment":
                 continue
@@ -63,7 +65,7 @@ def _pool_limit():
 
 def test_the_role_users_are_the_proxy_cells_and_the_canary():
     names = {d["metadata"]["name"] for d in _deployments_with_litellm_role()}
-    assert {"litellm", "litellm-ovh"} <= names, names
+    assert {"litellm", "litellm-ovh", "litellm-canary"} <= names, names
 
 
 def test_a_full_rollout_fits_the_role_connection_limit():
