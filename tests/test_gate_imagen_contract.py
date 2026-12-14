@@ -51,12 +51,17 @@ def test_the_canary_never_joins_the_production_service(tmp_path):
     assert deploy["spec"]["strategy"]["type"] == "Recreate"
 
 
-def test_the_render_id_follows_image_and_config(tmp_path):
+def test_the_render_id_follows_image_config_and_template(tmp_path):
     deploy, _ = _rendered(tmp_path)
     rid = deploy["spec"]["template"]["metadata"]["annotations"][render_canary.RENDER_ANNOTATION]
     image, config = render_canary.production((ROOT / "k8s/manifest.yaml").read_text())
-    assert rid == render_canary.render_id(image, config)
-    assert rid != render_canary.render_id(image, {**config, "config.yaml": config["config.yaml"] + "\n"})
+    template = render_canary._docs((ROOT / "k8s-canary/canary.yaml").read_text())
+    assert rid == render_canary.render_id(image, config, template)
+    assert rid != render_canary.render_id(image, {**config, "config.yaml": config["config.yaml"] + "\n"}, template)
+    # Solo la plantilla cambia (#454): el id tambien, o la espera pasa con el pod viejo.
+    deploy_t = render_canary._named(template, "Deployment", "litellm-canary")
+    deploy_t["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] = 31
+    assert rid != render_canary.render_id(image, config, template)
 
 
 def test_a_regression_is_only_what_production_passes_and_the_candidate_fails():
