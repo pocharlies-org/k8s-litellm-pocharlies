@@ -260,3 +260,20 @@ def test_alias_que_piensa_sigue_honrando_el_effort_del_cliente(hook):
     data = _run(hook, {"model": "qwen38-flash-next", "reasoning_effort": "high"},
                 "qwen38-flash-next")
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
+
+
+def test_output_config_effort_no_viaja_al_residente(hook):
+    """INFRA-1781: la base 1.115 convierte `output_config.effort` en `reasoning_effort=high`
+    y vLLM lo rechaza (400 «Unexpected reasoning effort high»). Medido en prod el 14-12."""
+    data = _run(hook, {"model": "qwen38-flash-next", "thinking": {"type": "adaptive"},
+                       "output_config": {"effort": "high"}}, "qwen38-flash-next")
+    assert "output_config" not in data and "thinking" not in data
+    data = _run(hook, {"model": "qwen38-flash-next",
+                       "output_config": {"effort": "high", "format": {"type": "json_schema"}}}, "qwen38-flash-next")
+    assert data["output_config"] == {"format": {"type": "json_schema"}}
+
+
+def test_output_config_de_un_alias_cloud_no_se_toca(hook):
+    data = _run(hook, {"model": "alibaba-q38-flash", "output_config": {"effort": "high"}},
+                "alibaba-q38-flash", backend="openai/qwen3.8-flash")
+    assert data["output_config"] == {"effort": "high"}

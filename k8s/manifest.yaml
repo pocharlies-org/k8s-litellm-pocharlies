@@ -7933,6 +7933,15 @@ data:
            una peticion de mas pensamiento, es una contradiccion.
         """
         try:
+            # INFRA-1781: la base 1.115 traduce `output_config.effort` (Claude Code con thinking
+            # adaptive) a `reasoning_effort`, y vLLM rechaza `high` con 400. La 1.106 lo ignoraba:
+            # en los residentes manda el nivel de este hook y el campo no viaja.
+            oc = data.get("output_config")
+            if (data.get("model") or "").strip() in THINKING_TIERS and isinstance(oc, dict) \
+                    and oc.pop("effort", None) is not None:
+                sampling_log.info("thinking: strip:output_config.effort alias=%s", requested_alias)
+                if not oc:
+                    data.pop("output_config", None)
             requested_tier = _client_thinking_tier(data)
             # 21-09-2026: en /v1/messages el cliente no manda `reasoning_effort`
             # sino `thinking` (dict Anthropic). Sin leerlo, el effort explicito
@@ -16067,7 +16076,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a2ded5ce4583
+        config.k8s.e-dani.com/revision: config-d826f38de487
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17125,7 +17134,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a2ded5ce4583
+        config.k8s.e-dani.com/revision: config-d826f38de487
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17457,7 +17466,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a2ded5ce4583
+        config.k8s.e-dani.com/revision: config-d826f38de487
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17839,7 +17848,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a2ded5ce4583
+        config.k8s.e-dani.com/revision: config-d826f38de487
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
