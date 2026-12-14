@@ -98,7 +98,8 @@ def test_the_matrix_covers_both_clients_and_the_four_backends():
     claude = {c.model for c in cases if c.client == "claude"}
     codex = {c.model for c in cases if c.client == "codex"}
     assert {"qwen38-flash-next", "alibaba-q38-flash", "gpt-6.2-sol"} <= claude & codex
-    assert any(m.startswith("claude-") for m in claude & codex)
+    assert any(m.startswith("claude-") for m in claude)
+    assert not any(m.startswith("claude-") for m in codex)   # Dani 14-12: Codex no usa claude-*
     # El caso del 14-12: Claude CLI con esfuerzo alto sobre el residente.
     assert any(c.client == "claude" and c.model == "qwen38-flash-next" and c.effort == "high" for c in cases)
     assert any(c.name == "tool_search" and c.max_turn_tokens for c in cases)
