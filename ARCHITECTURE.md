@@ -162,6 +162,16 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
   matriz queda como comentario en el PR. Un candidato en el canario a la vez (`concurrency: gate-imagen-canario`). La clave
   es `GATE_IMAGEN_KEY` (secreto de Actions, la escribe security). Nació del #446: la 1.115 rompió Claude CLI sobre qwen38
   con la CI en verde.
+  - **Check obligatorio**: el ruleset `gate-imagen-required` (id 29465460) exige en `main` el nombre exacto del job,
+    «gate-imagen (Claude CLI + Codex, canario vs produccion)», sin bypass. Renombrarlo sin tocar el ruleset bloquea todos los
+    PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
+    `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
+    corre y sale roja.
+  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
+    La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
+    puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.
 
 ## 8. Decisiones y trampas
 

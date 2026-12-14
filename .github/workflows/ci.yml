@@ -91,22 +91,19 @@ jobs:
   # y contra produccion (gate/run_gate.py). Rojo si algo que pasa en produccion falla en el
   # candidato. Un PR sin cambio de imagen lo pasa en verde sin desplegar nada. Solo PRs del
   # propio repo: los de un fork no tienen la clave ni escriben la rama.
-  gate-imagen:
-    name: gate-imagen (Claude CLI + Codex, canario vs produccion)
+  # Deteccion aparte: el grupo de concurrencia del canario solo lo toman los PRs que cambian
+  # la imagen. Con la deteccion dentro, cada PR del repo esperaba a la matriz en curso
+  # (~20 min) y, con tres en cola, GitHub cancelaba el pendiente: un check obligatorio
+  # cancelado bloquea el PR.
+  gate-imagen-cambio:
+    name: gate-imagen · cambia la imagen
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: arc-k8s
-    timeout-minutes: 90
-    # Un candidato en el canario a la vez; el siguiente espera, no cancela al que esta midiendo.
-    concurrency:
-      group: gate-imagen-canario
-      cancel-in-progress: false
+    timeout-minutes: 10
     permissions:
-      contents: write        # empuja el render a la rama gate/canary
-      pull-requests: write   # deja la matriz en el PR
-    env:
-      CLAUDE_CLI_VERSION: 2.1.346
-      CODEX_CLI_VERSION: 0.177.4
-      KUBECTL_VERSION: v1.36.2
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - name: Check out the PR head
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -123,10 +120,58 @@ jobs:
           set -euo pipefail
           python -m pip install --quiet --require-hashes --only-binary=:all: -r .github/requirements/litellm-contracts.txt
           git fetch --quiet origin "${{ github.base_ref }}"
-          echo "changed=$(python gate/render_canary.py --repo . --base-ref "origin/${{ github.base_ref }}" --changed)" >> "$GITHUB_OUTPUT"
+          # El detector sale de la rama base: un PR que cambia la imagen no puede editarlo para saltarse la puerta.
+          git show "origin/${{ github.base_ref }}:gate/render_canary.py" > "$RUNNER_TEMP/render_canary.py"
+          changed=$(python "$RUNNER_TEMP/render_canary.py" --repo . --base-ref "origin/${{ github.base_ref }}" --changed)
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" != true ]; then
+            echo "El PR no cambia la imagen del proxy; gate-imagen no despliega nada." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # CONTRACT de la rama: el `name:` de este job es el check obligatorio del ruleset
+  # gate-imagen-required (id 29465460) sobre main. Renombrarlo sin tocar el ruleset deja
+  # todos los PRs esperando un check que nunca llega. Saltado (sin cambio de imagen, o PR de
+  # un fork) cuenta como verde; si la deteccion falla, corre y sale rojo (falla cerrado).
+  gate-imagen:
+    name: gate-imagen (Claude CLI + Codex, canario vs produccion)
+    needs: gate-imagen-cambio
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (needs.gate-imagen-cambio.result != 'success' || needs.gate-imagen-cambio.outputs.changed == 'true')
+    runs-on: arc-k8s
+    timeout-minutes: 90
+    # Un candidato en el canario a la vez; el siguiente espera, no cancela al que esta midiendo.
+    concurrency:
+      group: gate-imagen-canario
+      cancel-in-progress: false
+    permissions:
+      contents: write        # empuja el render a la rama gate/canary
+      pull-requests: write   # deja la matriz en el PR
+    env:
+      CLAUDE_CLI_VERSION: 2.1.346
+      CODEX_CLI_VERSION: 0.177.4
+      KUBECTL_VERSION: v1.36.2
+    steps:
+      - name: The image detection must have run
+        if: needs.gate-imagen-cambio.result != 'success'
+        run: |
+          echo "La deteccion de cambio de imagen fallo (${{ needs.gate-imagen-cambio.result }}): la puerta no se da por pasada."
+          exit 1
+      - name: Check out the PR head
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install the gate dependencies
+        run: |
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r .github/requirements/litellm-contracts.txt
       - name: Render the candidate and push it to gate/canary
         id: render
-        if: steps.diff.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -149,7 +194,6 @@ jobs:
             git push --quiet "$remote" HEAD:refs/heads/gate/canary
           fi
       - name: Prepare kubectl with the runner identity
-        if: steps.diff.outputs.changed == 'true'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bin"
@@ -170,7 +214,6 @@ jobs:
           KC
           printf 'KUBECONFIG=%s\n' "$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
       - name: Wait for the canary to run the candidate
-        if: steps.diff.outputs.changed == 'true'
         run: |
           set -euo pipefail
           # ArgoCD lee la rama cada ~3 min; el watch despierta en cuanto la plantilla cambia.
@@ -178,19 +221,16 @@ jobs:
             --for=jsonpath='{.spec.template.metadata.annotations.gate\.k8s\.e-dani\.com/render}'="${{ steps.render.outputs.render }}"
           kubectl rollout status deploy/litellm-canary --timeout=1200s
       - name: Set up Node
-        if: steps.diff.outputs.changed == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
       - name: Install Claude CLI and Codex
-        if: steps.diff.outputs.changed == 'true'
         run: |
           set -euo pipefail
           npm install --global --no-fund --no-audit --prefix "$RUNNER_TEMP/cli" \
             "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" "@openai/codex@${CODEX_CLI_VERSION}"
           printf '%s\n' "$RUNNER_TEMP/cli/bin" >> "$GITHUB_PATH"
       - name: Run Claude CLI and Codex against canary and production
-        if: steps.diff.outputs.changed == 'true'
         env:
           GATE_IMAGEN_KEY: ${{ secrets.GATE_IMAGEN_KEY }}
         run: |
@@ -204,12 +244,9 @@ jobs:
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: Leave the matrix on the PR
-        if: always() && steps.diff.outputs.changed == 'true'
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ -f "$RUNNER_TEMP/comment.md" ] || exit 0
           gh pr comment "${{ github.event.pull_request.number }}" -R "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"
-      - name: No image change
-        if: steps.diff.outputs.changed != 'true'
-        run: echo "El PR no cambia la imagen del proxy; gate-imagen no despliega nada." >> "$GITHUB_STEP_SUMMARY"
