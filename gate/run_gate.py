@@ -185,6 +185,10 @@ def run_codex(case, base_url, key, tmp):
     env = _clean_env({"CODEX_HOME": str(home), "GATE_IMAGEN_KEY": key})
     codex = os.environ.get("GATE_CODEX_BIN", "codex")
     flags = ["--json", "--skip-git-repo-check"]
+    if case.mcp:
+        # En un proyecto sin confianza Codex arranca los MCP dentro de su sandbox, que no arranca en los pods
+        # de los runners (14-12, #451: «Herramientas MCP disponibles: ninguna»). El CODEX_HOME es temporal.
+        flags.append("--trust")
     if case.name != "cache":
         rc, text, errors, usage = _codex([codex, "exec", *flags, "--ephemeral", "-s", "read-only",
                                           "-C", str(work), "-m", case.model, case.prompt], env, work)
