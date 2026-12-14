@@ -47,6 +47,7 @@ si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
 La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
 jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
 `session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
+Un `server_is_overloaded` de OpenAI que llega antes de cualquier salida lo reintenta el propio proxy con la misma cuenta y modelo (`LITELLM_CODEX_CAPACITY_RETRY_ENABLED`, INFRA-1789; doc del fork `.github/fork-support/docs/codex-capacity-retry.md`); el que llega con salida ya enviada pasa a Codex, que sin retry-after no reintenta. Los alias `chatgpt/*` de texto aparcan 30 s (INFRA-1787).
 
 **Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos
 manuales de cada cuenta conectada sin enviar prompts, también si no está seleccionada. Un bloqueo en Valkey

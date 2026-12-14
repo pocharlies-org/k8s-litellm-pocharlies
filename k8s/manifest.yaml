@@ -16381,6 +16381,11 @@ spec:
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
             - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             - { name: CODEX_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
+            # INFRA-1789 (Dani 14-12): el fork reintenta en el proxy un `server_is_overloaded` de la
+            # suscripcion ChatGPT que llega antes de cualquier salida (misma cuenta y modelo, respeta el
+            # Retry-After de upstream; limites por defecto del fork). Lo de despues de la primera salida
+            # pasa tal cual. Doc: pocharlies-org/litellm .github/fork-support/docs/codex-capacity-retry.md
+            - { name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED, value: "true" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
             # DGX-1053: el provider no lanza nunca el device login (15 min esperando a un humano, el
             # pod no llegaba a Ready) ni escribe el token: lee la foto que deja el keeper en el volumen
@@ -17681,6 +17686,9 @@ spec:
           value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
         - name: CODEX_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        # INFRA-1789: igual que la celda de casa (ver allí).
+        - name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED
+          value: "true"
         - name: CHATGPT_TOKEN_DIR
           value: /var/run/chatgpt-oauth
         - name: STATICDUO_AUTH_READ_ONLY
