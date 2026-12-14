@@ -43,9 +43,9 @@ se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
-La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: `stamp_codex_session`
-copia ahí el id de conversación de Codex (`prompt_cache_key` o su cabecera `session_id`); sin él cada petición
-lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
+La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
+jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
+`session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
 
 **Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos
 manuales de cada cuenta conectada sin enviar prompts, también si no está seleccionada. Un bloqueo en Valkey
