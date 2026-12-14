@@ -36,6 +36,7 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 # Turno de Claude CLI con 300 herramientas diferidas: ~45k tokens si se difieren y 120k+ si el
 # proxy las mete en el prompt (14-12). El tope separa los dos casos con margen.
 MAX_TURN_TOKENS = 70_000
+CACHE_MIN = 0.5
 TIMEOUT_S = int(os.environ.get("GATE_CASE_TIMEOUT_S", "300"))
 # Falta de cupo del upstream (cuentas ChatGPT en cooldown, Alibaba saturado): no dice nada de la
 # imagen. Se reintenta una vez y, si sigue, el caso queda indeterminado, nunca como regresion
@@ -85,6 +86,11 @@ def cases():
         out.append(Case("codex", model, "basico", f"Responde solo con: {PONG}", PONG))
         # Sin caso de fichero: Codex lee con la shell y su sandbox (bwrap) no arranca en los pods de
         # los runners; la ida y vuelta de herramienta la prueba el MCP.
+        if model.startswith("gpt-"):
+            # Lo que trajo la 1.115 (#446): la sesion de Codex conserva su session_id hacia
+            # ChatGPT y el segundo turno sale de la cache. Turno + `exec resume`; el reanudado
+            # tiene que leer de cache al menos CACHE_MIN de su entrada.
+            out.append(Case("codex", model, "cache", f"Responde solo con: {PONG}", PONG))
         out.append(Case("codex", model, "mcp", "Llama a la herramienta gate_lookup y responde solo con lo que devuelva.",
                         TOKEN, mcp=True))
         out += [Case("codex", model, f"esfuerzo_{e}", f"Responde solo con: {PONG}", PONG, effort=e)
@@ -177,11 +183,31 @@ def run_codex(case, base_url, key, tmp):
                    f'args = ["{HERE / "mcp_stub.py"}", "20"]', 'default_tools_approval_mode = "approve"']
     (home / "config.toml").write_text("\n".join(config) + "\n")
     env = _clean_env({"CODEX_HOME": str(home), "GATE_IMAGEN_KEY": key})
-    cmd = [os.environ.get("GATE_CODEX_BIN", "codex"), "exec", "--json", "--skip-git-repo-check", "--ephemeral",
-           "-s", "read-only", "-C", str(work), "-m", case.model, case.prompt]
-    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT_S,
+    codex = os.environ.get("GATE_CODEX_BIN", "codex")
+    flags = ["--json", "--skip-git-repo-check"]
+    if case.name != "cache":
+        rc, text, errors, usage = _codex([codex, "exec", *flags, "--ephemeral", "-s", "read-only",
+                                          "-C", str(work), "-m", case.model, case.prompt], env, work)
+    else:
+        # El primer turno deja la sesion grabada; el reanudado lleva el mismo session_id.
+        rc, text, errors, usage = _codex([codex, "exec", *flags, "-s", "read-only", "-C", str(work),
+                                          "-m", case.model, case.prompt], env, work)
+        if rc == 0 and case.expect in text:
+            rc, text, errors, usage = _codex([codex, "exec", "resume", "--last", *flags, case.prompt],
+                                             env, work)
+            cached, total = usage.get("cached_input_tokens") or 0, usage.get("input_tokens") or 0
+            if rc == 0 and case.expect in text and cached < CACHE_MIN * total:
+                return False, f"cache {cached}/{total} en el turno reanudado (< {CACHE_MIN:.0%})", total
+    tokens = usage.get("input_tokens") or 0   # input_tokens ya incluye los cacheados
+    if case.expect in text and rc == 0:
+        return True, "", tokens
+    return False, (errors[-1] if errors else text.strip()[:240] or "sin respuesta"), tokens
+
+
+def _codex(cmd, env, cwd):
+    proc = subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT_S,
                           stdin=subprocess.DEVNULL)
-    texts, errors, tokens = [], [], 0
+    texts, errors, usage = [], [], {}
     for line in proc.stdout.splitlines():
         try:
             event = json.loads(line)
@@ -194,11 +220,9 @@ def run_codex(case, base_url, key, tmp):
             errors.append(json.dumps(event.get("error") or event.get("message") or event)[:240])
         if event.get("type") == "turn.completed":
             usage = event.get("usage") or {}
-            tokens = max(tokens, (usage.get("input_tokens") or 0) + (usage.get("cached_input_tokens") or 0))
-    text = "\n".join(texts)
-    if case.expect in text and proc.returncode == 0:
-        return True, "", tokens
-    return False, (errors[-1] if errors else text.strip()[:240] or proc.stderr.strip()[-240:]), tokens
+    if not errors and proc.returncode != 0:
+        errors.append(proc.stderr.strip()[-240:])
+    return proc.returncode, "\n".join(texts), errors, usage
 
 
 def _attempt(case, target, base_url, key):
