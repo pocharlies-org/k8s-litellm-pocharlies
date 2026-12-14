@@ -1,11 +1,3 @@
-# INFRA-1783 · CANARIO de la puerta gate-imagen (nacio temporal en INFRA-1781). Un pod sin trafico real:
-# sin la etiqueta litellm-proxy no entra en el Service litellm ni en los peers, solo le llega lo que
-# manda la puerta por litellm-canary:4000. Usa litellm_canary, una copia de la base sin SpendLogs: la
-# imagen candidata migra esa copia, nunca la de produccion.
-#
-# Este fichero es la PLANTILLA. Lo despliega la Application `litellm-canary` (k8s-gitops) desde la rama
-# `gate/canary`, que escribe el job gate-imagen de la CI con gate/render_canary.py: la imagen y el
-# litellm-config del PR (como ConfigMap `litellm-canary-config`). Nada de main lo despliega.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,6 +17,8 @@ spec:
     metadata:
       labels:
         app: litellm-canary
+      annotations:
+        gate.k8s.e-dani.com/render: 92c5064ed0cc7e54
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
@@ -74,7 +68,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-2c55d0270bd@sha256:5fd8f768ddcf98519fe26a31ecc431fa64be5d56973330d5d702da93d91fcc06
+        image: harbor.lan.e-dani.com/homelab/litellm@sha256:5fd8f768ddcf98519fe26a31ecc431fa64be5d56973330d5d702da93d91fcc06
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
