@@ -235,8 +235,12 @@ def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
     assert spread["matchLabelKeys"] == ["pod-template-hash"], (
         f"{dep}: sin matchLabelKeys el spread cuenta los pods viejos y el surge no cabe")
     ru = named("Deployment", dep)["spec"]["strategy"]["rollingUpdate"]
-    assert (ru["maxSurge"], ru["maxUnavailable"]) == (1, 0), (
-        f"{dep}: sin surge cada replica espera el drenaje de la anterior")
+    assert ru["maxSurge"] == 1, f"{dep}: sin surge cada replica espera el drenaje de la anterior"
+    # atlantic va al 99 % de CPU pedida: el pod nuevo que el reparto le asigna solo cabe
+    # cuando se va el viejo. Con maxUnavailable 0 el controlador nunca lo retira (medido
+    # 14-12 08:56Z, rollout muerto con los viejos aun con antiafinidad).
+    assert ru["maxUnavailable"] == 1, (
+        f"{dep}: con maxUnavailable 0 y un nodo sin hueco el rollout no termina nunca")
 
 
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():

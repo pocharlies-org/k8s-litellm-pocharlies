@@ -9,8 +9,9 @@ Service `litellm` (contrato `litellm.litellm.svc:4000`):
   afinidad sobreviva a rebautizar la maquina.
 - **Celda OVH** (`litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh`):
   `topology In [ovh, remote]` + `workload=cpu` y PDB. Los dos proxies llevan un
-  topologySpread por hostname que solo cuenta su revision (`matchLabelKeys: pod-template-hash`) y surge 1, para
-  que el pod nuevo no espere al drenaje del viejo (INFRA-1783). En regimen, una
+  topologySpread por hostname que solo cuenta su revision (`matchLabelKeys: pod-template-hash`), surge 1 para
+  que el pod nuevo no espere al drenaje del viejo cuando hay hueco, y `maxUnavailable: 1` porque `atlantic`
+  va al 99 % de CPU pedida y sin el el rollout no termina (INFRA-1783). En regimen, una
   replica en `atlantic` y otra en `sauvage`. Su salida a Internet pasa por
   `squid-ovh` (sus dos replicas en `atlantic`), que encadena `casa-egress` como
   padre y cae a directa: la identidad que ve la nube es la IP de casa, y con casa
