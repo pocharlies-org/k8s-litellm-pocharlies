@@ -247,6 +247,10 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+        # Los runners arc-k8s no traen gh (14-12, #451: «gh: command not found»): API REST con curl.
         run: |
           [ -f "$RUNNER_TEMP/comment.md" ] || exit 0
-          gh pr comment "${{ github.event.pull_request.number }}" -R "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"
+          python -c 'import json,sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
+          curl -fsS -X POST -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+            --data-binary "@$RUNNER_TEMP/comment.json" -o /dev/null
