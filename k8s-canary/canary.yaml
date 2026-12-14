@@ -21,7 +21,7 @@ spec:
         gate.k8s.e-dani.com/render: 2ea2a9bcfc388b3c
     spec:
       enableServiceLinks: false
-      terminationGracePeriodSeconds: 720
+      terminationGracePeriodSeconds: 30
       tolerations:
       - key: pool
         operator: Equal
@@ -105,7 +105,7 @@ spec:
         - name: LITELLM_ACTIVE_STALE_AFTER_SEC
           value: '900'
         - name: LITELLM_DRAIN_TIMEOUT_SEC
-          value: '660'
+          value: '20'
         - name: COMPUTE_MODE_URL
           value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
