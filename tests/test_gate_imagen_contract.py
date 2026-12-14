@@ -64,6 +64,22 @@ def test_the_render_id_follows_image_config_and_template(tmp_path):
     assert rid != render_canary.render_id(image, config, template)
 
 
+def test_the_render_id_holds_when_the_pr_changes_the_image(tmp_path):
+    # El gate existe para los PR que cambian la imagen (#451): el id no puede depender de
+    # que la imagen de la plantilla coincida con la de produccion.
+    repo = tmp_path / "repo"
+    (repo / "k8s").mkdir(parents=True)
+    (repo / "k8s-canary").mkdir()
+    image, config = render_canary.production((ROOT / "k8s/manifest.yaml").read_text())
+    new = "harbor.lan.e-dani.com/homelab/litellm@sha256:" + "0" * 64
+    (repo / "k8s/manifest.yaml").write_text((ROOT / "k8s/manifest.yaml").read_text().replace(image, new))
+    (repo / "k8s-canary/canary.yaml").write_text((ROOT / "k8s-canary/canary.yaml").read_text())
+    got_image, rid = render_canary.render(repo, tmp_path / "out")
+    template = render_canary._docs((ROOT / "k8s-canary/canary.yaml").read_text())
+    assert got_image == new
+    assert rid == render_canary.render_id(new, config, template)
+
+
 def test_a_regression_is_only_what_production_passes_and_the_candidate_fails():
     case = run_gate.Case("claude", "qwen38-flash-next", "esfuerzo_high", "p", "PONG")
     r = lambda target, ok: run_gate.Result(case, target, ok, "" if ok else "400", 1.0)
