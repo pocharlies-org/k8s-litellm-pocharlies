@@ -43,9 +43,10 @@ MANIFEST = Path(__file__).resolve().parent.parent / "k8s" / "manifest.yaml"
 
 WANT_FN = {"_apply_thinking_tier", "_client_thinking_tier",
            "_reasoning_effort_value", "_anthropic_thinking_tier",
-           "_family_of_alias", "_is_structured_output", "_has_tools"}
+           "_family_of_alias", "_is_structured_output", "_has_tools",
+           "_default_thinking_off"}
 WANT_CONST = {"THINKING_TIERS", "THINKING_KWARGS", "CLIENT_EFFORT_TIERS",
-              "FAMILY_SAMPLING"}
+              "FAMILY_SAMPLING", "THINKING_OFF_KEY_ALIASES", "THINKING_OFF_OWU_TASKS"}
 
 SCHEMA = {"type": "json_schema", "json_schema": {"name": "x", "schema": {}}}
 
@@ -234,25 +235,34 @@ def test_cliente_con_ctk_propio_manda_pero_no_deja_thinking(hook):
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "medium"}
 
 
-@pytest.mark.parametrize("alias", ["qwen38-off", "qwen38-u-off"])
-@pytest.mark.parametrize("body", [
-    {"reasoning_effort": "high"},
-    {"reasoning_effort": "xhigh"},
-    {"reasoning_effort": "low"},
-    {"reasoning_effort": "minimal"},
-    {"extra_body": {"reasoning_effort": "max"}},
-    {"thinking": {"type": "enabled", "budget_tokens": 12000}},
-])
-def test_alias_apagado_no_piensa_aunque_el_cliente_lo_pida(hook, alias, body):
-    """23-09-2026: `qwen38-off`/`qwen38-u-off` son el residente SIN pensar, y
-    ningun effort del cliente los enciende: se traduce a off y el crudo no viaja.
-    El hook reescribe data["model"] al residente; el alias pedido llega aparte."""
-    data = _run(hook, {"model": "qwen38-flash-next", **{k: (dict(v) if isinstance(v, dict) else v)
-                                                        for k, v in body.items()}}, alias)
+@pytest.mark.parametrize("alias", ["qwen38-flash-next", "qwen38-flash-next-uncensored"])
+def test_reasoning_effort_none_apaga_el_pensar(hook, alias):
+    """INFRA-1798: retirados `qwen38-off`/`qwen38-u-off`, no pensar se pide con
+    `reasoning_effort: none` sobre el residente (o su alias `local-flash*`)."""
+    data = _run(hook, {"model": alias, "reasoning_effort": "none"}, alias)
     assert _ctk(data) == {"enable_thinking": False}
     assert "reasoning_effort" not in data
-    assert "reasoning_effort" not in (data.get("extra_body") or {})
-    assert "thinking" not in data
+
+
+def _default_off(hook, body, key="open-webui-v3", task=None):
+    data = {"model": "qwen38-flash-next", **body}
+    if task is not None:
+        data["proxy_server_request"] = {"headers": {"x-openwebui-task": task}}
+    hook._default_thinking_off(data, key)
+    return _run(hook, data, "qwen38-flash-next")
+
+
+def test_aurora_y_la_compactacion_no_piensan_por_defecto(hook):
+    """INFRA-1798: los dos clientes de `qwen38-off` que no saben mandar el effort."""
+    assert _ctk(_default_off(hook, {}, key="aurora-rca")) == {"enable_thinking": False}
+    assert _ctk(_default_off(hook, {}, task="context_compaction")) == {"enable_thinking": False}
+
+
+def test_el_resto_sigue_pensando_y_el_effort_explicito_manda(hook):
+    assert _ctk(_default_off(hook, {}, task="title_generation"))["enable_thinking"] is True
+    assert _ctk(_default_off(hook, {}))["enable_thinking"] is True
+    pide = _default_off(hook, {"reasoning_effort": "high"}, key="aurora-rca")
+    assert _ctk(pide) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
 
 
 def test_alias_que_piensa_sigue_honrando_el_effort_del_cliente(hook):

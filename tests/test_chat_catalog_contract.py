@@ -1,4 +1,9 @@
-"""El catalogo de chat.e-dani.com son CUATRO perfiles, y no se puede corromper.
+"""Los perfiles del residente que piden los clientes, y no se pueden corromper.
+
+INFRA-1798 (15-12-2026, Dani): los clientes piden `local-flash` / `local-flash-uncensored`
+(alias de grupo de los dos nombres del residente, ver test_local_model_alias_contract) y se
+RETIRAN `qwen38-off` / `qwen38-u-off`; pensar se apaga con `reasoning_effort: none`. Lo que
+sigue de OWU-50 abajo es la historia: hoy quedan los dos nombres del residente.
 
 OWU-50 (21-09-2026). Open WebUI deja de inventarse el catalogo: expone los alias
 que declara ESTE manifest. Con `model_ids` en la conexion de chat, lo que ve Dani
@@ -34,14 +39,9 @@ MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 PERFILES = {
     "qwen38-flash-next": "low",
     "qwen38-flash-next-uncensored": "low",
-    "qwen38-off": "off",
-    "qwen38-u-off": "off",
 }
-# Los dos unicos que el hook REESCRIBE (los nombres del residente no necesitan
-# reescritura: ya son el residente).
-REESCRITOS = ("qwen38-off", "qwen38-u-off")
-CENSURADOS = ("qwen38-off",)
-ABLITERADOS = ("qwen38-u-off",)
+# INFRA-1798: lapida de los perfiles sin pensar. No vuelven al model_list, al router ni al hook.
+RETIRADOS_SIN_PENSAR = ("qwen38-off", "qwen38-u-off")
 # Los cuatro nombres viejos del renombrado del 22-09. El puente caduco el
 # 26-09 (spend logs 19..26-09: 13 peticiones, 0 con exito): no deben volver ni
 # al model_list ni a `model_group_alias` ni al hook. Su ausencia es el contrato.
@@ -95,17 +95,28 @@ def hook():
     return mod
 
 
-def test_los_cuatro_perfiles_estan_publicados_en_el_model_list(config):
+def test_los_perfiles_estan_publicados_en_el_model_list(config):
     """Publicados de verdad: un alias de `model_group_alias` no sale en /v1/models."""
     publicados = {e["model_name"] for e in config["model_list"]}
     faltan = sorted(set(PERFILES) - publicados)
     assert not faltan, f"Open WebUI dejaria de ofrecer {faltan}: {sorted(PERFILES)}"
-    reaparecen = sorted(v for v in VIEJOS_RETIRADOS if v in publicados)
+    reaparecen = sorted(v for v in VIEJOS_RETIRADOS + RETIRADOS_SIN_PENSAR if v in publicados)
     assert not reaparecen, f"un nombre retirado volvio al model_list: {reaparecen}"
 
 
+def test_los_perfiles_sin_pensar_quedaron_retirados_en_router_y_hook(config, hook):
+    """INFRA-1798: ni alias del router ni entrada de las tablas del hook (sin ellos, una entrada
+    huerfana en THINKING_TIERS o CAPABILITY_CHAINS describe una superficie que no existe)."""
+    puente = (config.get("router_settings") or {}).get("model_group_alias") or {}
+    assert not set(RETIRADOS_SIN_PENSAR) & (set(puente) | set(puente.values()))
+    for tabla in ("THINKING_TIERS", "CAPABILITY_CHAINS", "TOOLING_PROFILE_ALIASES",
+                  "TOOLING_UNCENSORED_ALIASES", "UNCENSORED_GATED_ALIASES"):
+        quedan = set(RETIRADOS_SIN_PENSAR) & set(getattr(hook, tabla))
+        assert not quedan, f"{tabla} todavia nombra {sorted(quedan)}"
+
+
 def test_cada_perfile_mantiene_su_nivel_de_pensamiento(hook):
-    """Los `-off` sin pensar y los que piensan en `low`.
+    """Los que piensan, en `low`.
 
     Sin entrada en THINKING_TIERS no hay "sin pensar": hay default del SERVIDOR, y
     el chat template de Qwen3.8-Flash-Next arranca en xhigh (medido 31-08: content
@@ -136,8 +147,8 @@ def fallbacks(config):
     Ahi vive el fallback de verdad, no en `TOOLING_FALLBACKS` del hook — esa cadena
     esta en `()` desde que la red se declaro en el router. Y la clave es el nombre
     DIRECTO del residente, porque el hook reescribe el alias ANTES de enrutar: pedir
-    `qwen38-off` acaba pidiendo `qwen38-flash-next`, y esa es la clave que mira
-    LiteLLM. Eso es lo que hace que los cuatro perfiles hereden la red (o se queden
+    `local-flash` acaba pidiendo `qwen38-flash-next`, y esa es la clave que mira
+    LiteLLM. Eso es lo que hace que los perfiles hereden la red (o se queden
     sin ella) sin declararla ellos.
     """
     tabla = {}
@@ -158,8 +169,6 @@ def test_los_censurados_ya_no_tienen_red_de_nube(hook, fallbacks):
     veces. Lo que sigue pudiendo mover una sesion a Alibaba es la cadena de capacidad del
     `session_router` (valvula, presupuesto KV, re-bind), con su interruptor del panel.
     """
-    for alias in CENSURADOS:
-        assert alias in hook.CAPABILITY_CHAINS, alias
     destino = hook.TOOLING_MODE_TARGETS["llm-tp"]
     assert not fallbacks.get(destino), (
         f"{destino} tiene arista a la nube ({fallbacks[destino]}): DGX-2205 la quito a "
@@ -174,8 +183,6 @@ def test_los_abliterados_siguen_sin_red(hook, fallbacks):
     Se comprueba en los dos sitios donde se puede colar: la cadena del hook y la
     tabla del router, por el nombre directo al que reescribe el alias.
     """
-    for alias in ABLITERADOS:
-        assert hook.CAPABILITY_CHAINS[alias]["fallbacks"] == (), alias
     for destino in hook.TOOLING_UNCENSORED_MODE_TARGETS.values():
         assert not fallbacks.get(destino), f"{destino} tiene red y no deberia"
 
@@ -183,13 +190,9 @@ def test_los_abliterados_siguen_sin_red(hook, fallbacks):
 def test_los_abliterados_estan_detras_de_la_puerta_de_keys(hook):
     """Un nombre uncensored fuera del gate no pasa por el control: es abrir la
     ablacion a cualquier key por la puerta de atras."""
-    for alias in ABLITERADOS:
-        assert alias in hook.TOOLING_UNCENSORED_ALIASES, alias
     # el nombre directo del residente abliterado entra al gate por ser destino de
     # TOOLING_UNCENSORED_MODE_TARGETS, no por estar en el conjunto de perfiles
     assert "qwen38-flash-next-uncensored" in hook.UNCENSORED_GATED_ALIASES
-    for alias in ABLITERADOS:
-        assert alias in hook.UNCENSORED_GATED_ALIASES, alias
 
 
 def test_el_puente_q38_flash_quedo_borrado_en_los_dos_sitios(config):
@@ -228,12 +231,3 @@ def test_el_puente_q38_flash_quedo_borrado_en_los_dos_sitios(config):
         and isinstance(node.value, str) and node.value in VIEJOS_RETIRADOS
     )
     assert not viejos_en_hook, f"nombres viejos literales en el hook: {viejos_en_hook}"
-
-
-def test_los_reescritos_son_reescritos_al_residente_vivo(hook):
-    """Sin entrada en CAPABILITY_CHAINS la reescritura esta MUERTA: sale al pool
-    sin `cache_salt` y contesta el residente equivocado con HTTP 200."""
-    for alias in REESCRITOS:
-        assert alias in hook.CAPABILITY_CHAINS, alias
-    for alias in CENSURADOS:
-        assert alias in hook.TOOLING_PROFILE_ALIASES, alias
