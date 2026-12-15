@@ -347,8 +347,8 @@ spec:
             - name: keeper
               image: python:3.12-slim
               command: ["python3", "-I", "/keeper/chatgpt_token_keeper.py"]
-              env:
-                - { name: CLOUDBLUE_SEED, value: /cloudblue/auth.json }
+              # 15-12 (Dani): la cuenta Codex cloudblue fuera de LiteLLM (OpenAI la tiene limitada; ni
+              # ChatGPT web carga). Sin CLOUDBLUE_SEED el keeper no la renueva ni la recrea en el Secret.
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -356,14 +356,11 @@ spec:
               volumeMounts:
                 - { name: keeper, mountPath: /keeper, readOnly: true }
                 - { name: seed, mountPath: /seed, readOnly: true }
-                - { name: cloudblue, mountPath: /cloudblue, readOnly: true }
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { memory: 128Mi }
           volumes:
             - name: keeper
               configMap: { name: chatgpt-token-keeper }
-            - name: cloudblue
-              secret: { secretName: litellm-chatgpt-cloudblue-oauth, defaultMode: 0444, optional: true }
             - name: seed
               secret: { secretName: litellm-chatgpt-oauth, defaultMode: 0444 }
