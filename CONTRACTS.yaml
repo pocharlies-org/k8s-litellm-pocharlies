@@ -869,7 +869,7 @@ contracts:
       `supported_reasoning_efforts`; off-map deployments (local qwen, Alibaba) declared only
       the old key and published no levels. Every non-chatgpt deployment now declares both
       with the same value (tests/test_reasoning_effort_levels_twin_contract.py), and
-      alibaba-ds41f1017 publishes [none, high]: measured on/off only.
+      alibaba-ds41f1017 publishes [none, high]: measured on/off only (DGX-2249, 2026-12-15: the alias is now alibaba-ds41f1214, same levels, measured again).
       INFRA-1036 (2026-10-30), additive: all seven ChatGPT chat aliases publish
       low, medium, high, xhigh, max, verified with 35 real API calls. The Codex
       catalog also lists ultra for some models, but upstream rejects it as an
@@ -2016,6 +2016,9 @@ contracts:
       `deepseek-v4.1-flash-1017`) con los tres precios de su familia
       `alibaba-dsv41-fl`; la k del pack no cambia y ningun literal de la
       superficie se renombra: sin .vN+1.
+      2026-12-15 (DGX-2249): `alibaba-ds41f1017` sustituido por `alibaba-ds41f1214`
+      (upstream `deepseek-v4.1-flash-1214`), mismos tres precios; el alias es un valor
+      de model_name, no un literal de esta superficie: sin .vN+1.
       2026-11-11 (DGX-1551): publicado `alibaba-q4-max` (upstream
       `qwen4-max-preview`, la gama alta del plan) con los tres precios de su
       familia `alibaba-q38-max`; `qwen3.8-max` sigue servido como
