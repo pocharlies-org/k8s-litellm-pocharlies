@@ -48,15 +48,6 @@ ALIAS_LOCALES = {
     # model_list (perfil `creative` retirado el 21-09, Deployment a 0 replicas).
     "tooling",
     "tooling-uncensored",
-    # 21-09 (OWU-50): los cuatro perfiles de chat. La decision de "ve o no" no se
-    # toma aqui, se HEREDA: reutilizan las anclas `tooling_pool_params` /
-    # `tooling_pool_info`, asi que declaran `supports_vision: true` igual que los dos
-    # nombres de capacidad en los que se basan — y en los dos perfiles el residente
-    # lo declara (qwen38-flash-next). Si algun dia uno de los cuatro
-    # deja de compartir ancla, esta linea pasa a ser una decision propia y hay que
-    # medirla, no suponerla.
-    "qwen38-off",
-    "qwen38-u-off",
     # 13-10-2026 (DGX-874): el alias del clasificador de correo. Misma decision
     # heredada: su `model_info` sale por ancla del residente (`qwen38_resident_info`),
     # asi que declara `supports_vision: true` como el. Es un alias de TEXTO (el

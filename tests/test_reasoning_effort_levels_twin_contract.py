@@ -43,5 +43,5 @@ def test_off_map_groups_publish_levels():
         for dep in _model_list()
         if (dep.get("model_info") or {}).get("reasoning_effort_levels")
     }
-    for name in ("qwen38-flash-next", "tooling", "qwen38-off", "alibaba-q38-flash", "alibaba-ds41f1214"):
+    for name in ("qwen38-flash-next", "tooling", "alibaba-q38-flash", "alibaba-ds41f1214"):
         assert name in published, name

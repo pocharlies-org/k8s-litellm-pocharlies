@@ -300,7 +300,7 @@ contracts:
       DGX-1147 (2026-10-20, Dani): la familia residente NUNCA aparca en el Router
       (`cooldown_time: 0` y `allowed_fails_policy` a 1e9 en cada tipo de excepcion, ancla
       `&resident_never_cools`: cuatro `-tpN`, `correo-clasificador` y los perfiles
-      `tooling*`, `qwen38-off`, `qwen38-u-off`). Sustituye al 360 s de DGX-1146: el OOM del
+      `tooling*`; `qwen38-off`/`qwen38-u-off` retirados en INFRA-1798). Sustituye al 360 s de DGX-1146: el OOM del
       20-10 tumbo el TP=2, que volvio solo en ~220 s, y quedo aparcado 15 min con Alibaba en
       429. Un motor caido sale de la rotacion solo por `live_backends` (/metrics mudo) y sus
       sesiones mudan por este filtro. Clave y valor del pin sin cambios; cambia cuando una
@@ -901,8 +901,8 @@ contracts:
       options. They are withdrawn from the menu only — clients that still SEND
       high/max keep being translated (CLIENT_EFFORT_TIERS), so no sender breaks.
       Same recipe for `tooling`/`tooling-uncensored` since 2026-09-23. The
-      thinking-off aliases `qwen38-off`/`qwen38-u-off` advertise only [none]
-      and the hook forces them off whatever effort the client sends.
+      thinking-off aliases `qwen38-off`/`qwen38-u-off` were retired on
+      2026-12-15 (INFRA-1798): not thinking is `reasoning_effort: none`.
       Cloud aliases carry the provider's own ladder, not ours: since 2026-10-12
       (DGX-842) `alibaba-q38-max` and `alibaba-q38-flash` advertise Model Studio's
       published recipe [none, low, medium, xhigh] — the provider maps `minimal` to
@@ -918,7 +918,7 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
-      Routing promise of the local capability aliases (`tooling`, `qwen38-off`
+      Routing promise of the local capability aliases (`tooling`
       and the censored chat profiles in CAPABILITY_CHAINS) towards every keyed
       client (Hermes, Jarvis, Open WebUI, opencode, the voice gateway...).
       Since 2026-09-24 (Dani, DGX-366): when NO local resident is Ready
@@ -1080,8 +1080,8 @@ contracts:
       row on this route at all. Pinned by
       tests/test_prompt_walk_type_property_contract.py.
       Since 2026-10-05 (DGX-587) each resident entry (qwen38-flash-next, -uncensored and
-      the tooling anchor: tooling, tooling-uncensored, qwen38-off, qwen38-u-off — six
-      semaphores) admits 4 in flight per pod (8 across the 2 replicas): a request over
+      the tooling anchor: tooling, tooling-uncensored — four semaphores since
+      INFRA-1798 retired qwen38-off/qwen38-u-off) admits 4 in flight per pod (8 across the 2 replicas): a request over
       that waits in LiteLLM's per-deployment semaphore before reaching the engine, so
       it shows here with no `ttft_ms` (queue phase) longer than before. No field change. Since 2026-10-05 (DGX-589) each row also carries the additive `priority`: the vLLM priority apply_priority stamped in extra_body (int; null = no priority, i.e. 0, or a non-resident destination). The /inferencia panel orders its estimated engine queue with it (lower first, then oldest). Pinned by tests/test_active_request_priority_contract.py.
       Since 2026-10-15 (DGX-924) no field or value changed: `server_id` is stamped when

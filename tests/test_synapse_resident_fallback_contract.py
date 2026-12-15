@@ -63,7 +63,7 @@ def test_la_unica_excepcion_de_synapse_es_el_alias_del_clasificador(hook):  # no
 
 @pytest.mark.parametrize(
     "model",
-    [RESIDENTE, "tooling", "qwen38-off", f"{RESIDENTE}-uncensored", "tooling-uncensored", "", NUBE],
+    [RESIDENTE, "tooling", "local-flash", f"{RESIDENTE}-uncensored", "tooling-uncensored", "", NUBE],
 )
 def test_synapse_con_cualquier_otro_modelo_sigue_sellada(hook, model):  # noqa: F811
     request, disabled = _policy(hook, "synapse", {"model": model})

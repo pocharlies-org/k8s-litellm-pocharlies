@@ -222,16 +222,3 @@ def test_tooling_publica_la_receta_oficial_del_residente():
     assert list(_model_info("tooling")["supported_reasoning_efforts"]) == [
         "none", "low", "medium", "xhigh",
     ]
-
-
-@pytest.mark.parametrize("alias", ["qwen38-off", "qwen38-u-off"])
-def test_los_alias_apagados_solo_ofrecen_none(alias):
-    """23-09-2026: heredaban la escalera de `tooling` por el ancla y el picker les
-    ofrecia High/Xhigh. El menu se pisa a [none] (no vacio: Hermes lee "sin
-    declaracion" como escalera completa), y el resto del ancla se sigue heredando."""
-    info = _model_info(alias)
-    assert list(info["supported_reasoning_efforts"]) == ["none"]
-    tooling = _model_info("tooling")
-    for campo in ("supports_vision", "supports_function_calling", "backend",
-                  "disable_background_health_check", "max_input_tokens"):
-        assert info.get(campo) == tooling.get(campo), f"{alias} dejo de heredar {campo}"

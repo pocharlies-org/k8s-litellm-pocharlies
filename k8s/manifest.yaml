@@ -546,7 +546,7 @@ data:
         # shortcut: bajar de 600 solo despues de medir el TTFT real (criterio 5 de DGX-2205).
         stream_timeout: 600
         # 05-10-2026 (DGX-587, Dani): 8 -> 4 aquí, en qwen38-flash-next-uncensored y en el anchor de tooling (que
-        # comparten tooling, tooling-uncensored, qwen38-off y qwen38-u-off: seis entradas, cada una con SU
+        # comparten tooling y tooling-uncensored: cuatro entradas desde INFRA-1798, cada una con SU
         # semáforo). El semáforo es por deployment y por POD (el router no usa Redis para esto): con 2 réplicas,
         # 4 por pod son 8 por entrada. Antes, 16 por entrada y nunca se llenaba, así que un cliente podía
         # acaparar el residente (16 ranuras). Lo que pase ESPERA aquí (encola, no rechaza; su espera no cuenta
@@ -1044,45 +1044,9 @@ data:
     - model_name: tooling-uncensored
       litellm_params: *tooling_pool_params
       model_info: *tooling_pool_info
-    # ── OWU-50: los cuatro perfiles de chat (21-09-2026, decisión de Dani) ───────
-    #
-    # DOS CAPACIDADES, DOS NIVELES, CUATRO NOMBRES QUE SE LEEN SOLOS
-    # (renombrado 22-09-2026 a pedido del owner: los nombres viejos `q38-flash*`
-    # duplicaban el residente sin decir qué era cada uno). La matriz:
-    #   `qwen38-flash-next` / `qwen38-flash-next-uncensored` -> el residente
-    #       (censurado / abliterado) PENSANDO (tier low).
-    #   `qwen38-off` / `qwen38-u-off` -> EL MISMO residente con el
-    #       pensamiento APAGADO.
-    # El nivel no se declara aquí: vive en THINKING_TIERS, que es la tabla que el
-    # plugin `litellm-thinking-profile` ya usa para ponerlo por alias pedido. Aquí
-    # solo se declaran los nombres y a qué pool apuntan. Los cuatro nombres viejos
-    # siguen vivos como puente en model_group_alias, con su caducidad.
-    #
-    # POR QUE ALIASES REALES Y NO PARÁMETROS DE OPEN WEBUI. Open WebUI guarda los
-    # parámetros por modelo en su BD y son propiedad de UNA cuenta: eso es justo lo
-    # que produce que cada cuenta vea una cosa (OWU-50). Un perfil que vive en la BD
-    # de un cliente no es GitOps. Declararlos aquí los pone en el único sitio que ya
-    # es versionado, testeado y que decide quién es el residente.
-    #
-    # Reutilizan las anclas de `tooling`/`tooling-uncensored` a propósito: los flags
-    # de visión, timeouts y admisión los posee una sola vez cada capacidad. Copiar y
-    # pegar esos bloques es la forma exacta en que dos nombres dejan de significar
-    # lo mismo. El hook reescribe el nombre al residente vivo antes de enrutar
-    # (TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS), así que estos cuatro
-    # siguen al residente del perfil `llm-tp` sin que nadie toque Open WebUI.
-    #
-    # OJO — HAY UN SEGUNDO SITIO, Y NO ES ESTE FICHERO. Cada key de LiteLLM lleva su
-    # propia allowlist de modelos (`models` de la key, en la Postgres de LiteLLM), y
-    # el control va ANTES que este manifiesto: medir `tooling-uncensored` con la key
-    # de chat da 403 «key not allowed to access model» aunque el gate del hook esté
-    # abierto (medido 21-09; la prueba de que el gate sí está abierto es que
-    # `qwen38-flash-next-uncensored`, que sí está en la lista de la key, contesta
-    # 200). La key de chat se llama `open-webui-v3` y hoy solo conoce los nombres con
-    # los que nació, así que añadir un alias aquí NO lo hace alcanzable: hay que
-    # añadirlo también a la key. Se hace a mano en H1 y queda como deuda: OWU-52
-    # (reconciliador) es quien tiene que dejar de mirar solo el catálogo de Open WebUI
-    # y poseer también el `models` de las keys, o cada alias nuevo morirá en un 403
-    # que parece un problema de routing y no lo es.
+    # INFRA-1798 (15-12-2026, Dani: «sí, retíralos»): RETIRADOS `qwen38-off` / `qwen38-u-off`, los
+    # perfiles del residente con el pensamiento apagado (OWU-50). Sus clientes piden `local-flash` /
+    # `local-flash-uncensored` con `reasoning_effort: none`, que el hook ya traduce a pensamiento apagado.
     #
     # 03-10-2026 (INFRA-431): operación sobre la BBDD de dos keys, sin tocar este
     # manifiesto ni el perfil de los Sparks. Aurora y los steps LLM de Keep pasan a
@@ -1108,26 +1072,6 @@ data:
     # `alibaba-q38-flash` a las keys. Quedan en `aurora-rca` los alias muertos
     # `qwen35-4b`/`qwen3.5-4b` (retirados del model_list el 14-09): se conservan tal
     # cual por no perder nada; su limpieza es otra cosa.
-    #
-    # 23-09-2026: el ancla de info se sigue heredando (vision, admision, health
-    # check), pero el MENU de esfuerzo se pisa a [none]. Heredado, estos dos
-    # anunciaban la escalera entera de `tooling` y opencode/Hermes ofrecian High
-    # o Xhigh en un alias cuyo nombre dice "apagado". Con [none] el picker solo
-    # ofrece lo que el alias es, y el hook (_apply_thinking_tier) lo sostiene:
-    # cualquier effort que llegue se traduce a off. `none` y no la lista vacia:
-    # Hermes lee "sin declaracion" como "escalera completa de upstream".
-    - model_name: qwen38-off
-      litellm_params: *tooling_pool_params
-      model_info:
-        <<: *tooling_pool_info
-        supported_reasoning_efforts: [none]
-        reasoning_effort_levels: [none]
-    - model_name: qwen38-u-off
-      litellm_params: *tooling_pool_params
-      model_info:
-        <<: *tooling_pool_info
-        supported_reasoning_efforts: [none]
-        reasoning_effort_levels: [none]
     # ── RETIRADOS 2026-08-10: `deepseek-v4-flash-openclaw` y `-opencode` ────────
     #
     # Eran dos entradas estaticas con el sampling de DeepSeek ya puesto, una por
@@ -4234,7 +4178,7 @@ data:
     # cómputo los trate como locales; un alias fuera de aquí se enrutaría por su
     # `api_base` fijo y dejaría de seguir al residente del perfil.
     TOOLING_PROFILE_ALIASES = frozenset({
-        "tooling", "qwen38-off",
+        "tooling",
     })
 
     # `tooling-uncensored` significa lo mismo que `tooling` —el residente del perfil
@@ -4265,7 +4209,7 @@ data:
     # anadir los nombres sin anadirlos aqui seria abrir la ablacion a cualquier key
     # por la puerta de atras.
     TOOLING_UNCENSORED_ALIASES = frozenset({
-        "tooling-uncensored", "qwen38-u-off",
+        "tooling-uncensored",
     })
 
     # INFRA-1798 (15-12-2026, Dani): los nombres ABSTRACTOS del residente local, pareja del
@@ -6693,8 +6637,6 @@ data:
         # va con `fallbacks` VACIO por el motivo de arriba: si cayera a una ruta
         # censurada contestarian censurado a quien pidio lo contrario, con 200 y sin
         # aviso. Lo mismo que ya decide #101 para `tooling-uncensored`.
-        "qwen38-off": {"model": "qwen38-off", "fallbacks": TOOLING_FALLBACKS},
-        "qwen38-u-off": {"model": "qwen38-u-off", "fallbacks": ()},
     }
     # ── Desvio de VISION (2026-08-11) ───────────────────────────────────────────
     #
@@ -7252,7 +7194,6 @@ data:
         # `tooling`: estos cuatro reciben temperature 1.0 / top_p 0.95 de la familia
         # y pierden top_k/min_p/penalties. Con salida estructurada manda el cliente.
         "qwen38-flash-next-uncensored",
-        "qwen38-off", "qwen38-u-off",
     })
 
     # ── Nivel de pensamiento por ALIAS (2026-08-10) ─────────────────────────────
@@ -7346,8 +7287,6 @@ data:
         # defecto. No se le pone nivel aqui porque OpenClaw lo usa tal cual y
         # cambiarle el default es otra decision.
         "qwen38-flash-next-uncensored": "low",
-        "qwen38-off": "off",
-        "qwen38-u-off": "off",
     }
     # `/effort` de OpenClaw, que viaja como `reasoning_effort` de primer nivel.
     #
@@ -10259,7 +10198,7 @@ data:
     # se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
     # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
     UNCENSORED_ALIASES = frozenset({
-        "tooling-uncensored", "qwen38-u-off",
+        "tooling-uncensored",
     })
     UNCENSORED_SUFFIX = "-uncensored"
 
@@ -16267,7 +16206,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c1c011f1794c
+        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17335,7 +17274,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c1c011f1794c
+        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17669,7 +17608,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c1c011f1794c
+        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18061,7 +18000,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c1c011f1794c
+        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
