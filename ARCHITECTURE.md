@@ -46,6 +46,8 @@ OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vu
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
 Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795): `hindsight` 300 s,
 el resto 30 s; las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
+Un salto por petición fuera del pool (la key `hindsight` de `gpt-6-luna` a `anthropic-haiku-5-5`) necesita
+`allow_chatgpt_cross_profile_fallback: true` en `router_settings`; sin él el Router de la 1.115 no lo intenta (INFRA-1785).
 La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
 jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
 `session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.

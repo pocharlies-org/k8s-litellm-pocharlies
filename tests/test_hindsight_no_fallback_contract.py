@@ -47,3 +47,19 @@ def test_ninguna_otra_key_cae_de_luna_a_la_key_de_pago(hook, key):  # noqa: F811
     assert disabled is False
     assert "fallbacks" not in request
     assert LUNA not in _router_fallbacks()
+
+
+def test_el_router_deja_salir_del_pool_chatgpt_al_respaldo():
+    """INFRA-1785: con la 1.115 el Router se negaba a saltar de un grupo del pool ChatGPT a otro
+    proveedor y el respaldo de Luna a Haiku no se intentaba nunca (reproducido con el Router de la
+    imagen: sin la clave, RateLimitError; con ella, responde el respaldo)."""
+    import pathlib
+    import yaml
+    manifest = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
+    for doc in yaml.safe_load_all(manifest.read_text()):
+        if doc and doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "litellm-config":
+            settings = yaml.safe_load(doc["data"]["config.yaml"])["router_settings"]
+            assert settings["allow_chatgpt_cross_profile_fallback"] is True
+            assert LUNA in settings["chatgpt_profile_pool_model_groups"]
+            return
+    raise AssertionError("no encuentro el ConfigMap litellm-config")
