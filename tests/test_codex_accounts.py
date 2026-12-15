@@ -154,9 +154,9 @@ def test_codex_per_key_weekly_cap_uses_freshest_quota_and_respects_cooldown(pool
     module, store = pool
     now = time.time()
 
-    def snapshot(used, age=0, **extra):
+    def snapshot(used, age=0):
         return json.dumps({'observed_at': now - age, 'primary': {'window_minutes': 10080,
-                           'reset_at': now + 86400, 'used_percent': used}, **extra})
+                           'reset_at': now + 86400, 'used_percent': used}})
 
     policies = {'orca-atlantic': [{'id': 'personal', 'salto_7d': 80}],
                 'claude-cloudblue': [{'id': 'personal', 'salto_7d': 95}, BOTH[1]]}
