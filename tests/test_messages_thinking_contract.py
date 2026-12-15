@@ -43,9 +43,10 @@ MANIFEST = Path(__file__).resolve().parent.parent / "k8s" / "manifest.yaml"
 
 WANT_FN = {"_apply_thinking_tier", "_client_thinking_tier",
            "_reasoning_effort_value", "_anthropic_thinking_tier",
-           "_family_of_alias", "_is_structured_output", "_has_tools"}
+           "_family_of_alias", "_is_structured_output", "_has_tools",
+           "_default_thinking_off"}
 WANT_CONST = {"THINKING_TIERS", "THINKING_KWARGS", "CLIENT_EFFORT_TIERS",
-              "FAMILY_SAMPLING"}
+              "FAMILY_SAMPLING", "THINKING_OFF_KEY_ALIASES", "THINKING_OFF_OWU_TASKS"}
 
 SCHEMA = {"type": "json_schema", "json_schema": {"name": "x", "schema": {}}}
 
@@ -241,6 +242,27 @@ def test_reasoning_effort_none_apaga_el_pensar(hook, alias):
     data = _run(hook, {"model": alias, "reasoning_effort": "none"}, alias)
     assert _ctk(data) == {"enable_thinking": False}
     assert "reasoning_effort" not in data
+
+
+def _default_off(hook, body, key="open-webui-v3", task=None):
+    data = {"model": "qwen38-flash-next", **body}
+    if task is not None:
+        data["proxy_server_request"] = {"headers": {"x-openwebui-task": task}}
+    hook._default_thinking_off(data, key)
+    return _run(hook, data, "qwen38-flash-next")
+
+
+def test_aurora_y_la_compactacion_no_piensan_por_defecto(hook):
+    """INFRA-1798: los dos clientes de `qwen38-off` que no saben mandar el effort."""
+    assert _ctk(_default_off(hook, {}, key="aurora-rca")) == {"enable_thinking": False}
+    assert _ctk(_default_off(hook, {}, task="context_compaction")) == {"enable_thinking": False}
+
+
+def test_el_resto_sigue_pensando_y_el_effort_explicito_manda(hook):
+    assert _ctk(_default_off(hook, {}, task="title_generation"))["enable_thinking"] is True
+    assert _ctk(_default_off(hook, {}))["enable_thinking"] is True
+    pide = _default_off(hook, {"reasoning_effort": "high"}, key="aurora-rca")
+    assert _ctk(pide) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
 
 
 def test_alias_que_piensa_sigue_honrando_el_effort_del_cliente(hook):

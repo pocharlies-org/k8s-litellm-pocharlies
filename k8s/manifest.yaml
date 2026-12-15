@@ -7985,6 +7985,27 @@ data:
             log.debug("_resample_on_fallback_hop error: %s", e)
             return False
 
+    # INFRA-1798 (15-12-2026, Dani): los dos clientes que usaban `qwen38-off` y no pueden mandar
+    # `reasoning_effort` piden el residente SIN pensar por defecto: el juez de comandos de Aurora
+    # (key `aurora-rca`, el modelo lo fija un env y su bridge no reenvia el campo) y la compactacion de
+    # contexto de Open WebUI (cabecera `X-OpenWebUI-Task: {{TASK}}` de su conexion, dgx-infra
+    # chat_catalog_lib). Un effort o `thinking` explicito del cliente sigue mandando.
+    THINKING_OFF_KEY_ALIASES = frozenset({"aurora-rca"})
+    THINKING_OFF_OWU_TASKS = frozenset({"context_compaction"})
+
+    def _default_thinking_off(data, key_label):
+        """Pone `reasoning_effort: none` si la peticion es de un cliente sin pensar y no pidio nivel."""
+        if (data.get("model") or "").strip() not in THINKING_TIERS:
+            return
+        if "reasoning_effort" in data or "thinking" in data \
+                or "reasoning_effort" in (data.get("extra_body") or {}):
+            return
+        headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+        task = next((v for k, v in headers.items() if str(k).lower() == "x-openwebui-task"), "")
+        if key_label in THINKING_OFF_KEY_ALIASES or task in THINKING_OFF_OWU_TASKS:
+            data["reasoning_effort"] = "none"
+            sampling_log.info("thinking: default-off key=%s task=%s", key_label, task or "-")
+
     def _client_thinking_tier(data):
         """El nivel que pidio el cliente por `reasoning_effort`, o None.
 
@@ -8053,17 +8074,6 @@ data:
                 thinking_tier = CLIENT_EFFORT_TIERS.get(_anthropic_thinking_tier(data) or "")
                 if requested_tier is None:
                     requested_tier = thinking_tier
-            # 23-09-2026: un alias cuyo NOMBRE dice apagado (`qwen38-off`,
-            # `qwen38-u-off`) no piensa nunca. La regla general -- el effort del
-            # cliente gana al alias -- es para los alias que piensan: ahi el nivel
-            # se pide, no se elige cambiando de modelo. En estos dos el apagado ES
-            # el producto (OWU-50: el mismo residente sin pensar), y un effort que
-            # lo encendiera -- un `high` recordado por el picker de opencode, el
-            # /effort de otro cliente, un `thinking` Anthropic -- convertia en
-            # silencio `qwen38-off` en `qwen38-flash-next`. Se traduce a off y el
-            # strip de abajo retira el crudo igual que en cualquier otro caso.
-            if requested_tier and THINKING_TIERS.get((requested_alias or "").strip()) == "off":
-                requested_tier = "off"
             tier = requested_tier or THINKING_TIERS.get((requested_alias or "").strip())
             if not tier:
                 return
@@ -8955,6 +8965,7 @@ data:
             # Nombre abstracto -> concreto antes de cualquier puerta (ver LOCAL_MODEL_ALIASES).
             if requested_model in LOCAL_MODEL_ALIASES:
                 requested_model = data["model"] = LOCAL_MODEL_ALIASES[requested_model]
+            _default_thinking_off(data, _resolve_key_label(user_api_key_dict))
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
             # humano al ver filas `master` en el panel de inferencia). El porque,
@@ -16206,7 +16217,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
+        config.k8s.e-dani.com/revision: config-66d668d34340
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17274,7 +17285,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
+        config.k8s.e-dani.com/revision: config-66d668d34340
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17608,7 +17619,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
+        config.k8s.e-dani.com/revision: config-66d668d34340
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18000,7 +18011,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ad2b925b8c6b
+        config.k8s.e-dani.com/revision: config-66d668d34340
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
