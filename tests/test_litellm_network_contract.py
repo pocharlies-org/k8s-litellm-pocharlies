@@ -78,14 +78,14 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         #   alibaba-* = 60 (17-11-2026, Dani): token-plan.ap-southeast-1 tiene
         #   stall medidos (ráfagas de "Connection error" sin fallback); con 600 s
         #   un stall colgaba al cliente diez minutos. Sanos se miden 1.2-1.8 s.
-        #   deepseek-v4-flash-0731, -0731-loc, deepseek-v4.1-flash, -1017 = 300
+        #   deepseek-v4-flash-0731, -0731-loc, deepseek-v4.1-flash = 300
         #   (25-11-2026, DGX-1826, Dani): la pasarela LiteLLM de CloudBlue por el
         #   puente de mac-cb (100.125.62.10:8720). El Mac puede estar dormido o sin
         #   VPN: con 600 s el cliente esperaria diez minutos para el mismo error;
         #   300 s sigue cubriendo un turno largo de Claude Code. Van con num_retries 0
         #   y stream_timeout 300; lo fija tests/test_cloudblue_gateway_aliases_contract.py.
         #   deepseek-v4.1-flash-1214 = 300 (15-12-2026, DO-33428): el mismo puente y las
-        #   mismas reglas que sus cuatro hermanos.
+        #   mismas reglas que sus tres hermanos (el -1017 salio el 15-12, DGX-2249).
         excepciones = {
             "correo-clasificador": 6,
             "bge-m3-mac": 60,
@@ -106,7 +106,6 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "deepseek-v4-flash-0731": 300,
             "deepseek-v4-flash-0731-loc": 300,
             "deepseek-v4.1-flash": 300,
-            "deepseek-v4.1-flash-1017": 300,
             "deepseek-v4.1-flash-1214": 300,
         }
         for entry in model_list:

@@ -2331,7 +2331,9 @@ contracts:
       - tests/test_cloudblue_gateway_aliases_contract.py
     consumers:
       - Paseo de mac-cb (~/.paseo/config.json, providers.claude.models; key claude-cloudblue)
-    status: active
+    status: deprecated
+    replaced_by: dgx.litellm.model-alias.cloudblue-gateway.v2
+    remove_after: "2026-12-22"
     note: >-
       ADD 2026-11-25 (DGX-1826, pedido de Dani): cuatro alias nuevos del model_list,
       deepseek-v4-flash-0731, deepseek-v4-flash-0731-loc, deepseek-v4.1-flash y
@@ -2350,6 +2352,27 @@ contracts:
       de CloudBlue va a openrouter/deepseek/deepseek-v4.1-flash-1214 (ZDR fp8, tope de
       despliegue 18 USD/dia; litellm-gateway PR #65). `value` sigue siendo
       deepseek-v4.1-flash-1017: el test exige que sea un alias del set, no el set entero.
+      DEPRECATED 2026-12-15 (DGX-2249, Dani: «quita el deepseek antiguo»): el alias
+      deepseek-v4.1-flash-1017 sale del model_list; lo sustituye la .v2.
+  - id: dgx.litellm.model-alias.cloudblue-gateway.v2
+    kind: schema
+    value: deepseek-v4.1-flash-1214
+    anchor: 'api_base: http://100.125.62.10:8720/v1'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+      - tests/test_cloudblue_gateway_aliases_contract.py
+    consumers:
+      - Paseo de mac-cb (~/.paseo/config.json, providers.claude.models; key claude-cloudblue)
+    status: active
+    note: >-
+      2026-12-15 (DGX-2249, Dani: «quita el deepseek antiguo»): la .v1 sin el alias
+      deepseek-v4.1-flash-1017. Quedan cuatro alias por el puente de mac-cb
+      (deepseek-v4-flash-0731, deepseek-v4-flash-0731-loc, deepseek-v4.1-flash y
+      deepseek-v4.1-flash-1214) con las mismas reglas de la .v1: mismo puente,
+      num_retries 0, sin sondeo de fondo, coste 0, credencial CLOUDBLUE_LITELLM_KEY.
+      El Paseo de mac-cb y las allowlists de claude-cloudblue y hermes-cloudblue dejan
+      de nombrar el 1017 en el mismo cambio.
   - id: dgx.litellm.openrouter-account-upstream.v1
     kind: http-route
     value: /admin/openrouter-account
