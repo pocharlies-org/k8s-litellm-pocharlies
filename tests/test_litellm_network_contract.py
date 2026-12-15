@@ -84,6 +84,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         #   VPN: con 600 s el cliente esperaria diez minutos para el mismo error;
         #   300 s sigue cubriendo un turno largo de Claude Code. Van con num_retries 0
         #   y stream_timeout 300; lo fija tests/test_cloudblue_gateway_aliases_contract.py.
+        #   deepseek-v4.1-flash-1214 = 300 (15-12-2026, DO-33428): el mismo puente y las
+        #   mismas reglas que sus cuatro hermanos.
         excepciones = {
             "correo-clasificador": 6,
             "bge-m3-mac": 60,
@@ -105,6 +107,7 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "deepseek-v4-flash-0731-loc": 300,
             "deepseek-v4.1-flash": 300,
             "deepseek-v4.1-flash-1017": 300,
+            "deepseek-v4.1-flash-1214": 300,
         }
         for entry in model_list:
             params = entry.get("litellm_params", {})
