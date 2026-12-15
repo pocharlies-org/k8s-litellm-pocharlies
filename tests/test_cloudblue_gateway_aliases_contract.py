@@ -1,6 +1,6 @@
 """Los alias de la pasarela LiteLLM de CloudBlue por el puente de mac-cb (DGX-1826).
 
-POR QUE EXISTE ESTE TEST (25-11-2026). Cuatro alias `deepseek-*` del model_list no
+POR QUE EXISTE ESTE TEST (25-11-2026). Cinco alias `deepseek-*` del model_list no
 salen a un backend de casa ni a Internet: van a la tailnet, a un puente Node en mac-cb
 (100.125.62.10:8720) que los reenvia a https://litellm.com.int.zone por la VPN de
 CloudBlue, con la virtual key `daniel-openrouter` (DO-32862) como unica credencial.
@@ -25,6 +25,7 @@ ALIASES = {
     "deepseek-v4-flash-0731-loc",
     "deepseek-v4.1-flash",
     "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash-1214",
 }
 BRIDGE = "http://100.125.62.10:8720/v1"
 ENV = "CLOUDBLUE_LITELLM_KEY"
