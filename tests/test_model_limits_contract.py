@@ -134,8 +134,8 @@ def test_qwen38_flash_next_publica_su_nombre_directo_solo_en_su_backend(desplieg
     otros = {
         n: e["litellm_params"]["api_base"]
         for n, e in despliegues
-        if n.startswith("qwen38-flash-next")
-    }
+        if n.startswith("qwen38-flash-next") and n != "qwen38-flash-next-uncensored"
+    }  # INFRA-1794 (Dani 15-12): el abliterado apunta a deepseek-v41-flash, no al residente qwen38
     assert all("qwen38-flash-next" in base for base in otros.values()), otros
 
 
