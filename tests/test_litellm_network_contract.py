@@ -98,7 +98,7 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "alibaba-q37-max": 60,
             "alibaba-q36-flash": 60,
             "alibaba-dsv41-fl": 60,
-            "alibaba-ds41f1017": 60,
+            "alibaba-ds41f1214": 60,
             "alibaba-dsv4-pro": 60,
             "alibaba-dsv4f0731": 60,
             "alibaba-glm-53": 60,

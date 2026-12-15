@@ -2731,13 +2731,14 @@ data:
         supports_vision: true
         supports_reasoning: true
         disable_background_health_check: true
-    # Pin de version de `deepseek-v4.1-flash` (DGX-1190, 20-10-2026). Visión y
-    # tool_calls MEDIDOS contra el upstream el 20-10 (cuadrado rojo -> "Rojo" con
-    # `image_tokens` en el usage; `tool_calls` devueltos), no copiados de la pagina
+    # Pin de version de `deepseek-v4.1-flash`: snapshot 1214 (DGX-2249, 15-12-2026), que
+    # sustituye al 1017 (DGX-1190). Visión, tool_calls y razonamiento on/off MEDIDOS contra
+    # el upstream el 15-12 con la cuenta 3 (cuadrado rojo -> "Rojo" con `image_tokens` en el
+    # usage; `tool_calls` devueltos; `none` sin reasoning_tokens), no copiados de la pagina
     # del plan. Precios: los de su familia `alibaba-dsv41-fl` (mismo prorrateo).
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY
         timeout: 60
@@ -2746,9 +2747,9 @@ data:
         # declarados (la razon entera, en `alibaba-q38-flash`).
         order: 1
       model_info:
-        id: alibaba-ds41f1017-k1
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k1
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2766,18 +2767,18 @@ data:
         disable_background_health_check: true
     # Espejo en la segunda cuenta: failover puro (order 2); para activarlo, order 1
     # y su regla en `alibaba-q38-flash`.
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY_2
         timeout: 60
         num_retries: 0
         order: 2
       model_info:
-        id: alibaba-ds41f1017-k2
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k2
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2796,18 +2797,18 @@ data:
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
     # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY_3
         timeout: 60
         num_retries: 0
         order: 2
       model_info:
-        id: alibaba-ds41f1017-k3
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k3
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -16188,7 +16189,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-050bf6e30b55
+        config.k8s.e-dani.com/revision: config-d7bb157c093f
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17256,7 +17257,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-050bf6e30b55
+        config.k8s.e-dani.com/revision: config-d7bb157c093f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17590,7 +17591,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-050bf6e30b55
+        config.k8s.e-dani.com/revision: config-d7bb157c093f
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17982,7 +17983,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-050bf6e30b55
+        config.k8s.e-dani.com/revision: config-d7bb157c093f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
