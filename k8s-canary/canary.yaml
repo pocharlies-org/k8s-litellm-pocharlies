@@ -153,6 +153,8 @@ spec:
               key: LANGFUSE_SECRET_KEY
         - name: LANGFUSE_HOST
           value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
+          value: gzip
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
