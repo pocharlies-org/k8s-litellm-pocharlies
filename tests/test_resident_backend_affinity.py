@@ -34,13 +34,12 @@ from test_alibaba_account_affinity import (  # noqa: F401  (harness compartido a
     run,
 )
 
-FAMILIA = ("qwen38-flash-next", "qwen38-flash-next-uncensored")
+FAMILIA = ("qwen38-flash-next",)  # INFRA-1794: -uncensored va a deepseek-v41-flash, un solo motor
 GEM = ("tp2", "tp1")
 # Tope del semaforo POR POD de cada gemelo. SC-7587 (11-12-2026) sube el par censurado de 5,3 a 7,5
-# (7 + 5 = 12, el tope de Orca que aprobo Dani en el item 1156); el abliterado sigue en 5,3.
+# (7 + 5 = 12, el tope de Orca que aprobo Dani en el item 1156). El abliterado ya no es gemelo (INFRA-1794).
 TOPES_POR_ALIAS = {
     "qwen38-flash-next": {"tp2": 7, "tp1": 5},
-    "qwen38-flash-next-uncensored": {"tp2": 5, "tp1": 3},
 }
 
 
@@ -98,7 +97,7 @@ def test_sin_valkey_los_dos_pods_eligen_el_mismo_backend():
         for i in range(200):
             sid = f"s{i}"
             ra = await a.resident_backend_filter(FAMILIA[0], _gemelos(FAMILIA[0]), _kwargs(sid))
-            rb = await b.resident_backend_filter(FAMILIA[1], _gemelos(FAMILIA[1]), _kwargs(sid))
+            rb = await b.resident_backend_filter(FAMILIA[-1], _gemelos(FAMILIA[-1]), _kwargs(sid))
             assert _backend(ra) == _backend(rb)
 
     run(go())
@@ -387,7 +386,8 @@ def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
     gemelos = [i for i in con_id if i.endswith(GEM)]
     # DGX-2131 (08-12): seis. El par del TP=2, el gemelo TP=1 de qwen38 en dgx3 (DGX-852, vuelve como modo de
     # dgx3_mode) y el par de Qwen4 en dgx3 (`qwen4-35b-tp1` y su abliterado): motores distintos, ningun id repetido.
-    assert len(gemelos) == 6, gemelos
+    # INFRA-1794 (15-12): cinco; el abliterado de qwen38 apunta a deepseek-v41-flash y pierde su gemelo de dgx3.
+    assert len(gemelos) == 5, gemelos
     assert "correo-clasificador" in con_id     # y el clasificador, clavado a SI
 
 

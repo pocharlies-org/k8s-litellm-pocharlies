@@ -53,7 +53,7 @@ def _entradas_residente():
 
 def test_hay_entradas_del_residente_que_cubrir():
     nombres = {m["model_name"] for m in _entradas_residente()}
-    assert {"qwen38-flash-next", "qwen38-flash-next-uncensored", "correo-clasificador",
+    assert {"qwen38-flash-next", "correo-clasificador",
             "tooling", "tooling-uncensored", "qwen38-off", "qwen38-u-off"} <= nombres
 
 
