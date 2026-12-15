@@ -1485,6 +1485,9 @@ contracts:
       Postgres (fallback_access_check); el gate `anthropic-*` le sigue negando
       pedirlo por su nombre. Quitar la key del mapa deja a Hindsight sin respaldo
       cuando Luna falla. Pinned by tests/test_hindsight_no_fallback_contract.py.
+      MIGRATE 2026-12-15 (INFRA-1785): desde la base 1.115 el salto solo corre con
+      router_settings.allow_chatgpt_cross_profile_fallback: true (sin ella el Router
+      no sale del pool ChatGPT a otro proveedor). Sin cambio de forma.
   - id: dgx.litellm.virtual-key.hermes-batch.v1
     # kind allowlist: la superficie es la key virtual por key_alias y las dos
     # puertas del hook que la listan igual que a su gemela de chat.

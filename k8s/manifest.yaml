@@ -3787,6 +3787,12 @@ data:
         - gpt-5.6-sol
         - gpt-5.6-terra
         - gpt-5.6-luna
+      # INFRA-1785 (15-12): sin esto el Router de la 1.115 no deja salir de un grupo del pool a otro
+      # proveedor (`chatgpt_effective_fallback_changes_account`): el salto por peticion de la key
+      # `hindsight` (gpt-6-luna -> anthropic-haiku-5-5) no se intentaba nunca. Los `gpt-*` no tienen
+      # aristas en `fallbacks`; una peticion con recursos del proveedor sigue atada a su cuenta
+      # (`requires_account_affinity`) y la cuenta dentro del grupo la elige `codex_account_filter`.
+      allow_chatgpt_cross_profile_fallback: true
       # Compatibilidad del nombre puntuado del 4B: RETIRADA (SC-384). El grupo
       # `qwen35-4b` ya no existe, asi que no hay alias oculto que resolver.
       # 07-09-2026: habia DOS modos de fallo con dos errores y dos capas. El
@@ -16162,7 +16168,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-81ae367ea280
+        config.k8s.e-dani.com/revision: config-540f0687ec63
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17230,7 +17236,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-81ae367ea280
+        config.k8s.e-dani.com/revision: config-540f0687ec63
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17564,7 +17570,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-81ae367ea280
+        config.k8s.e-dani.com/revision: config-540f0687ec63
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17956,7 +17962,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-81ae367ea280
+        config.k8s.e-dani.com/revision: config-540f0687ec63
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
