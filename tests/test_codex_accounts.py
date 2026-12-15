@@ -12,16 +12,16 @@ from test_claude_account_filter import FakeValkey, _kw, _pod
 
 
 MODEL = 'gpt-6.3-astra'
-PROFILES = {'personal': 'auth.json', 'cloudblue': 'cloudblue.json'}
+PROFILES = {'personal': 'auth.json', 'cloudblue': 'cloudblue.json', 'speedo': 'speedo.json'}
 BOTH = [{'id': 'personal', 'salto_5h': 29}, {'id': 'cloudblue', 'salto_7d': 65}]
 
 
-def test_two_deployments_per_text_alias_and_no_other_profile():
+def test_one_deployment_per_profile_per_text_alias_and_no_other_profile():
     _, config = _config()
     ids = set()
     for model in ALIASES:
         deployments = [entry for entry in config['model_list'] if entry['model_name'] == model]
-        assert len(deployments) == 2
+        assert len(deployments) == len(PROFILES)
         for profile, filename in PROFILES.items():
             model_id = f'gpt-acct-{profile}-{model[4:]}'
             [entry] = [dep for dep in deployments if dep['model_info']['id'] == model_id]
@@ -100,21 +100,24 @@ def test_429_without_headers_preserves_account_and_moves_pin(pool):
     assert json.loads(store.data['chatgpt:profiles']) == list(PROFILES)
 
 
-def test_cloudblue_keeper_rejects_wrong_identity_then_patches_only_its_key(tmp_path):
+@pytest.mark.parametrize('filename,owner', [('cloudblue.json', 'devopsai@cloudblue.com'),
+                                             ('speedo.json', 'daniel.speedo@cloudblue.com')])
+def test_profile_keeper_rejects_wrong_identity_then_patches_only_its_key(tmp_path, filename, owner):
     seed = tmp_path / 'seed'
     mod, calls, _ = _keeper(tmp_path, _as_secret(_record(200)))
     mod.validate = lambda token: True
-    for email in ('someone@example.test', 'devopsai@cloudblue.com'):
+    other = 'daniel.speedo@cloudblue.com' if owner == 'devopsai@cloudblue.com' else 'devopsai@cloudblue.com'
+    for email in ('someone@example.test', other, owner):
         claims = {'email': email, 'https://api.openai.com/auth': {'chatgpt_account_id': 'acc'}}
         encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
         seed.write_text(json.dumps({**_record(200), 'id_token': f'h.{encoded}.s'}))
-        if email == 'someone@example.test':
+        if email != owner:
             with pytest.raises(ValueError):
-                mod.maintain('cloudblue.json', seed)
-            assert [name for name, body in calls] == ['GET']
+                mod.maintain(filename, seed)
+            assert {name for name, body in calls} == {'GET'}
         else:
-            assert mod.maintain('cloudblue.json', seed) == 0
-            assert calls[-1][0] == 'PATCH' and list(calls[-1][1]['data']) == ['cloudblue.json']
+            assert mod.maintain(filename, seed) == 0
+            assert calls[-1][0] == 'PATCH' and list(calls[-1][1]['data']) == [filename]
 
 
 def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
@@ -203,3 +206,10 @@ def test_429_parks_the_account_only_for_the_key_that_got_it(pool):
     assert 'chatgpt:park:cloudblue:default' in store.data
     assert pick(module, alias='claude-cloudblue') == ['cloudblue']
     assert 'cooldown_until' not in json.loads(store.data['chatgpt:quota:cloudblue'])
+
+
+def test_speedo_profile_is_selected_when_the_policy_names_it(pool):
+    module, _ = pool
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [{'id': 'speedo'}]})
+    assert module.codex_account('gpt-acct-speedo-6.3-astra') == 'speedo'
+    assert pick(module) == ['speedo']

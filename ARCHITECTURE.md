@@ -35,7 +35,7 @@ cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni es
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
 
-**Codex por suscripción** (13-12-2026). Los alias de texto tienen dos deployments por modelo, cada uno con su
+**Codex por suscripción** (13-12-2026; tercer perfil `speedo`, INFRA-1800, 15-12). Los alias de texto tienen un deployment por perfil y modelo (personal, cloudblue, speedo), cada uno con su
 `chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`) y el Mac CloudBlue
 (`claude-cloudblue`), con `codex_accounts` para claves sin política propia. Ambas
 comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude: en ambas,
@@ -62,7 +62,7 @@ caduca a los 15 min y no pisa las cabeceras ni el cooldown del router. No se can
 Cada perfil se siembra una vez y se renueva independientemente con PATCH de su clave; no se borra el Secret entero.
 Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudblue.com` en el campo
 `CHATGPT_CLOUDBLUE_OAUTH_AUTH_JSON` del item `litellm` (1Password), distinto de `CHATGPT_OAUTH_AUTH_JSON`.
-El keeper verifica el correo y el id de la cuenta al crear `cloudblue.json` y renovarlo. Nunca copiar un login de otro
+`speedo.json` (daniel.speedo@cloudblue.com) sale igual del campo `CHATGPT_SPEEDO_OAUTH_AUTH_JSON`. El keeper verifica el correo y el id de la cuenta de cada perfil (`EXTRA_PROFILES`) al crearlo y renovarlo. Nunca copiar un login de otro
 cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keeper, comprobar `chatgpt:profiles` en
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
