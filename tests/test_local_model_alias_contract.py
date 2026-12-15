@@ -102,6 +102,9 @@ DS = (("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2"))
     # hueco del cambio (nadie Ready): el que pide el arbitro, para que el desborde vaya a SU gemelo
     ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": {}},
      "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
+    # ventana abierta a mano (DGX-2240): DeepSeek Ready pero el arbitro sigue en llm-tp; los bots no se mueven
+    ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "phase": "sync-paused", "components": _ready(*DS)},
+     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
     # sin lectura del arbitro: el destino en frio, pareja del router
     (None, "qwen38-flash-next", "qwen38-flash-next-uncensored"),
 ])

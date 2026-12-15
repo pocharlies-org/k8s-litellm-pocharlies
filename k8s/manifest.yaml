@@ -4265,8 +4265,10 @@ data:
     # pre-call para que la peticion pase por las mismas puertas y tablas que el nombre concreto
     # (gate uncensored, THINKING_TIERS, cap chains, muestreo). Sin este, `local-flash-uncensored`
     # esquivaria UNCENSORED_GATED_ALIASES.
-    # DGX-2254 (15-12-2026, Dani): el destino sigue al PERFIL (_local_model_target): el residente Ready o, mientras el
-    # arbitro cambia, el que pide. Este mapa es el destino en frio (sin lectura del arbitro), pareja del router.
+    # DGX-2254 (15-12-2026, Dani): el destino sigue al PERFIL del arbitro (_local_model_target): de los modos que pide
+    # (desired/effective), el que tenga su residente Ready; si ninguno, el que pide. Un residente fuera de esos modos (una
+    # ventana abierta a mano, DGX-2240) no mueve a los bots: eso lo hace el selector, una persona. Este mapa es el destino
+    # en frio (sin lectura del arbitro), pareja del router.
     LOCAL_MODEL_ALIASES = {
         "local-flash": "qwen38-flash-next",
         "local-flash-uncensored": "qwen38-flash-next-uncensored",
@@ -4277,7 +4279,7 @@ data:
         """Nombre concreto de `abstract` (local-flash / local-flash-uncensored) en el perfil de ahora."""
         state = await _compute_mode_state()
         mode, _ = _select_ready_tooling_mode(state)
-        if mode is None and isinstance(state, dict):
+        if isinstance(state, dict) and mode not in {state.get("desired_mode"), state.get("effective_mode")}:
             mode = state.get("desired_mode")
         targets = TOOLING_UNCENSORED_MODE_TARGETS if abstract == "local-flash-uncensored" else TOOLING_MODE_TARGETS
         return targets.get(mode) or LOCAL_MODEL_ALIASES[abstract]
@@ -16297,7 +16299,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-dfca60c0c232
+        config.k8s.e-dani.com/revision: config-1a0f3130721a
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17365,7 +17367,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-dfca60c0c232
+        config.k8s.e-dani.com/revision: config-1a0f3130721a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17699,7 +17701,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-dfca60c0c232
+        config.k8s.e-dani.com/revision: config-1a0f3130721a
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18091,7 +18093,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-dfca60c0c232
+        config.k8s.e-dani.com/revision: config-1a0f3130721a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
