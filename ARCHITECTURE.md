@@ -44,6 +44,8 @@ se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
+Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795): `hindsight` 300 s,
+el resto 30 s; las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
 La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
 jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
 `session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.

@@ -2621,10 +2621,32 @@ def codex_profiles():
 
 CODEX_READING_STALE_SECONDS = 600
 
+# INFRA-1795 (Dani, 15-12): un 429 aparca la cuenta solo para la key que lo recibio; antes un
+# 429 de Hindsight dejaba a Codex sin cuenta. Hindsight 300 s (frena su rafaga), el resto 30 s.
+# Valor = epoch hasta; solo lo escribe chatgpt_quota.py y solo lo lee este filtro.
+CODEX_PARK_PREFIX = "chatgpt:park"
+CODEX_PARK_SECONDS = {"hindsight": 300}
+CODEX_PARK_DEFAULT_SECONDS = 30
 
-def _codex_reading(raw, now, usage_raw=None):
+
+def codex_park_key(account, alias):
+    return f"{CODEX_PARK_PREFIX}:{account}:{alias}"
+
+
+def codex_park_seconds(alias):
+    return CODEX_PARK_SECONDS.get(alias, CODEX_PARK_DEFAULT_SECONDS)
+
+
+def codex_log_alias(kwargs):
+    """El alias de la key en un callback de logging, con el mismo criterio que el filtro."""
+    meta = (kwargs.get("standard_logging_object") or {}).get("metadata") or {}
+    return (_key_alias(kwargs) or _key_alias(kwargs.get("litellm_params") or {})
+            or str(meta.get("user_api_key_alias") or "").strip().lower() or "default")
+
+
+def _codex_reading(raw, now, usage_raw=None, park_raw=None):
     reading = json.loads(raw) if raw else {}
-    quota = {"cooldown_until": reading.get("cooldown_until")}
+    quota = {"cooldown_until": float(park_raw) if park_raw else None}
     usage = json.loads(usage_raw) if usage_raw else {}
     if (usage.get("primary") or usage.get("secondary")) and (usage.get("observed_at") or 0) > (reading.get("observed_at") or 0):
         reading = usage
@@ -2656,11 +2678,13 @@ async def codex_account_filter(model, deployments, request_kwargs):
         return []
     client = await codex_redis()
     ids = [entry["id"] for entry in order]
-    keys = [CODEX_QUOTA_KEYS[account] for account in ids] + ["chatgpt:usage:" + account for account in ids]
+    n = len(ids)
+    keys = ([CODEX_QUOTA_KEYS[account] for account in ids] + ["chatgpt:usage:" + account for account in ids]
+            + [codex_park_key(account, alias) for account in ids])
     raw = await asyncio.wait_for(client.mget(keys), timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
     now = time.time()
-    readings = {account: _codex_reading(headers, now, usage)
-                for account, headers, usage in zip(ids, raw[:len(ids)], raw[len(ids):], strict=True)}
+    readings = {account: _codex_reading(headers, now, usage, park)
+                for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
     return await _select_subscription(model, kwargs, alias, by_account, order,
                                       client, readings, now, "codex_account_pin:v1", CODEX_STATS)
 
