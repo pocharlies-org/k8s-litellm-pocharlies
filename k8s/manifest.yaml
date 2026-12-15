@@ -10020,7 +10020,7 @@ data:
     #     (la petición encola = comportamiento actual).
     #
     # PRECEDENCIA EXPLÍCITA (mandato 6):
-    #   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
+    #   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
     #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
     #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
     #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -10286,9 +10286,9 @@ data:
         value = config.get(key, default)
         return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-    # Mandato 4b: los alias abliterados NUNCA caen a Alibaba (sello de #101, que
-    # se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
-    # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
+    # Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+    # Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
+    # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
     UNCENSORED_ALIASES = frozenset({
         "tooling-uncensored",
     })
@@ -16297,7 +16297,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7cf9d6ea1dcf
+        config.k8s.e-dani.com/revision: config-dfca60c0c232
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17365,7 +17365,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7cf9d6ea1dcf
+        config.k8s.e-dani.com/revision: config-dfca60c0c232
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17699,7 +17699,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7cf9d6ea1dcf
+        config.k8s.e-dani.com/revision: config-dfca60c0c232
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18091,7 +18091,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7cf9d6ea1dcf
+        config.k8s.e-dani.com/revision: config-dfca60c0c232
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

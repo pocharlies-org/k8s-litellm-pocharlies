@@ -45,7 +45,7 @@
 #     (la petición encola = comportamiento actual).
 #
 # PRECEDENCIA EXPLÍCITA (mandato 6):
-#   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
+#   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
 #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
 #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
 #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -311,9 +311,9 @@ def _cfg_int(config, key, default):
     value = config.get(key, default)
     return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-# Mandato 4b: los alias abliterados NUNCA caen a Alibaba (sello de #101, que
-# se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
-# comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
+# Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+# Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
+# comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
 UNCENSORED_ALIASES = frozenset({
     "tooling-uncensored",
 })
