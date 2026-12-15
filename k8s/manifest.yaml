@@ -16225,7 +16225,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -17263,7 +17263,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
           command:
             - python
             - -m
@@ -17644,7 +17644,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -18011,7 +18011,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
         command:
         - python
         - -m
