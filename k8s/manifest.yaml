@@ -198,11 +198,14 @@ data:
         disable_background_health_check: true
     # ── DGX-1826 (25-11-2026, Dani): modelos de la pasarela LiteLLM de CloudBlue ──
     #
-    # Los cuatro alias de la virtual key `daniel-openrouter` de la pasarela de
+    # Los cinco alias de la virtual key `daniel-openrouter` de la pasarela de
     # CloudBlue (https://litellm.com.int.zone, DO-32862), publicados aqui para que el
     # Paseo de mac-cb (key `claude-cloudblue`, proveedor «Claude · cuenta del plugin»)
-    # los liste y los use por este LiteLLM. Al otro lado los cuatro van hoy a
-    # openrouter/deepseek/deepseek-v4.1-flash-1017.
+    # los liste y los use por este LiteLLM. Al otro lado los cuatro primeros van hoy a
+    # openrouter/deepseek/deepseek-v4.1-flash-1017. El quinto, `deepseek-v4.1-flash-1214`
+    # (DO-33428, 15-12-2026, litellm-gateway PR #65), va a
+    # openrouter/deepseek/deepseek-v4.1-flash-1214: ZDR fp8, con tope de despliegue de
+    # 18 USD/dia en la pasarela.
     #
     # CAMINO: este pod -> tailnet -> 100.125.62.10:8720 (mac-cb; su tailscaled corre en
     # userspace-networking y entrega la conexion al 127.0.0.1:8720 del Mac) -> puente
@@ -287,6 +290,23 @@ data:
         num_retries: 0
       model_info:
         name: DeepSeek v4.1 flash 1017 (CloudBlue)
+        description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
+        mode: chat
+        backend: cloudblue-gateway
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        supports_function_calling: true
+        disable_background_health_check: true
+    - model_name: deepseek-v4.1-flash-1214
+      litellm_params:
+        model: openai/deepseek-v4.1-flash-1214
+        api_base: http://100.125.62.10:8720/v1
+        api_key: os.environ/CLOUDBLUE_LITELLM_KEY
+        timeout: 300
+        stream_timeout: 300
+        num_retries: 0
+      model_info:
+        name: DeepSeek v4.1 flash 1214 (CloudBlue)
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -757,9 +777,12 @@ data:
     # (la válvula del session_router los cuenta juntos contra local_slots). LiteLLM no
     # tiene un semáforo compartido entre deployments; el tope igual es su equivalente.
     - model_name: qwen38-flash-next-uncensored
+      # INFRA-1794 (Dani 15-12): el alias apunta a deepseek-v41-flash (el TP=3 ds41f de dgx1+dgx2+dgx3, que
+      # sirve `deepseek-v4.1-flash`): el qwen38 residente se quedó sin endpoints y los roles en este alias
+      # (security) no tenían modelo. Los dos deployments del alias van al mismo motor.
       litellm_params: &qwen38_uncensored_params
-        model: openai/qwen38-flash-next
-        api_base: http://qwen38-flash-next.llm.svc.cluster.local:8000/v1
+        model: openai/deepseek-v4.1-flash
+        api_base: http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1
         api_key: not-used
         timeout: 600
         # DGX-587: 8 -> 4 (por pod). DGX-897 (14-10): 4 -> 8, 16 en el TP=2. DGX-955h (18-10): 8 -> 4
@@ -773,7 +796,7 @@ data:
         # rank-1 y su `/admin/refusal_lambda`.
         id: qwen38-flash-next-uncensored-tp2
         mode: chat
-        backend: dgx1+dgx2
+        backend: dgx1+dgx2+dgx3  # INFRA-1794: deepseek-v41-flash TP=3; sin gemelo dgx3 (ya está dentro)
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
@@ -814,22 +837,6 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
-    # DGX-852: gemelo TP=1 del abliterado (dgx3). Mismo sello `refusal:1.0`,
-    # mismo `timeout: 600`, otro motor y otra cache: lo que clava la conversacion
-    # a un servidor es `session_router.resident_backend_filter`, y `qwen38-flash-
-    # next-uncensored` esta en RESIDENT_FAMILY, asi que entra en el pin igual que
-    # su pareja censurada. El ancla se comparte a proposito: si manana cambia el
-    # sello o el tope, cambian los DOS, que es la unica forma de que
-    # «abliterado» siga significando lo mismo en las dos maquinas.
-    - model_name: qwen38-flash-next-uncensored
-      litellm_params:
-        <<: *qwen38_uncensored_params
-        api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
-        max_parallel_requests: 3  # DGX-955h: 6 entre las dos replicas para 5 del TP=1 (la sexta encola en el motor)
-      model_info:
-        <<: *qwen38_uncensored_info
-        id: qwen38-flash-next-uncensored-tp1
-        backend: dgx3
     # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
@@ -16161,7 +16168,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d067d848eae5
+        config.k8s.e-dani.com/revision: config-81ae367ea280
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16218,7 +16225,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-7100eb2ba51@sha256:305ede88b154fdd414e26106096b8f74f78c75378bac2f8ad9098955eea5f75a
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -17229,7 +17236,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d067d848eae5
+        config.k8s.e-dani.com/revision: config-81ae367ea280
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17256,7 +17263,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-7100eb2ba51@sha256:305ede88b154fdd414e26106096b8f74f78c75378bac2f8ad9098955eea5f75a
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
           command:
             - python
             - -m
@@ -17563,7 +17570,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d067d848eae5
+        config.k8s.e-dani.com/revision: config-81ae367ea280
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17637,7 +17644,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-7100eb2ba51@sha256:305ede88b154fdd414e26106096b8f74f78c75378bac2f8ad9098955eea5f75a
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -17955,7 +17962,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d067d848eae5
+        config.k8s.e-dani.com/revision: config-81ae367ea280
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18004,7 +18011,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-7100eb2ba51@sha256:305ede88b154fdd414e26106096b8f74f78c75378bac2f8ad9098955eea5f75a
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-94cb5647dc8@sha256:34e1d559ce20776850d7fc7a8a0580de26987a2afbcdd7c102211e573b7d4292
         command:
         - python
         - -m

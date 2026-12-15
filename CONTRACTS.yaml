@@ -2323,6 +2323,11 @@ contracts:
       topes en la pasarela de CloudBlue (coste 0 aqui). Ningun alias existente cambia de
       nombre ni de forma. Renombrarlos rompe el Paseo de mac-cb: mover su config.json en
       el mismo cambio.
+      ADD 2026-12-15 (DO-33428, pedido de Dani): quinto alias deepseek-v4.1-flash-1214, con
+      las mismas reglas (mismo puente, num_retries 0, sin sondeo, coste 0). En la pasarela
+      de CloudBlue va a openrouter/deepseek/deepseek-v4.1-flash-1214 (ZDR fp8, tope de
+      despliegue 18 USD/dia; litellm-gateway PR #65). `value` sigue siendo
+      deepseek-v4.1-flash-1017: el test exige que sea un alias del set, no el set entero.
   - id: dgx.litellm.openrouter-account-upstream.v1
     kind: http-route
     value: /admin/openrouter-account
