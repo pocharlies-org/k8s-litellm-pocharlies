@@ -1,6 +1,6 @@
 """Los alias de la pasarela LiteLLM de CloudBlue por el puente de mac-cb (DGX-1826).
 
-POR QUE EXISTE ESTE TEST (25-11-2026). Cinco alias `deepseek-*` del model_list no
+POR QUE EXISTE ESTE TEST (25-11-2026). Cuatro alias (el 1017 salio el 15-12, DGX-2249) `deepseek-*` del model_list no
 salen a un backend de casa ni a Internet: van a la tailnet, a un puente Node en mac-cb
 (100.125.62.10:8720) que los reenvia a https://litellm.com.int.zone por la VPN de
 CloudBlue, con la virtual key `daniel-openrouter` (DO-32862) como unica credencial.
@@ -11,7 +11,7 @@ Lo que hace seguro ese camino vive en el yaml y se pierde en silencio:
 - sin `num_retries: 0`, un Mac dormido cuesta tres timeouts por peticion;
 - sin la entrada del ExternalSecret o sin el env, el alias se publica y contesta 401.
 
-Este archivo congela esas piezas. Contrato: dgx.litellm.model-alias.cloudblue-gateway.v1.
+Este archivo congela esas piezas. Contrato: dgx.litellm.model-alias.cloudblue-gateway.v2.
 """
 import pathlib
 
@@ -24,7 +24,6 @@ ALIASES = {
     "deepseek-v4-flash-0731",
     "deepseek-v4-flash-0731-loc",
     "deepseek-v4.1-flash",
-    "deepseek-v4.1-flash-1017",
     "deepseek-v4.1-flash-1214",
 }
 BRIDGE = "http://100.125.62.10:8720/v1"
@@ -91,7 +90,7 @@ def test_el_ancla_sigue_en_el_manifest():
 
 def test_el_contrato_esta_declarado():
     contracts = yaml.safe_load(CONTRACTS.read_text())["contracts"]
-    c = next(c for c in contracts if c["id"] == "dgx.litellm.model-alias.cloudblue-gateway.v1")
+    c = next(c for c in contracts if c["id"] == "dgx.litellm.model-alias.cloudblue-gateway.v2")
     assert c["status"] == "active"
     assert c["value"] in ALIASES
     assert c["anchor"] == ANCHOR

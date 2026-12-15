@@ -198,11 +198,12 @@ data:
         disable_background_health_check: true
     # ── DGX-1826 (25-11-2026, Dani): modelos de la pasarela LiteLLM de CloudBlue ──
     #
-    # Los cinco alias de la virtual key `daniel-openrouter` de la pasarela de
+    # Los cuatro alias de la virtual key `daniel-openrouter` de la pasarela de
     # CloudBlue (https://litellm.com.int.zone, DO-32862), publicados aqui para que el
     # Paseo de mac-cb (key `claude-cloudblue`, proveedor «Claude · cuenta del plugin»)
-    # los liste y los use por este LiteLLM. Al otro lado los cuatro primeros van hoy a
-    # openrouter/deepseek/deepseek-v4.1-flash-1017. El quinto, `deepseek-v4.1-flash-1214`
+    # los liste y los use por este LiteLLM. Al otro lado los tres primeros van hoy a
+    # openrouter/deepseek/deepseek-v4.1-flash-1017 (el alias `deepseek-v4.1-flash-1017`
+    # se retiro el 15-12, DGX-2249). El cuarto, `deepseek-v4.1-flash-1214`
     # (DO-33428, 15-12-2026, litellm-gateway PR #65), va a
     # openrouter/deepseek/deepseek-v4.1-flash-1214: ZDR fp8, con tope de despliegue de
     # 18 USD/dia en la pasarela.
@@ -227,7 +228,7 @@ data:
     # Nombres de MODELO, no de capacidad: ningun conjunto del hook (CAPABILITY_CHAINS,
     # SWAPPABLE_ALIASES, THINKING_TIERS, RESIDENT_FAMILY) los nombra, asi que no se
     # reescriben ni se desvian; y no chocan con los `alibaba-dsv4*` (otro nombre).
-    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v1 — renombrar un alias rompe el
+    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v2 — renombrar un alias rompe el
     # Paseo de mac-cb (~/.paseo/config.json): moverlo en el mismo cambio.
     - model_name: deepseek-v4-flash-0731
       litellm_params:
@@ -273,23 +274,6 @@ data:
         num_retries: 0
       model_info:
         name: DeepSeek v4.1 flash (CloudBlue)
-        description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
-        mode: chat
-        backend: cloudblue-gateway
-        input_cost_per_token: 0
-        output_cost_per_token: 0
-        supports_function_calling: true
-        disable_background_health_check: true
-    - model_name: deepseek-v4.1-flash-1017
-      litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
-        api_base: http://100.125.62.10:8720/v1
-        api_key: os.environ/CLOUDBLUE_LITELLM_KEY
-        timeout: 300
-        stream_timeout: 300
-        num_retries: 0
-      model_info:
-        name: DeepSeek v4.1 flash 1017 (CloudBlue)
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
