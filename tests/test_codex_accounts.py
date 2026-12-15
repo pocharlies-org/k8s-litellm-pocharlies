@@ -87,7 +87,8 @@ def test_pinned_account_never_overrides_selection_or_expiry(pool, tmp_path):
 def test_429_without_headers_preserves_account_and_moves_pin(pool):
     module, store = pool
     callback = _module(store).proxy_handler_instance
-    params = {'standard_logging_object': {'model_id': 'gpt-acct-cloudblue-6.3-astra'}}
+    params = {'standard_logging_object': {'model_id': 'gpt-acct-cloudblue-6.3-astra',
+                                          'metadata': {'user_api_key_alias': 'claude-atlantic-compania'}}}
     headers = {**HEADERS, 'x-codex-secondary-reset-at': str(int(time.time()) + 600)}
     asyncio.run(callback.async_log_success_event({**params, 'response_headers': headers}, None, None, None))
     assert pick(module) == ['cloudblue']
@@ -126,8 +127,8 @@ def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
     # 13-12: reset manual de OpenAI sin trafico; la lectura de 98 % ya no dice nada.
     store.data['chatgpt:quota'] = json.dumps({'observed_at': old, 'primary': week})
     assert pick(module, 'probe') == ['personal']
-    # Un 429 reciente sigue aparcando aunque la lectura sea vieja.
-    store.data['chatgpt:quota'] = json.dumps({'observed_at': old, 'primary': week, 'cooldown_until': now + 60})
+    # Un 429 reciente de esta key sigue aparcando aunque la lectura sea vieja.
+    store.data['chatgpt:park:personal:claude-atlantic-compania'] = str(now + 60)
     assert pick(module, 'parked') == ['cloudblue']
 
 
@@ -166,10 +167,39 @@ def test_codex_per_key_weekly_cap_uses_freshest_quota_and_respects_cooldown(pool
     assert pick(module, alias='claude-cloudblue') == ['personal']
     store.data['chatgpt:quota'] = snapshot(95)
     assert pick(module, alias='claude-cloudblue') == ['cloudblue']
-    store.data['chatgpt:quota'] = snapshot(1, 60, cooldown_until=now + 200)
+    store.data['chatgpt:quota'] = snapshot(1, 60)
+    for alias in ('orca-atlantic', 'claude-cloudblue'):
+        store.data[f'chatgpt:park:personal:{alias}'] = str(now + 200)
     store.data['chatgpt:usage:personal'] = snapshot(0)
     assert pick(module, alias='orca-atlantic') == []
     store.data['chatgpt:usage:cloudblue'] = snapshot(65)
     assert pick(module, alias='claude-cloudblue') == []
-    del store.data['chatgpt:quota']
+    del store.data['chatgpt:park:personal:orca-atlantic']
     assert pick(module, alias='orca-atlantic') == ['personal']
+
+
+def test_429_parks_the_account_only_for_the_key_that_got_it(pool):
+    """INFRA-1795: un 429 de Hindsight no deja a Codex sin cuenta; Hindsight 300 s, el resto 30 s."""
+    module, store = pool
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [BOTH[1]]})
+    callback = _module(store).proxy_handler_instance
+
+    def fail(alias):
+        slo = {'model_id': 'gpt-acct-cloudblue-6-luna', 'metadata': {'user_api_key_alias': alias}}
+        asyncio.run(callback.async_log_failure_event(
+            {'standard_logging_object': slo, 'exception': SimpleNamespace(status_code=429)}, None, None, None))
+
+    fail('hindsight')
+    assert pick(module, alias='hindsight') == []
+    assert pick(module, alias='orca-atlantic') == ['cloudblue']
+    assert float(store.data['chatgpt:park:cloudblue:hindsight']) - time.time() == pytest.approx(300, abs=5)
+    fail('orca-atlantic')
+    assert pick(module, alias='orca-atlantic') == []
+    assert float(store.data['chatgpt:park:cloudblue:orca-atlantic']) - time.time() == pytest.approx(30, abs=5)
+    # Sin alias en el log, la key `default`: no aparca a nadie con nombre.
+    asyncio.run(callback.async_log_failure_event(
+        {'standard_logging_object': {'model_id': 'gpt-acct-cloudblue-6-luna'},
+         'exception': SimpleNamespace(status_code=429)}, None, None, None))
+    assert 'chatgpt:park:cloudblue:default' in store.data
+    assert pick(module, alias='claude-cloudblue') == ['cloudblue']
+    assert 'cooldown_until' not in json.loads(store.data['chatgpt:quota:cloudblue'])
