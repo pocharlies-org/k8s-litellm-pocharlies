@@ -761,12 +761,9 @@ data:
     # (la válvula del session_router los cuenta juntos contra local_slots). LiteLLM no
     # tiene un semáforo compartido entre deployments; el tope igual es su equivalente.
     - model_name: qwen38-flash-next-uncensored
-      # INFRA-1794 (Dani 15-12): el alias apunta a deepseek-v41-flash (el TP=3 ds41f de dgx1+dgx2+dgx3, que
-      # sirve `deepseek-v4.1-flash`): el qwen38 residente se quedó sin endpoints y los roles en este alias
-      # (security) no tenían modelo. Los dos deployments del alias van al mismo motor.
       litellm_params: &qwen38_uncensored_params
-        model: openai/deepseek-v4.1-flash
-        api_base: http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1
+        model: openai/qwen38-flash-next
+        api_base: http://qwen38-flash-next.llm.svc.cluster.local:8000/v1
         api_key: not-used
         timeout: 600
         # DGX-587: 8 -> 4 (por pod). DGX-897 (14-10): 4 -> 8, 16 en el TP=2. DGX-955h (18-10): 8 -> 4
@@ -780,7 +777,7 @@ data:
         # rank-1 y su `/admin/refusal_lambda`.
         id: qwen38-flash-next-uncensored-tp2
         mode: chat
-        backend: dgx1+dgx2+dgx3  # INFRA-1794: deepseek-v41-flash TP=3; sin gemelo dgx3 (ya está dentro)
+        backend: dgx1+dgx2
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
@@ -821,6 +818,64 @@ data:
         disable_background_health_check: true
         # Cooldown cero y politica de fallos: `&resident_never_cools` (top del ConfigMap).
         <<: *resident_never_cools
+    # DGX-852: gemelo TP=1 del abliterado (dgx3). Mismo sello `refusal:1.0`,
+    # mismo `timeout: 600`, otro motor y otra cache: lo que clava la conversacion
+    # a un servidor es `session_router.resident_backend_filter`, y `qwen38-flash-
+    # next-uncensored` esta en RESIDENT_FAMILY, asi que entra en el pin igual que
+    # su pareja censurada. El ancla se comparte a proposito: si manana cambia el
+    # sello o el tope, cambian los DOS, que es la unica forma de que
+    # «abliterado» siga significando lo mismo en las dos maquinas.
+    - model_name: qwen38-flash-next-uncensored
+      litellm_params:
+        <<: *qwen38_uncensored_params
+        api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
+        max_parallel_requests: 3  # DGX-955h: 6 entre las dos replicas para 5 del TP=1 (la sexta encola en el motor)
+      model_info:
+        <<: *qwen38_uncensored_info
+        id: qwen38-flash-next-uncensored-tp1
+        backend: dgx3
+    # ── `deepseek-v41-flash`: el residente del perfil llm-ds (DGX-2254, 15-12-2026, Dani) ──────────
+    #
+    # DeepSeek-V4.1-Flash-1214 en TP=3 sobre dgx1+dgx2+dgx3 (spark-ds41f; Deployments `llm/ds41f-tp3-rank0..2`,
+    # Service `llm/deepseek-v41-flash`, nombre servido `deepseek-v4.1-flash`, `--max-num-seqs 8`,
+    # `--max-model-len 262144`). Nadie lo pide por su nombre: llega por `local-flash` / `local-flash-uncensored`
+    # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook), y su desborde
+    # va a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS). Con llm-tp el Service no tiene
+    # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
+    # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
+    # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
+    # Tope 4 por pod = 8 entre las dos replicas del proxy, el `--max-num-seqs` del motor.
+    - model_name: deepseek-v41-flash
+      litellm_params: &ds41f_resident_params
+        model: openai/deepseek-v4.1-flash
+        api_base: http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        timeout: 600
+        stream_timeout: 600
+        max_parallel_requests: 4
+        extra_body: { cache_salt: "refusal:0" }
+      model_info: &ds41f_resident_info
+        id: deepseek-v41-flash-tp3
+        mode: chat
+        backend: dgx1+dgx2+dgx3
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
+        disable_background_health_check: true
+        <<: *resident_never_cools
+    # El abliterado de llm-ds: el mismo motor con el sello `refusal:1.0` (sin medir si DeepSeek lo honra, ver
+    # TOOLING_UNCENSORED_MODE_TARGETS en el hook). Va por la puerta de keys de los `-uncensored`.
+    - model_name: deepseek-v41-flash-uncensored
+      litellm_params:
+        <<: *ds41f_resident_params
+        extra_body: { cache_salt: "refusal:1.0" }
+      model_info:
+        <<: *ds41f_resident_info
+        id: deepseek-v41-flash-uncensored-tp3
     # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
@@ -4163,6 +4218,8 @@ data:
         # entrada del model_list como rollback: el EndpointSlice decide quien
         # publica.
         "llm-tp": "qwen38-flash-next",
+        # DGX-2254 (15-12-2026, Dani): el perfil llm-ds, DeepSeek-V4.1-Flash en TP=3 sobre los tres Sparks.
+        "llm-ds": "deepseek-v41-flash",
         # 26-09-2026: fuera `creative` -> `qwen38-27b`. El alias ya no existe en
         # el model_list (ver su lapida arriba): dejarlo aqui era un destino
         # colgado, no un perfil en pausa.
@@ -4186,6 +4243,8 @@ data:
             (("dgx1", "deepseek-worker"), ("dgx2", "deepseek-head")),
             (("dgx3", "qwen38-worker-dgx3"),),
         ),
+        # DGX-2254: los tres rangos del TP=3 de DeepSeek (claves de compute_mode.COMPONENTS del dashboard).
+        "llm-ds": ((("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2")),),
         "creative": ((("dgx1", "dense-uncensored"),),),
     }
     # 24-09-2026 (Dani, DGX-366): la capacidad cae a su gemelo cloud cuando NINGUN
@@ -4241,6 +4300,10 @@ data:
         # un alias mentiroso, y la diferencia importa: quien pida el alias recibe
         # el residente del perfil, que es lo que `tooling-uncensored` siempre fue.
         "llm-tp": "qwen38-flash-next-uncensored",
+        # DGX-2254: sin medir si el motor de DeepSeek (spark-ds41f) lleva la capa rank-1; si no la lleva, el sello
+        # no hace nada y responde como el censurado. El nombre aparte existe por la puerta de keys
+        # (UNCENSORED_GATED_ALIASES va por nombre). shortcut: medir el sello cuando llm-ds sirva de forma estable.
+        "llm-ds": "deepseek-v41-flash-uncensored",
     }
     # OWU-50 (21-09): los dos perfiles abliterados de chat entran AQUI y no en un
     # conjunto aparte, y no es una cuestion de orden estetica. De este conjunto se
@@ -4257,11 +4320,23 @@ data:
     # El router elige el deployment con el suyo; este reescribe `data["model"]` lo primero del
     # pre-call para que la peticion pase por las mismas puertas y tablas que el nombre concreto
     # (gate uncensored, THINKING_TIERS, cap chains, muestreo). Sin este, `local-flash-uncensored`
-    # esquivaria UNCENSORED_GATED_ALIASES. Migrar de modelo = cambiar el destino en los dos.
+    # esquivaria UNCENSORED_GATED_ALIASES.
+    # DGX-2254 (15-12-2026, Dani): el destino sigue al PERFIL (_local_model_target): el residente Ready o, mientras el
+    # arbitro cambia, el que pide. Este mapa es el destino en frio (sin lectura del arbitro), pareja del router.
     LOCAL_MODEL_ALIASES = {
         "local-flash": "qwen38-flash-next",
         "local-flash-uncensored": "qwen38-flash-next-uncensored",
     }
+
+
+    async def _local_model_target(abstract):
+        """Nombre concreto de `abstract` (local-flash / local-flash-uncensored) en el perfil de ahora."""
+        state = await _compute_mode_state()
+        mode, _ = _select_ready_tooling_mode(state)
+        if mode is None and isinstance(state, dict):
+            mode = state.get("desired_mode")
+        targets = TOOLING_UNCENSORED_MODE_TARGETS if abstract == "local-flash-uncensored" else TOOLING_MODE_TARGETS
+        return targets.get(mode) or LOCAL_MODEL_ALIASES[abstract]
 
     # 26-09-2026: RETIRADO CHAT_PROFILE_RENAMES, pareja del puente `q38-flash*`
     # del router (ver su lapida en model_group_alias). Caducidad cumplida: spend
@@ -5137,6 +5212,10 @@ data:
         # va solo en el sello de cada alias.
         "qwen4-35b-uncensored": [
             "http://qwen4-35b-a3b.llm.svc.cluster.local:8000/health",
+        ],
+        # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds); su /health lo da el rank0, que es el que sirve.
+        "deepseek-v41-flash-uncensored": [
+            "http://deepseek-v41-flash.llm.svc.cluster.local:8000/health",
         ],
     }
     ABLITERATED_HEALTH_TIMEOUT_SECONDS = float(
@@ -8997,9 +9076,10 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
-            # Nombre abstracto -> concreto antes de cualquier puerta (ver LOCAL_MODEL_ALIASES).
-            if requested_model in LOCAL_MODEL_ALIASES:
-                requested_model = data["model"] = LOCAL_MODEL_ALIASES[requested_model]
+            # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver LOCAL_MODEL_ALIASES).
+            local_abstract = requested_model if requested_model in LOCAL_MODEL_ALIASES else None
+            if local_abstract:
+                requested_model = data["model"] = await _local_model_target(local_abstract)
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
             # humano al ver filas `master` en el panel de inferencia). El porque,
@@ -9287,13 +9367,18 @@ data:
                 and data.get("model") in session_router.ROUTED_MODELS
             ):
                 _sr_state = await _compute_mode_state()
+                # DGX-2254: la disponibilidad es la del residente pedido (qwen38 o DeepSeek); el desborde de
+                # siempre pedido por su nombre sigue mirando al de por defecto, como antes.
+                _sr_model = data.get("model")
                 _sr_ready, _ = _compute_mode_allows_local(
-                    _sr_state, session_router.RESIDENT_MODEL)
+                    _sr_state,
+                    _sr_model if _sr_model in session_router.RESIDENT_TWINS else session_router.RESIDENT_MODEL)
                 session_rerouted = await session_router.apply_session_routing(
                     data,
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
+                    local_abstract=local_abstract,
                 )
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
@@ -10101,9 +10186,21 @@ data:
 
     RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "qwen38-flash-next")
     OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-flash")
-    # Los únicos dos nombres sobre los que este módulo decide. Todo lo demás
-    # (tooling sin resolver, or-*, claude-*, *-uncensored, 27b...) pasa de largo.
-    ROUTED_MODELS = frozenset({RESIDENT_MODEL, OVERFLOW_MODEL})
+    # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
+    # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
+    # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
+    # re-bind valen para los dos; la válvula de capacidad y el presupuesto KV leen el /metrics del qwen38 y
+    # siguen siendo solo suyos (RESIDENT_FAMILY). Los `-uncensored` solo llegan aquí por `local-flash-uncensored`
+    # (Mandato 4b en _apply).
+    RESIDENT_TWINS = {
+        RESIDENT_MODEL: OVERFLOW_MODEL,
+        f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
+        "deepseek-v41-flash": "alibaba-ds41f1214",
+        "deepseek-v41-flash-uncensored": "alibaba-ds41f1214",
+    }
+    # Los nombres sobre los que este módulo decide: los residentes y el desborde de siempre. Todo lo demás
+    # (tooling sin resolver, or-*, claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
+    ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {OVERFLOW_MODEL}
 
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
@@ -11500,12 +11597,6 @@ data:
             return None
 
 
-    def _overflow_ok():
-        """¿Puede este hook enviar tráfico a Alibaba AHORA? Solo con respuesta
-        inequívoca: cooldown activo o desconocido => False (no enrutar, no pegar)."""
-        return _group_in_cooldown(OVERFLOW_MODEL) is False
-
-
     def _has_context(data):
         """True si la conversación ya trae un turno del asistente: no es su primera petición."""
         return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
@@ -11550,7 +11641,8 @@ data:
         api_key (el grupo de Alibaba lleva los suyos en el model_list) y se marcan
         el modelo original/resuelto + el marcador de reroute (mandato 3)."""
         original = data.get("model")
-        data["model"] = OVERFLOW_MODEL
+        target = RESIDENT_TWINS.get(original, OVERFLOW_MODEL)
+        data["model"] = target
         data.pop("api_base", None)
         data.pop("api_key", None)
         metadata = data.get("metadata")
@@ -11560,12 +11652,12 @@ data:
         metadata["_session_routing_rerouted"] = True
         metadata["_session_routing_reason"] = reason
         metadata["_router_original_model"] = original
-        metadata["_router_resolved_model"] = OVERFLOW_MODEL
+        metadata["_router_resolved_model"] = target
         # WARNING: el proceso proxy filtra los INFO de este logger (medido 21-09);
         # una reescritura es siempre notable y tiene que verse en el log vivo.
         log.warning(
             "session_router: %r -> %r (razon=%s, sid=%s)",
-            original, OVERFLOW_MODEL, reason, sid or "-",
+            original, target, reason, sid or "-",
         )
 
 
@@ -13026,7 +13118,7 @@ data:
             return False, None
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, local_abstract=None):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -13045,7 +13137,7 @@ data:
             "decision": "fail-open", "active": False,
         }
         try:
-            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info, local_abstract)
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
@@ -13071,13 +13163,14 @@ data:
 
 
     def _overflow_ok_info(info):
-        """_overflow_ok() dejando rastro del estado de cooldown en la decisión."""
-        cool = _group_in_cooldown(OVERFLOW_MODEL)
+        """¿Puede ir AHORA al gemelo de Alibaba del residente pedido? Solo con respuesta inequívoca:
+        cooldown activo o desconocido => False (no enrutar, no pegar). Deja el estado en la decisión."""
+        cool = _group_in_cooldown(RESIDENT_TWINS.get(info["model"], OVERFLOW_MODEL))
         info["cool"] = cool
         return cool is False
 
 
-    async def _apply(data, requested_model, tracker, resident_ready, info):
+    async def _apply(data, requested_model, tracker, resident_ready, info, local_abstract=None):
         model = str(data.get("model") or "")
         if model not in ROUTED_MODELS:
             info["decision"] = "no-routed"
@@ -13089,7 +13182,10 @@ data:
             return False
         # Mandato 4b: uncensored nunca cae a Alibaba. Por NOMBRE (pedido y
         # resuelto): el sello se estampa después de este punto.
-        if _is_uncensored(requested_model) or _is_uncensored(model):
+        # DGX-2254 (15-12-2026, Dani): salvo lo que llega por `local-flash-uncensored`, que desborda como
+        # `local-flash` al gemelo de su modelo. Alibaba no conoce el sello: esa respuesta sale CENSURADA.
+        if (_is_uncensored(requested_model) or _is_uncensored(model)) \
+                and local_abstract != "local-flash-uncensored":
             info["decision"] = "uncensored"
             return False
 
@@ -13123,7 +13219,7 @@ data:
             _ensure_vllm_poller()
             _ensure_sessions_poller()
         est = None
-        if config["sticky"] and sid and model == RESIDENT_MODEL:
+        if config["sticky"] and sid and model in RESIDENT_FAMILY:
             est = _estimate_prompt_tokens(data, tracker, key_alias)
             info["est"] = est
         is_bot = _is_bot_session(config, claude_class, key_alias)
@@ -13166,7 +13262,7 @@ data:
             return True
         if explicit == "alibaba":
             info["plan"] = "alibaba(explicito)"
-            if model == RESIDENT_MODEL and _overflow_ok_info(info):
+            if model in RESIDENT_TWINS and _overflow_ok_info(info):
                 info["decision"] = "plan_alibaba"
                 _rewrite(data, sid, "plan_alibaba")
                 return True
@@ -13228,7 +13324,7 @@ data:
             # es orden del operador y no se deshace (criterio igual que exentos);
             # un plan EXPLÍCITO alibaba ni llega aquí (precedencia 3).
             if (not fresh and config["sticky"] and sid and resident_ready
-                    and model == RESIDENT_MODEL and config["default_plan"] != "alibaba"):
+                    and model in RESIDENT_TWINS and config["default_plan"] != "alibaba"):
                 motivo = await _may_return_local(config, sid, est, is_bot)
                 if motivo:
                     await _sticky_set(sid, "local")
@@ -13245,7 +13341,7 @@ data:
                 # fresh: vincula; ligada: renueva el TTL (afinidad = caché de Alibaba)
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
-            if model == RESIDENT_MODEL:
+            if model in RESIDENT_TWINS:
                 info["decision"] = "sticky_alibaba" if not fresh else "default_alibaba"
                 _rewrite(data, sid, "sticky_alibaba" if not fresh else "default_alibaba")
                 return True
@@ -13261,7 +13357,7 @@ data:
                 if config["sticky"] and sid:
                     await _sticky_set(sid, "alibaba")
                     _albind_touch(sid)
-                if model == RESIDENT_MODEL:
+                if model in RESIDENT_TWINS:
                     info["decision"] = "rebind_alibaba"
                     _rewrite(data, sid, "rebind_alibaba")
                     return True
@@ -13296,7 +13392,7 @@ data:
         # a caché 2 %, ttft 320-440 s). La válvula queda para las conversaciones nuevas.
         valvula = not exempt and not _has_context(data) and (
             (company and company_overflow) or (not company and config["instant_reject"]))
-        if valvula and model == RESIDENT_MODEL:
+        if valvula and model in RESIDENT_FAMILY:
             _ensure_vllm_poller()
             inflight = await _inflight_resident(tracker)
             info["inflight"] = inflight
@@ -13331,7 +13427,7 @@ data:
         # esto es capacidad). Sin capacidad descubierta, sin HASH fresco o sin
         # estimación: apagada (fail-open = comportamiento actual). Va DESPUÉS de
         # la válvula en-vuelo/cola: si esa ya mudó la sesión, esta no decide.
-        if fresh and config["sticky"] and sid and not exempt and model == RESIDENT_MODEL:
+        if fresh and config["sticky"] and sid and not exempt and model in RESIDENT_FAMILY:
             state = _kv_budget_state(config, est, is_bot)
             if state is not None:
                 limit, capacity, total = state
@@ -16251,7 +16347,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-99e3386d618e
+        config.k8s.e-dani.com/revision: config-c996d09e9aa8
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17319,7 +17415,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-99e3386d618e
+        config.k8s.e-dani.com/revision: config-c996d09e9aa8
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17653,7 +17749,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-99e3386d618e
+        config.k8s.e-dani.com/revision: config-c996d09e9aa8
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18045,7 +18141,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-99e3386d618e
+        config.k8s.e-dani.com/revision: config-c996d09e9aa8
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

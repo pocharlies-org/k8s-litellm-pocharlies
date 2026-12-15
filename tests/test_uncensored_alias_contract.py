@@ -44,6 +44,7 @@ CENSURABLES = ("qwen38-flash-next", "tooling")
 MODEL_SCOPED_LAMBDA = {
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
     "qwen38-flash-next-uncensored": "refusal:1.0",
+    "deepseek-v41-flash-uncensored": "refusal:1.0",  # DGX-2254: el destino abliterado del perfil llm-ds
 }
 
 WANT_FN = {"_component_is_ready", "_ready_tooling_modes",
