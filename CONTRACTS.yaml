@@ -9,6 +9,22 @@
 version: 1
 registry: synapse:libs/synapse-contracts/registry.yaml
 contracts:
+  - id: dgx.litellm.local-model-alias.v1
+    # kind schema: el nombre ABSTRACTO del residente local (y su gemelo `-uncensored`).
+    kind: schema
+    value: local-flash
+    role: provider
+    files:
+      - k8s/manifest.yaml
+      - tests/test_local_model_alias_contract.py
+    status: active
+    note: >-
+      INFRA-1798 (15-12-2026, Dani). Todo cliente de LiteLLM pide el residente local por
+      `local-flash` (censurado) o `local-flash-uncensored` (abliterado, misma puerta de keys
+      LITELLM_UNCENSORED_ALLOWED_KEYS) y nunca por el nombre concreto del modelo
+      (hoy `qwen38-flash-next` / `qwen38-flash-next-uncensored`). Migrar de modelo local =
+      cambiar el destino en `router_settings.model_group_alias` y en LOCAL_MODEL_ALIASES del
+      hook (pareja, la vigila el test). Los dos nombres no se renombran ni se retiran.
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|

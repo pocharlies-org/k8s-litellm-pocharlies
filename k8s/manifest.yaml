@@ -3742,6 +3742,12 @@ data:
       # con alguno de estos nombres en los ultimos 7 dias; en verde, se borra el
       # bloque entero y su test.
       model_group_alias:
+        # INFRA-1798 (15-12-2026, Dani): nombre ABSTRACTO del residente local. Los clientes piden
+        # `local-flash` / `local-flash-uncensored` y nunca el modelo concreto: migrar de modelo
+        # local = cambiar el destino aqui y en LOCAL_MODEL_ALIASES del hook (pareja obligatoria,
+        # ver alli; lo vigila test_local_model_alias_contract). No es un puente: no caduca.
+        local-flash: qwen38-flash-next
+        local-flash-uncensored: qwen38-flash-next-uncensored
         alibaba-qwen38-max: alibaba-q38-max
         alibaba-qwen38-flash: alibaba-q38-flash
         alibaba-qwen37-plus: alibaba-q37-plus
@@ -4183,6 +4189,17 @@ data:
     TOOLING_UNCENSORED_ALIASES = frozenset({
         "tooling-uncensored", "qwen38-u-off",
     })
+
+    # INFRA-1798 (15-12-2026, Dani): los nombres ABSTRACTOS del residente local, pareja del
+    # `model_group_alias` del router (mismo mapa, lo vigila test_local_model_alias_contract).
+    # El router elige el deployment con el suyo; este reescribe `data["model"]` lo primero del
+    # pre-call para que la peticion pase por las mismas puertas y tablas que el nombre concreto
+    # (gate uncensored, THINKING_TIERS, cap chains, muestreo). Sin este, `local-flash-uncensored`
+    # esquivaria UNCENSORED_GATED_ALIASES. Migrar de modelo = cambiar el destino en los dos.
+    LOCAL_MODEL_ALIASES = {
+        "local-flash": "qwen38-flash-next",
+        "local-flash-uncensored": "qwen38-flash-next-uncensored",
+    }
 
     # 26-09-2026: RETIRADO CHAT_PROFILE_RENAMES, pareja del puente `q38-flash*`
     # del router (ver su lapida en model_group_alias). Caducidad cumplida: spend
@@ -8918,6 +8935,9 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
+            # Nombre abstracto -> concreto antes de cualquier puerta (ver LOCAL_MODEL_ALIASES).
+            if requested_model in LOCAL_MODEL_ALIASES:
+                requested_model = data["model"] = LOCAL_MODEL_ALIASES[requested_model]
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
             # humano al ver filas `master` en el panel de inferencia). El porque,
@@ -16168,7 +16188,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-540f0687ec63
+        config.k8s.e-dani.com/revision: config-050bf6e30b55
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17236,7 +17256,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-540f0687ec63
+        config.k8s.e-dani.com/revision: config-050bf6e30b55
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17570,7 +17590,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-540f0687ec63
+        config.k8s.e-dani.com/revision: config-050bf6e30b55
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17962,7 +17982,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-540f0687ec63
+        config.k8s.e-dani.com/revision: config-050bf6e30b55
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
