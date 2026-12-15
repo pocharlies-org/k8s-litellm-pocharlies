@@ -315,7 +315,7 @@ def _cfg_int(config, key, default):
 # se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
 # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
 UNCENSORED_ALIASES = frozenset({
-    "tooling-uncensored", "qwen38-u-off",
+    "tooling-uncensored",
 })
 UNCENSORED_SUFFIX = "-uncensored"
 
