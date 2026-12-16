@@ -61,7 +61,7 @@ def test_rewrite_runs_before_the_gates():
 # DGX-2254: el destino sigue al perfil del arbitro (llm-tp -> qwen38, llm-ds -> DeepSeek).
 PURE = {"_local_model_target", "_select_ready_tooling_mode", "_ready_tooling_modes", "_component_is_ready"}
 TABLES = {"LOCAL_MODEL_ALIASES", "TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS",
-          "TOOLING_MODE_COMPONENTS"}
+          "TOOLING_MODE_COMPONENTS", "CORREO_CLASIFICADOR_MODE_TARGETS", "PROFILE_TARGETS"}
 
 
 def _hook_pure(state):
@@ -112,10 +112,13 @@ def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
     ns = _hook_pure(state)
     assert asyncio.run(ns["_local_model_target"]("local-flash")) == censurado
     assert asyncio.run(ns["_local_model_target"]("local-flash-uncensored")) == abliterado
+    # DGX-2264 C9: el clasificador de correo va donde va local-flash.
+    clasificador = "correo-clasificador-ds" if censurado == "deepseek-v41-flash" else "correo-clasificador"
+    assert asyncio.run(ns["_local_model_target"]("correo-clasificador")) == clasificador
 
 
 def test_los_destinos_de_cada_perfil_estan_publicados():
     cfg = yaml.safe_load(_configmap()["config.yaml"])
     published = {e["model_name"] for e in cfg["model_list"]}
-    for tabla in ("TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS"):
+    for tabla in ("TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS", "CORREO_CLASIFICADOR_MODE_TARGETS"):
         assert set(_hook_constant(tabla).values()) <= published, tabla
