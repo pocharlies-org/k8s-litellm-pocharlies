@@ -12,7 +12,8 @@ from test_claude_account_filter import FakeValkey, _kw, _pod
 
 
 MODEL = 'gpt-6.3-astra'
-PROFILES = {'personal': 'auth.json', 'cloudblue': 'cloudblue.json', 'speedo': 'speedo.json'}
+PROFILES = {'personal': 'auth.json', 'cloudblue': 'cloudblue.json', 'speedo': 'speedo.json',
+            'correo': 'correo.json'}
 BOTH = [{'id': 'personal', 'salto_5h': 29}, {'id': 'cloudblue', 'salto_7d': 65}]
 
 
@@ -101,7 +102,8 @@ def test_429_without_headers_preserves_account_and_moves_pin(pool):
 
 
 @pytest.mark.parametrize('filename,owner', [('cloudblue.json', 'devopsai@cloudblue.com'),
-                                             ('speedo.json', 'daniel.speedo@cloudblue.com')])
+                                             ('speedo.json', 'daniel.speedo@cloudblue.com'),
+                                             ('correo.json', 'correo@e-dani.com')])
 def test_profile_keeper_rejects_wrong_identity_then_patches_only_its_key(tmp_path, filename, owner):
     seed = tmp_path / 'seed'
     mod, calls, _ = _keeper(tmp_path, _as_secret(_record(200)))
@@ -210,3 +212,10 @@ def test_speedo_profile_is_selected_when_the_policy_names_it(pool):
     module._config_cache['config'] = module._sanitize({'codex_accounts': [{'id': 'speedo'}]})
     assert module.codex_account('gpt-acct-speedo-6.3-astra') == 'speedo'
     assert pick(module) == ['speedo']
+
+
+def test_correo_profile_is_selected_when_the_policy_names_it(pool):
+    module, _ = pool
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [{'id': 'correo'}]})
+    assert module.codex_account('gpt-acct-correo-6.3-astra') == 'correo'
+    assert pick(module) == ['correo']

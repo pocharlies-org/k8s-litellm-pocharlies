@@ -2610,9 +2610,10 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
                                       readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
 
 
-CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json", "speedo": "speedo.json"}
+CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json", "speedo": "speedo.json",
+               "correo": "correo.json"}
 CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue",
-                    "speedo": "chatgpt:quota:speedo"}
+                    "speedo": "chatgpt:quota:speedo", "correo": "chatgpt:quota:correo"}
 CODEX_STATS = dict.fromkeys(CLAUDE_ACCOUNT_STATS, 0)
 _codex_client = None
 
@@ -2632,7 +2633,7 @@ async def codex_redis():
 
 
 def codex_account(model_id):
-    match = re.fullmatch(r"gpt-acct-(personal|cloudblue|speedo)-[a-z0-9.-]+", str(model_id or ""))
+    match = re.fullmatch(r"gpt-acct-(personal|cloudblue|speedo|correo)-[a-z0-9.-]+", str(model_id or ""))
     return match.group(1) if match else None
 
 
