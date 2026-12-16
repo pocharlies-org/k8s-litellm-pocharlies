@@ -16525,6 +16525,14 @@ spec:
               valueFrom: { secretKeyRef: { name: litellm-secrets, key: LANGFUSE_SECRET_KEY } }
             - name: LANGFUSE_HOST
               value: "http://langfuse-web.langfuse.svc.cluster.local:3000"
+            # 15-12-2026: las trazas OTLP del callback langfuse_otel salen comprimidas con
+            # gzip (Langfuse 3.205.1 acepta Content-Encoding: gzip en
+            # /api/public/otel/v1/traces). El OTLPSpanExporter de LiteLLM se crea sin
+            # `compression` y lo lee de este entorno. ~-57 % de bytes (2,32x medido sobre
+            # carga real, la mayor parte es contenido en base64). El contenido de los
+            # mensajes se conserva: turn_off_message_logging y callbacks no cambian.
+            - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
+              value: gzip
             # Credencial de la cuenta de OpenRouter. Primer upstream del gateway que
             # sale a Internet; el model_list lo consume como `os.environ/`.
             - name: OPENROUTER_API_KEY
@@ -17907,6 +17915,8 @@ spec:
               key: LANGFUSE_SECRET_KEY
         - name: LANGFUSE_HOST
           value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
+          value: gzip
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
