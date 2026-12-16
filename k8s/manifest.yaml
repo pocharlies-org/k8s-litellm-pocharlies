@@ -679,7 +679,8 @@ data:
     # espera no cuenta para ese timeout: la arista `qwen38-flash-next -> alibaba-q38-flash`
     # existia y nunca llegaba a tiempo. El 12-10: 182 intentos fallidos para 37 correos.
     # (DGX-2205, 12-12-2026: esa arista del residente ya no existe; la de ESTE alias si
-    # queda, y es la unica via del clasificador a Alibaba.)
+    # queda, y con llm-tp es la unica via del clasificador a Alibaba. Con llm-ds, DGX-2264,
+    # es la de `correo-clasificador-ds`.)
     #
     # Este alias es el MISMO Service del residente (sus `litellm_params` por ancla, no
     # copiados: api_base, sello `cache_salt: refusal:0`, tope de paralelo) con dos cambios:
@@ -844,7 +845,8 @@ data:
     # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
     # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
     # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
-    # Tope 4 por pod = 8 entre las dos replicas del proxy, el `--max-num-seqs` del motor.
+    # Tope 4 por pod = 8 entre las dos replicas del proxy; el motor admite 16 (`--max-num-seqs`, ConfigMap
+    # ds41f-tp3-serve, medido el 16-12). La valvula del session_router desborda a 8 (VALVE_PROFILES).
     - model_name: deepseek-v41-flash
       litellm_params: &ds41f_resident_params
         model: openai/deepseek-v4.1-flash
@@ -16349,7 +16351,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-43e7a6206d9a
+        config.k8s.e-dani.com/revision: config-09e885e2540b
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17417,7 +17419,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-43e7a6206d9a
+        config.k8s.e-dani.com/revision: config-09e885e2540b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17751,7 +17753,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-43e7a6206d9a
+        config.k8s.e-dani.com/revision: config-09e885e2540b
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18143,7 +18145,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-43e7a6206d9a
+        config.k8s.e-dani.com/revision: config-09e885e2540b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
