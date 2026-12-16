@@ -58,12 +58,13 @@ def test_las_excepciones_son_de_keys_selladas(hook):  # noqa: F811
 
 def test_la_unica_excepcion_de_synapse_es_el_alias_del_clasificador(hook):  # noqa: F811
     # `()`: cae por la arista del Router, sin salto propio por peticion
-    assert hook.KEY_DIRECT_FALLBACK_MODELS["synapse"] == {ALIAS: ()}
+    # DGX-2264 C9: y su entrada sobre DeepSeek, a la que el hook reescribe el alias con llm-ds
+    assert hook.KEY_DIRECT_FALLBACK_MODELS["synapse"] == {ALIAS: (), ALIAS + "-ds": ()}
 
 
 @pytest.mark.parametrize(
     "model",
-    [RESIDENTE, "tooling", "qwen38-off", f"{RESIDENTE}-uncensored", "tooling-uncensored", "", NUBE],
+    [RESIDENTE, "tooling", "local-flash", f"{RESIDENTE}-uncensored", "tooling-uncensored", "", NUBE],
 )
 def test_synapse_con_cualquier_otro_modelo_sigue_sellada(hook, model):  # noqa: F811
     request, disabled = _policy(hook, "synapse", {"model": model})

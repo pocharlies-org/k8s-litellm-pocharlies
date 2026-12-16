@@ -48,24 +48,21 @@ ALIAS_LOCALES = {
     # model_list (perfil `creative` retirado el 21-09, Deployment a 0 replicas).
     "tooling",
     "tooling-uncensored",
-    # 21-09 (OWU-50): los cuatro perfiles de chat. La decision de "ve o no" no se
-    # toma aqui, se HEREDA: reutilizan las anclas `tooling_pool_params` /
-    # `tooling_pool_info`, asi que declaran `supports_vision: true` igual que los dos
-    # nombres de capacidad en los que se basan — y en los dos perfiles el residente
-    # lo declara (qwen38-flash-next). Si algun dia uno de los cuatro
-    # deja de compartir ancla, esta linea pasa a ser una decision propia y hay que
-    # medirla, no suponerla.
-    "qwen38-off",
-    "qwen38-u-off",
     # 13-10-2026 (DGX-874): el alias del clasificador de correo. Misma decision
     # heredada: su `model_info` sale por ancla del residente (`qwen38_resident_info`),
     # asi que declara `supports_vision: true` como el. Es un alias de TEXTO (el
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
+    # DGX-2264 C9: el clasificador con llm-ds; su `model_info` sale por ancla del DeepSeek. Alias de TEXTO, como arriba.
+    "correo-clasificador-ds",
     # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3, con los dos sellos.
     "qwen4-35b",
     "qwen4-35b-uncensored",
+    # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds), los dos sellos. Su motor arranca con
+    # `--limit-mm-per-prompt '{"image":67}'` (ConfigMap ds41f-tp3-serve de k8s-ai); sin medir una imagen contra el pod.
+    "deepseek-v41-flash",
+    "deepseek-v41-flash-uncensored",
 }
 
 

@@ -38,6 +38,26 @@ spec:
     - secretKey: auth.json
       remoteRef: { key: litellm, property: CHATGPT_CLOUDBLUE_OAUTH_AUTH_JSON }
 ---
+# INFRA-1800 (Dani, 15-12): tercer perfil, daniel.speedo@cloudblue.com (login dedicado por
+# device flow, sembrado por security en el campo CHATGPT_SPEEDO_OAUTH_AUTH_JSON).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-chatgpt-speedo-oauth
+  namespace: litellm
+  labels: { app: chatgpt-token-keeper }
+spec:
+  refreshInterval: 24h
+  refreshPolicy: OnChange
+  secretStoreRef: { kind: ClusterSecretStore, name: onepassword-connect }
+  target:
+    name: litellm-chatgpt-speedo-oauth
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: auth.json
+      remoteRef: { key: litellm, property: CHATGPT_SPEEDO_OAUTH_AUTH_JSON }
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -182,16 +202,23 @@ data:
         }
 
 
+    # Fichero del perfil -> (variable con la ruta de su semilla, correo que debe traer su login).
+    EXTRA_PROFILES = {
+        "cloudblue.json": ("CLOUDBLUE_SEED", "devopsai@cloudblue.com"),
+        "speedo.json": ("SPEEDO_SEED", "daniel.speedo@cloudblue.com"),
+    }
+
+
     def verify_profile(record, filename):
-        if filename != "cloudblue.json":
+        if filename not in EXTRA_PROFILES:
             return
         payload = record["id_token"].split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        if (claims.get("email", "").lower() != "devopsai@cloudblue.com"
+        if (claims.get("email", "").lower() != EXTRA_PROFILES[filename][1]
                 or not record.get("access_token") or not record.get("refresh_token")
                 or not record.get("account_id")
                 or claims.get("https://api.openai.com/auth", {}).get("chatgpt_account_id") != record["account_id"]):
-            raise ValueError("perfil OAuth de CloudBlue incorrecto")
+            raise ValueError(f"perfil OAuth {filename} incorrecto")
 
 
     def maintain(filename, seed):
@@ -243,8 +270,8 @@ data:
 
     def main():
         profiles = [("auth.json", SEED)]
-        if os.environ.get("CLOUDBLUE_SEED"):
-            profiles.append(("cloudblue.json", os.environ["CLOUDBLUE_SEED"]))
+        profiles += [(filename, os.environ[env]) for filename, (env, _) in EXTRA_PROFILES.items()
+                     if os.environ.get(env)]
         result = 0
         for filename, seed in profiles:
             try:
@@ -349,6 +376,7 @@ spec:
               command: ["python3", "-I", "/keeper/chatgpt_token_keeper.py"]
               env:
                 - { name: CLOUDBLUE_SEED, value: /cloudblue/auth.json }
+                - { name: SPEEDO_SEED, value: /speedo/auth.json }
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -357,6 +385,7 @@ spec:
                 - { name: keeper, mountPath: /keeper, readOnly: true }
                 - { name: seed, mountPath: /seed, readOnly: true }
                 - { name: cloudblue, mountPath: /cloudblue, readOnly: true }
+                - { name: speedo, mountPath: /speedo, readOnly: true }
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { memory: 128Mi }
@@ -365,5 +394,7 @@ spec:
               configMap: { name: chatgpt-token-keeper }
             - name: cloudblue
               secret: { secretName: litellm-chatgpt-cloudblue-oauth, defaultMode: 0444, optional: true }
+            - name: speedo
+              secret: { secretName: litellm-chatgpt-speedo-oauth, defaultMode: 0444, optional: true }
             - name: seed
               secret: { secretName: litellm-chatgpt-oauth, defaultMode: 0444 }

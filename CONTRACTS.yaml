@@ -9,6 +9,40 @@
 version: 1
 registry: synapse:libs/synapse-contracts/registry.yaml
 contracts:
+  - id: dgx.litellm.local-model-alias.v1
+    # kind schema: el nombre ABSTRACTO del residente local (y su gemelo `-uncensored`).
+    kind: schema
+    value: local-flash
+    role: provider
+    files:
+      - k8s/manifest.yaml
+      - dev/session_router.py
+      - tests/test_local_model_alias_contract.py
+      - tests/test_session_routing_contract.py
+    status: active
+    note: >-
+      INFRA-1798 (15-12-2026, Dani). Todo cliente de LiteLLM pide el residente local por
+      `local-flash` (censurado) o `local-flash-uncensored` (abliterado, misma puerta de keys
+      LITELLM_UNCENSORED_ALLOWED_KEYS) y nunca por el nombre concreto del modelo
+      (hoy `qwen38-flash-next` / `qwen38-flash-next-uncensored`). Migrar de modelo local =
+      cambiar el destino en `router_settings.model_group_alias` y en LOCAL_MODEL_ALIASES del
+      hook (pareja, la vigila el test). Los dos nombres no se renombran ni se retiran.
+      ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
+      (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
+      Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
+      llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
+      El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
+      el presupuesto KV) va al gemelo de Alibaba DEL MODELO local (RESIDENT_TWINS): qwen38 ->
+      alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. CAMBIO DE PROMESA, pedido por Dani:
+      `local-flash-uncensored` desborda igual que `local-flash`, y lo que contesta Alibaba sale
+      CENSURADO (no conoce el sello); los nombres directos `-uncensored` y `tooling-uncensored`
+      siguen sin salida (Mandato 4b).
+      ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
+      misma tabla del hook (PROFILE_TARGETS): llm-tp -> el mismo nombre, llm-ds ->
+      `correo-clasificador-ds` (DeepSeek, timeout 6, respaldo alibaba-ds41f1214). La válvula de
+      hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
+      con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
+      renombra ni se retira.
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|
@@ -284,7 +318,7 @@ contracts:
       DGX-1147 (2026-10-20, Dani): la familia residente NUNCA aparca en el Router
       (`cooldown_time: 0` y `allowed_fails_policy` a 1e9 en cada tipo de excepcion, ancla
       `&resident_never_cools`: cuatro `-tpN`, `correo-clasificador` y los perfiles
-      `tooling*`, `qwen38-off`, `qwen38-u-off`). Sustituye al 360 s de DGX-1146: el OOM del
+      `tooling*`; `qwen38-off`/`qwen38-u-off` retirados en INFRA-1798). Sustituye al 360 s de DGX-1146: el OOM del
       20-10 tumbo el TP=2, que volvio solo en ~220 s, y quedo aparcado 15 min con Alibaba en
       429. Un motor caido sale de la rotacion solo por `live_backends` (/metrics mudo) y sus
       sesiones mudan por este filtro. Clave y valor del pin sin cambios; cambia cuando una
@@ -485,6 +519,8 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
+      `claude-cloudblue`). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       Aditivo 2026-12-13: `codex_accounts` es la lista ordenada de perfiles admitidos para texto
       con `{id, salto_5h, salto_7d}`. Si el panel anterior no da el campo: personal. Lista vacía: ninguno.
       2026-09-30 (DGX-454, C7 de DGX-451). Misma ruta y mismos campos que
@@ -846,6 +882,12 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-1791 (2026-12-14), additive: the image's core (v1.115) builds the group menu
+      (/model_group/info, Codex catalog) from `model_info.reasoning_effort_levels`, not from
+      `supported_reasoning_efforts`; off-map deployments (local qwen, Alibaba) declared only
+      the old key and published no levels. Every non-chatgpt deployment now declares both
+      with the same value (tests/test_reasoning_effort_levels_twin_contract.py), and
+      alibaba-ds41f1017 publishes [none, high]: measured on/off only (DGX-2249, 2026-12-15: the alias is now alibaba-ds41f1214, same levels, measured again).
       INFRA-1036 (2026-10-30), additive: all seven ChatGPT chat aliases publish
       low, medium, high, xhigh, max, verified with 35 real API calls. The Codex
       catalog also lists ultra for some models, but upstream rejects it as an
@@ -877,8 +919,8 @@ contracts:
       options. They are withdrawn from the menu only — clients that still SEND
       high/max keep being translated (CLIENT_EFFORT_TIERS), so no sender breaks.
       Same recipe for `tooling`/`tooling-uncensored` since 2026-09-23. The
-      thinking-off aliases `qwen38-off`/`qwen38-u-off` advertise only [none]
-      and the hook forces them off whatever effort the client sends.
+      thinking-off aliases `qwen38-off`/`qwen38-u-off` were retired on
+      2026-12-15 (INFRA-1798): not thinking is `reasoning_effort: none`.
       Cloud aliases carry the provider's own ladder, not ours: since 2026-10-12
       (DGX-842) `alibaba-q38-max` and `alibaba-q38-flash` advertise Model Studio's
       published recipe [none, low, medium, xhigh] — the provider maps `minimal` to
@@ -894,7 +936,7 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
-      Routing promise of the local capability aliases (`tooling`, `qwen38-off`
+      Routing promise of the local capability aliases (`tooling`
       and the censored chat profiles in CAPABILITY_CHAINS) towards every keyed
       client (Hermes, Jarvis, Open WebUI, opencode, the voice gateway...).
       Since 2026-09-24 (Dani, DGX-366): when NO local resident is Ready
@@ -941,7 +983,8 @@ contracts:
       Guarded by tests/test_hindsight_no_fallback_contract.py.
       ADDITIVE (DGX-1904, 2026-11-27): `hindsight` keeps the seal except on
       `gpt-6-luna`, which falls per request to `anthropic-haiku-5-5`
-      (dgx.litellm.key-fallbacks.hindsight.v1).
+      (dgx.litellm.key-fallbacks.hindsight.v1). That exception was removed on
+      2026-12-16 (SC-8040): Hindsight asks Haiku directly and is sealed on every model.
       ADDITIVE (SC-4384, 2026-11-03, epic SC-1823): `skills-eval` — the virtual
       key the skill-evaluation judge of k8s-skills-catalog (`tools/evaluar.py`,
       runner pool `arc-skills-eval`) calls LiteLLM with — joins the sealed set.
@@ -1056,8 +1099,8 @@ contracts:
       row on this route at all. Pinned by
       tests/test_prompt_walk_type_property_contract.py.
       Since 2026-10-05 (DGX-587) each resident entry (qwen38-flash-next, -uncensored and
-      the tooling anchor: tooling, tooling-uncensored, qwen38-off, qwen38-u-off — six
-      semaphores) admits 4 in flight per pod (8 across the 2 replicas): a request over
+      the tooling anchor: tooling, tooling-uncensored — four semaphores since
+      INFRA-1798 retired qwen38-off/qwen38-u-off) admits 4 in flight per pod (8 across the 2 replicas): a request over
       that waits in LiteLLM's per-deployment semaphore before reaching the engine, so
       it shows here with no `ttft_ms` (queue phase) longer than before. No field change. Since 2026-10-05 (DGX-589) each row also carries the additive `priority`: the vLLM priority apply_priority stamped in extra_body (int; null = no priority, i.e. 0, or a non-resident destination). The /inferencia panel orders its estimated engine queue with it (lower first, then oldest). Pinned by tests/test_active_request_priority_contract.py.
       Since 2026-10-15 (DGX-924) no field or value changed: `server_id` is stamped when
@@ -1233,7 +1276,11 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      SC-8040 (2026-12-16): la key `hindsight` sale de LITELLM_CHATGPT_ALLOWED_KEYS (todo su LLM va a
+      Haiku por la key de pago) y el aparcado de cuenta por 429 queda en 30 s para todas las keys.
       Aditivo 2026-12-13: los alias de texto se duplican por perfil (auth.json y cloudblue.json).
+      INFRA-1800 (2026-12-15), aditivo: tercer perfil `speedo` (speedo.json, daniel.speedo@cloudblue.com),
+      deployments `gpt-acct-speedo-*` con los mismos alias; solo entra si la política del panel lo nombra.
       La selección es del router, nunca del cliente. El gate por key y los alias de imagen y voz no cambian.
       DGX-2197 (2026-12-12), aditivo: `gpt-6.3-astra`, en el catalogo Codex de la cuenta
       real (`/backend-api/codex/models`, medido 12-12-2026; la llamada real por el proxy
@@ -1309,8 +1356,13 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      DGX-2230: `chatgpt:usage:<perfil>` (TTL 900 s) contiene observed_at, plan_type, accounts,
+      ventanas como en quota y resets opcional {left, total, applicable, grants: [{status,
+      grantedAt, endsAt, usedAt}]}. Sin identificadores de canje. Los nulos no son ceros.
+      INFRA-1800 (2026-12-15), aditivo: `chatgpt:quota:speedo` y `chatgpt:usage:speedo`, misma forma.
       Aditivo 2026-12-13: `chatgpt:quota` sigue siendo personal; `chatgpt:quota:cloudblue` tiene
-      la misma forma. `cooldown_until` opcional (epoch s). `chatgpt:profiles` es una lista JSON de ids
+      la misma forma. `cooldown_until` ya no se escribe (INFRA-1795, 15-12): el aparcamiento por 429
+      es `chatgpt:park:<perfil>:<alias>`, interno del router (ningún consumidor lo leía). `chatgpt:profiles` es una lista JSON de ids
       de perfiles montados no caducados, con TTL 300 s, sin credenciales. Ambas celdas usan la Valkey de casa.
       DGX-1078 (2026-10-18). El callback chatgpt_quota.py guarda en
       litellm-valkey db 0 la ultima lectura de cuota de la cuenta ChatGPT
@@ -1453,14 +1505,20 @@ contracts:
     # a la API key de pago de Anthropic; Hindsight ya no lleva respaldo propio.
     kind: allowlist
     value: hindsight
-    anchor: '"hindsight": {"gpt-6-luna"'
     role: provider
     files:
       - k8s/manifest.yaml
-    consumers:
-      - k8s-hindsight-pocharlies (k8s/values.yaml, HINDSIGHT_API_LLM_MODEL gpt-6-luna sin miembro de respaldo)
-    status: active
+    status: deprecated
+    replaced_by: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    remove_after: "2027-01-16"
     note: >-
+      DEPRECATED 2026-12-16 (SC-8040, Dani: «pásalo TODO a haiku»): todo el LLM de
+      Hindsight pide `anthropic-haiku-5-5-sin-thinking` directamente y ya no usa
+      `gpt-6-luna`, asi que el salto sale de KEY_DIRECT_FALLBACK_MODELS junto con
+      router_settings.allow_chatgpt_cross_profile_fallback, que solo existia para el.
+      La key sigue sellada (NO_FALLBACK_KEY_ALIASES). Lo que sigue describe la
+      superficie tal como era.
+
       ADD 2026-11-27 (DGX-1904, Dani: «el fallback debería tenerlo en litellm para
       la clave de hindsight y no directo, si no no veo el tráfico»). La key
       `hindsight` sigue en NO_FALLBACK_KEY_ALIASES salvo con `gpt-6-luna`
@@ -1473,6 +1531,9 @@ contracts:
       Postgres (fallback_access_check); el gate `anthropic-*` le sigue negando
       pedirlo por su nombre. Quitar la key del mapa deja a Hindsight sin respaldo
       cuando Luna falla. Pinned by tests/test_hindsight_no_fallback_contract.py.
+      MIGRATE 2026-12-15 (INFRA-1785): desde la base 1.115 el salto solo corre con
+      router_settings.allow_chatgpt_cross_profile_fallback: true (sin ella el Router
+      no sale del pool ChatGPT a otro proveedor). Sin cambio de forma.
   - id: dgx.litellm.virtual-key.hermes-batch.v1
     # kind allowlist: la superficie es la key virtual por key_alias y las dos
     # puertas del hook que la listan igual que a su gemela de chat.
@@ -1621,7 +1682,13 @@ contracts:
     note: >-
       DGX-1942 (27-11-2026, Dani). Clave virtual de LiteLLM del Codex del
       MacBook de casa (mac-casa), el que lanza Orca; Codex habla la interfaz
-      OpenAI (/v1/responses). Mismos models que claude-atlantic; entra en
+      OpenAI (/v1/responses). Models de claude-atlantic SIN `claude-*`
+      (INFRA-1790, 14-12-2026): Codex 0.178 descarta el catalogo de /v1/models?client_version
+      si pasa de 1 MiB, y cada modelo pesa ~21 KB de base_instructions; con los 28 claude-*
+      eran 1,32 MB y la app ChatGPT caia a su lista de serie. Sin ellos: 21 modelos, 699 KB.
+      Antes de anadir modelos a esta key, medir ese catalogo. El ORDEN de su lista `models`
+      es el orden del picker de Codex (qwen, tooling, gpt-*, alibaba-*, pedido por Dani el
+      14-12): /key/update con la lista reordenada, nunca ordenada alfabeticamente. Entra en
       LITELLM_UNCENSORED_ALLOWED_KEYS, LITELLM_CHATGPT_ALLOWED_KEYS y
       priority_by_alias (-5, uso personal). Se crea por /key/generate; su valor
       vive en el Mac (~/.codex/auth.json, por codex login --with-api-key),
@@ -1691,6 +1758,24 @@ contracts:
       (dgx.orca.mesa-header.v1). Un bot fuera de esa env solo cuenta por la
       cabecera. tests/test_orca_limits_contract.py exige que la env sea
       exactamente este value.
+  - id: dgx.litellm.virtual-key.gate-imagen.v1
+    # kind allowlist: alias de la key virtual de la puerta gate-imagen en LITELLM_CHATGPT_ALLOWED_KEYS
+    # (casa, OVH y la plantilla del canario).
+    kind: allowlist
+    value: gate-imagen
+    anchor: secretaria,gate-imagen
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-1783 (14-12-2026, Dani). Key virtual con la que el job gate-imagen de la CI lanza
+      Claude CLI y Codex contra el canario y contra produccion antes de cada cambio de imagen.
+      Entra en LITELLM_CHATGPT_ALLOWED_KEYS porque la matriz prueba `gpt-6.2-sol` por los dos
+      clientes; fuera de la lista esos casos dan 403 en los dos lados y la puerta deja de ver
+      regresiones de ChatGPT. Existe con el mismo valor en la base de produccion y en
+      litellm_canary (la crea security con /key/generate en las dos) y llega al job como el
+      secreto de Actions GATE_IMAGEN_KEY. Models: los de la matriz (gate/run_gate.py).
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
@@ -1958,6 +2043,9 @@ contracts:
       `deepseek-v4.1-flash-1017`) con los tres precios de su familia
       `alibaba-dsv41-fl`; la k del pack no cambia y ningun literal de la
       superficie se renombra: sin .vN+1.
+      2026-12-15 (DGX-2249): `alibaba-ds41f1017` sustituido por `alibaba-ds41f1214`
+      (upstream `deepseek-v4.1-flash-1214`), mismos tres precios; el alias es un valor
+      de model_name, no un literal de esta superficie: sin .vN+1.
       2026-11-11 (DGX-1551): publicado `alibaba-q4-max` (upstream
       `qwen4-max-preview`, la gama alta del plan) con los tres precios de su
       familia `alibaba-q38-max`; `qwen3.8-max` sigue servido como
@@ -2166,7 +2254,9 @@ contracts:
       `app: plan-gateway` (nunca `app: litellm`); desde INFRA-1746 (2026-12-12)
       hay un segundo Deployment `plan-gateway-ovh` (`app: plan-gateway-ovh`) en
       la celda OVH detras del mismo Service (selector por etiqueta comun de celda; URL y puerto
-      sin cambios). Codigo inline en el ConfigMap
+      sin cambios). INFRA-1783 (2026-12-14): `plan-gateway-ovh` reparte por host con un
+      topologySpread sobre `app: plan-gateway-ovh` + `pod-template-hash` y rueda con surge;
+      solo cambia la programacion de sus pods, no el Service, la URL ni el puerto. Codigo inline en el ConfigMap
       `plan-gateway-config` (`plan_gateway.py`). URL para los consumidores (espejo
       en dgx-infra y k8s-ai, DGX-619 P2/P4):
       `http://plan-gateway.litellm.svc.cluster.local:4002`.
@@ -2252,12 +2342,25 @@ contracts:
       - k8s/manifest.yaml
     consumers:
       - k8s-nova-pocharlies (nova/cerebros.py, MODELOS del cerebro rapido)
-      - key hindsight, como salto de gpt-6-luna (dgx.litellm.key-fallbacks.hindsight.v1)
     status: active
     note: >-
       ADD 2026-11-10 (INFRA-1223, Dani): Haiku 5.5 con la API key de pago de
       Anthropic (no la suscripcion `claude-*`, que solo acepta Claude Code) para el
       cerebro rapido de Nova. Renombrarlo rompe a Nova: mover MODELOS en el mismo push.
+  - id: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    kind: schema
+    value: anthropic-haiku-5-5-sin-thinking
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    consumers:
+      - k8s-hindsight-pocharlies (k8s/values.yaml, todos los *_LLM_MODEL; key hindsight)
+    status: active
+    note: >-
+      ADD 2026-12-16 (SC-8040, Dani): Haiku 5.5 con la API key de pago y thinking apagado para todo
+      el LLM de Hindsight (retain, reflect y consolidacion). La key hindsight entra en
+      LITELLM_ANTHROPIC_ALLOWED_KEYS y sale de LITELLM_CHATGPT_ALLOWED_KEYS: las cuentas ChatGPT
+      quedan para Codex. Renombrarlo rompe a Hindsight: mover values.yaml en el mismo push.
   - id: dgx.litellm.model-alias.cloudblue-gateway.v1
     kind: schema
     value: deepseek-v4.1-flash-1017
@@ -2268,7 +2371,9 @@ contracts:
       - tests/test_cloudblue_gateway_aliases_contract.py
     consumers:
       - Paseo de mac-cb (~/.paseo/config.json, providers.claude.models; key claude-cloudblue)
-    status: active
+    status: deprecated
+    replaced_by: dgx.litellm.model-alias.cloudblue-gateway.v2
+    remove_after: "2026-12-22"
     note: >-
       ADD 2026-11-25 (DGX-1826, pedido de Dani): cuatro alias nuevos del model_list,
       deepseek-v4-flash-0731, deepseek-v4-flash-0731-loc, deepseek-v4.1-flash y
@@ -2282,6 +2387,32 @@ contracts:
       topes en la pasarela de CloudBlue (coste 0 aqui). Ningun alias existente cambia de
       nombre ni de forma. Renombrarlos rompe el Paseo de mac-cb: mover su config.json en
       el mismo cambio.
+      ADD 2026-12-15 (DO-33428, pedido de Dani): quinto alias deepseek-v4.1-flash-1214, con
+      las mismas reglas (mismo puente, num_retries 0, sin sondeo, coste 0). En la pasarela
+      de CloudBlue va a openrouter/deepseek/deepseek-v4.1-flash-1214 (ZDR fp8, tope de
+      despliegue 18 USD/dia; litellm-gateway PR #65). `value` sigue siendo
+      deepseek-v4.1-flash-1017: el test exige que sea un alias del set, no el set entero.
+      DEPRECATED 2026-12-15 (DGX-2249, Dani: «quita el deepseek antiguo»): el alias
+      deepseek-v4.1-flash-1017 sale del model_list; lo sustituye la .v2.
+  - id: dgx.litellm.model-alias.cloudblue-gateway.v2
+    kind: schema
+    value: deepseek-v4.1-flash-1214
+    anchor: 'api_base: http://100.125.62.10:8720/v1'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+      - tests/test_cloudblue_gateway_aliases_contract.py
+    consumers:
+      - Paseo de mac-cb (~/.paseo/config.json, providers.claude.models; key claude-cloudblue)
+    status: active
+    note: >-
+      2026-12-15 (DGX-2249, Dani: «quita el deepseek antiguo»): la .v1 sin el alias
+      deepseek-v4.1-flash-1017. Quedan cuatro alias por el puente de mac-cb
+      (deepseek-v4-flash-0731, deepseek-v4-flash-0731-loc, deepseek-v4.1-flash y
+      deepseek-v4.1-flash-1214) con las mismas reglas de la .v1: mismo puente,
+      num_retries 0, sin sondeo de fondo, coste 0, credencial CLOUDBLUE_LITELLM_KEY.
+      El Paseo de mac-cb y las allowlists de claude-cloudblue y hermes-cloudblue dejan
+      de nombrar el 1017 en el mismo cambio.
   - id: dgx.litellm.openrouter-account-upstream.v1
     kind: http-route
     value: /admin/openrouter-account

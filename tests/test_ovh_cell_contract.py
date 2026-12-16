@@ -102,13 +102,12 @@ def test_el_headless_de_pares_no_prefiere_zona():
 
 
 def test_celda_ovh_al_nodo_cpu_y_repartida():
-    for dep in ("litellm-ovh", "plan-gateway-ovh", "squid-ovh"):
+    for dep in ("litellm-ovh", "plan-gateway-ovh"):
         assert _terms(dep) == OVH_TERMS, (
             f"{dep}: la celda OVH va a topology=ovh|remote + workload=cpu; los "
             "ks5 (workload=core) y los Sparks no son elegibles")
-        anti = _spec(dep)["affinity"]["podAntiAffinity"][
-            "requiredDuringSchedulingIgnoredDuringExecution"]
-        assert anti[0]["topologyKey"] == "kubernetes.io/hostname"
+        spread = _spec(dep)["topologySpreadConstraints"]
+        assert [s["topologyKey"] for s in spread] == ["kubernetes.io/hostname"]
         assert named("Deployment", dep)["spec"]["replicas"] == 2
 
 
@@ -117,8 +116,15 @@ def test_la_celda_de_casa_sigue_sin_pinar_por_host():
     # declara por etiquetas (hoy solo ubuntu cumple topology=lan+cpu+amd64).
     for dep in ("litellm", "plan-gateway", "litellm-valkey"):
         assert _terms(dep) == CASA_TERMS
-    # squid-ovh no es casa: sale por su nodo.
-    assert _terms("squid-ovh") == OVH_TERMS
+
+
+def test_squid_ovh_sale_siempre_por_atlantic():
+    # La directa de respaldo sale con la IP del nodo del pod: las dos replicas
+    # en atlantic para que sea siempre la misma (Dani 13-12); en sauvage seria
+    # otra IP y la salida alternaria por conexion.
+    spec = _spec("squid-ovh")
+    assert spec["nodeSelector"] == {"kubernetes.io/hostname": "atlantic"}
+    assert "affinity" not in spec
 
 
 def test_misma_imagen_en_las_dos_celdas():
@@ -165,8 +171,16 @@ def test_pdb_de_la_celda_ovh():
 
 def test_squid_ovh_es_padre_con_respaldo_directo():
     conf = named("ConfigMap", "squid-ovh-conf")["data"]["squid.conf"]
-    assert "cache_peer casa-egress.casa-egress parent 3128 0 no-query default" in conf, (
-        "sin el padre `default` la salida de la celda OVH no pasa por casa (C4)")
+    assert ("cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 "
+            "no-query default") in conf, (
+        "sin el padre `default` la salida de la celda OVH no pasa por casa (C4); "
+        "y sin FQDN no resuelve: el resolver de Squid no usa los search domains")
+    assert "nonhierarchical_direct off" in conf, (
+        "con el default (on) todo CONNECT, o sea todo HTTPS, sale directo y el "
+        "padre no se usa nunca")
+    assert "minimum_direct_rtt 0" in conf and "minimum_direct_hops 0" in conf, (
+        "con los defaults, un fallo del padre deja en netdb el RTT al destino y "
+        "desde entonces todo sale directo aunque casa este viva")
     assert "never_direct" not in conf, (
         "never_direct mataria el respaldo: con casa caída la celda OVH se "
         "quedaria sin salida (C4 pide que funcione con la IP de OVH)")
@@ -178,7 +192,7 @@ def test_squid_ovh_es_padre_con_respaldo_directo():
         "los 30 s por defecto en cada peticion")
 
 
-OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "squid-ovh", "litellm-valkey-ovh")
+OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "litellm-valkey-ovh")
 
 
 def test_la_celda_ovh_rota_sin_surge():
@@ -202,10 +216,36 @@ def test_la_celda_ovh_rota_sin_surge():
             "estrategia que avanza es maxSurge 0 / maxUnavailable 1")
 
 
+@pytest.mark.parametrize("dep", ["litellm-ovh", "plan-gateway-ovh"])
+def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
+    # INFRA-1783 (14-12): con maxSurge 0 el pod nuevo esperaba a que el viejo drenase
+    # (720 s en litellm-ovh) porque la antiafinidad cuenta los pods en Terminating; la
+    # celda tardo 40+ min y sirvio 1.106 y 1.115 a la vez. El reparto por host va ahora
+    # en un topologySpread con matchLabelKeys=pod-template-hash: solo cuenta los pods de
+    # la misma revision, asi que el de surge cabe con los dos nodos ocupados por viejos
+    # y en regimen sigue habiendo una replica por nodo. Quitar matchLabelKeys revive el
+    # candado del 14-08 (surge + DoNotSchedule contando los viejos = rollout muerto).
+    spec = _spec(dep)
+    assert "podAntiAffinity" not in spec.get("affinity", {}), (
+        f"{dep}: la antiafinidad requerida cuenta los pods que drenan y deja el surge Pending")
+    (spread,) = spec["topologySpreadConstraints"]
+    assert spread["maxSkew"] == 1
+    assert spread["whenUnsatisfiable"] == "DoNotSchedule"
+    assert spread["labelSelector"] == {"matchLabels": {"app": dep}}
+    assert spread["matchLabelKeys"] == ["pod-template-hash"], (
+        f"{dep}: sin matchLabelKeys el spread cuenta los pods viejos y el surge no cabe")
+    ru = named("Deployment", dep)["spec"]["strategy"]["rollingUpdate"]
+    assert ru["maxSurge"] == 1, f"{dep}: sin surge cada replica espera el drenaje de la anterior"
+    # atlantic va al 99 % de CPU pedida: el pod nuevo que el reparto le asigna solo cabe
+    # cuando se va el viejo. Con maxUnavailable 0 el controlador nunca lo retira (medido
+    # 14-12 08:56Z, rollout muerto con los viejos aun con antiafinidad).
+    assert ru["maxUnavailable"] == 1, (
+        f"{dep}: con maxUnavailable 0 y un nodo sin hueco el rollout no termina nunca")
+
+
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():
     # sauvage (topology=remote) lleva el taint role=edge:NoSchedule: lo que
     # puede ir ahi tiene que tolerarlo o su replica se queda Pending eterna
-    # (la segunda de squid-ovh con la #431).
     for dep in OVH_DEPS:
         values = {v for t in _terms(dep)[0]["matchExpressions"]
                   if t["key"] == "topology" for v in t["values"]}

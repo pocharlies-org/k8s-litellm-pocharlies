@@ -530,9 +530,10 @@ class _Env:
         mod._albind_clear = lambda sid: self.albind_clears.append(sid)
         mod._albind_get = albind_get
 
-    def run(self, data, requested="tooling", resident_ready=True):
+    def run(self, data, requested="tooling", resident_ready=True, local_abstract=None):
         return asyncio.run(self.mod.apply_session_routing(
             data, requested, tracker=object(), resident_ready=resident_ready,
+            local_abstract=local_abstract,
         ))
 
 
@@ -570,6 +571,47 @@ def test_uncensored_resuelto_pasa_de_largo(router_mod):
     data = _data(model=RESIDENT + "-uncensored")
     assert env.run(data) is False
     assert data["model"] == RESIDENT + "-uncensored"
+
+
+# ── DGX-2254: cada residente desborda al gemelo de Alibaba de SU modelo ─────────
+
+
+@pytest.mark.parametrize("residente, gemelo", [
+    (RESIDENT, OVERFLOW),
+    ("deepseek-v41-flash", "alibaba-ds41f1214"),
+])
+def test_el_desborde_va_al_gemelo_del_residente(router_mod, residente, gemelo):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model=residente)
+    assert env.run(data) is True
+    assert data["model"] == gemelo
+    assert data["metadata"]["_router_original_model"] == residente
+    assert data["metadata"]["_router_resolved_model"] == gemelo
+
+
+def test_el_re_bind_de_deepseek_caido_va_a_su_gemelo(router_mod):
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=False), bound="local")
+    data = _data(model="deepseek-v41-flash")
+    assert env.run(data, resident_ready=False) is True
+    assert data["model"] == "alibaba-ds41f1214"
+
+
+@pytest.mark.parametrize("residente, gemelo", [
+    (RESIDENT + "-uncensored", OVERFLOW),
+    ("deepseek-v41-flash-uncensored", "alibaba-ds41f1214"),
+])
+def test_local_flash_uncensored_desborda_como_local_flash(router_mod, residente, gemelo):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model=residente)
+    assert env.run(data, requested=residente, local_abstract="local-flash-uncensored") is True
+    assert data["model"] == gemelo
+
+
+def test_el_nombre_directo_abliterado_sigue_sin_salida(router_mod):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model="deepseek-v41-flash-uncensored")
+    assert env.run(data, requested="deepseek-v41-flash-uncensored") is False
+    assert data["model"] == "deepseek-v41-flash-uncensored"
 
 
 def test_plan_explicito_local_nunca_se_rechaza(router_mod):
@@ -1139,12 +1181,13 @@ def test_sin_cabecera_class_sale_como_guion(router_mod, caplog):
 
 def test_gate_de_valvula_exacto_y_helper_robusto(router_src):
     """La válvula: la compañía por SU interruptor, el resto por instant_reject, y
-    siempre solo sobre el residente (no se ensancha a otras rutas). La lectura de la
-    clase es case-insensitive por clave y el marcador de contrato está en el sitio."""
+    siempre solo sobre el residente qwen38 (no se ensancha a otras rutas: DGX-2254 solo le
+    suma su nombre abliterado, el mismo vLLM, que llega por `local-flash-uncensored`). La lectura
+    de la clase es case-insensitive por clave y el marcador de contrato está en el sitio."""
     assert ('valvula = not exempt and not _has_context(data) and (\n'
             '        (company and company_overflow) or (not company and config["instant_reject"]))'
             in router_src)
-    assert "if valvula and model == RESIDENT_MODEL:" in router_src
+    assert "if valvula and model in RESIDENT_FAMILY:" in router_src
     tree = ast.parse(router_src)
     cls_fn = next(n for n in tree.body
                   if isinstance(n, ast.FunctionDef) and n.name == "_claude_class")
@@ -2006,3 +2049,70 @@ def test_anotada_la_plan_local_exlicita(router_mod):
     assert data["model"] == RESIDENT
     assert env.writes == []            # sticky solo para sesiones de plan default
     assert len(env.ledger) == 1        # pero el consumo se anota
+
+
+# DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al perfil del árbitro.
+DS = "deepseek-v41-flash"
+DS_METRICS = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics"
+
+
+def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
+    m = fresh_mod
+    qwen = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)
+    assert m.RESIDENT_FAMILY == frozenset({RESIDENT, RESIDENT + "-uncensored"})
+
+    m._note_vllm_sample(3, 10, now=100.0)
+    m._kv_capacity.update(tokens=2775211, read_at=100.0)
+    m.use_valve_profile({"effective_mode": "llm-ds", "desired_mode": "llm-ds", "phase": "ready"})
+    assert m.RESIDENT_FAMILY == frozenset({DS, DS + "-uncensored"})
+    assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+    assert m.VLLM_MODEL_NAME == "deepseek-v4.1-flash"
+    assert m.VLLM_SLOTS == (8,)
+    # las lecturas del qwen38 no valen para DeepSeek: sin dato la válvula no actúa
+    assert m._queue_stuck(now=100.0) is None
+    assert m._kv_capacity["tokens"] is None
+    # cada gemelo es el de su modelo
+    assert m.RESIDENT_TWINS[DS] == "alibaba-ds41f1214"
+
+    # sin lectura del árbitro o con un perfil sin válvula: se queda donde estaba
+    for state in (None, {"effective_mode": "creative"}):
+        m.use_valve_profile(state)
+        assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+
+    m.use_valve_profile({"effective_mode": "llm-tp"})
+    assert (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS) == qwen
+
+
+def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
+    """Cuerpo con la forma del /metrics del motor spark-ds41f medido el 16-12 (engine, model_name servido)."""
+    m = fresh_mod
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    cuerpo = (
+        'vllm:num_requests_running{engine="0",model_name="deepseek-v4.1-flash"} 7.0\n'
+        'vllm:num_requests_waiting{engine="0",model_name="deepseek-v4.1-flash"} 2.0\n'
+        'vllm:num_requests_waiting_by_reason{engine="0",model_name="deepseek-v4.1-flash",reason="capacity"} 2.0\n'
+        'vllm:cache_config_info{block_size="128",engine="0",kv_cache_size_tokens="5485052"} 1.0\n'
+    )
+    pedidas = []
+
+    class Resp:
+        text = cuerpo
+
+        def raise_for_status(self):
+            pass
+
+    class Cliente:
+        async def get(self, url):
+            pedidas.append(url)
+            return Resp()
+
+    asyncio.run(m._poll_vllm_once(Cliente()))
+    assert pedidas == [DS_METRICS]
+    assert (m._vllm_queue["waiting"], m._vllm_queue["running"]) == (2.0, 7.0)
+    assert m._kv_capacity["tokens"] == 5485052
+    assert m._pool_slots() == 8
+
+
+def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
+    bloque = strip_src[strip_src.index("_sr_state = await _compute_mode_state()"):]
+    assert bloque.index("session_router.use_valve_profile(_sr_state)") < bloque.index("apply_session_routing(")

@@ -44,6 +44,7 @@ CENSURABLES = ("qwen38-flash-next", "tooling")
 MODEL_SCOPED_LAMBDA = {
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
     "qwen38-flash-next-uncensored": "refusal:1.0",
+    "deepseek-v41-flash-uncensored": "refusal:1.0",  # DGX-2254: el destino abliterado del perfil llm-ds
 }
 
 WANT_FN = {"_component_is_ready", "_ready_tooling_modes",
@@ -178,7 +179,7 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
     # 21-09-2026 (OWU-50): era `== frozenset({CAPABILITY})`, o sea contaba en vez de
     # mirar el contrato. Lo que este test protege es que EL alias de capacidad sea
     # `tooling-uncensored` y resuelva al residente ABLITERADO — y eso sigue igual.
-    # Con los perfiles de chat abliterados (`qwen38-u-off`)
+    # Con los perfiles de chat abliterados (hoy el residente `-uncensored`)
     # la igualdad exacta estorba y, peor, desvia: esos dos nombres tienen que estar
     # en este conjunto porque de él se deriva `UNCENSORED_GATED_ALIASES`, y un alias
     # uncensored fuera de la puerta es ablacion libre para cualquier key. Lo de

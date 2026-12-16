@@ -194,6 +194,9 @@ def test_resident_service_maps_to_its_dashboard_card():
     # DGX-906: el TP=1 del 2+1 cae en la tarjeta de dgx3, no en «not attributed».
     tp1 = "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1"
     assert resolve("openai/qwen38-flash-next", tp1) == "qwen38-flash-next-worker-dgx3"
+    # DGX-2264: el TP=3 de DeepSeek cae en la tarjeta de su rango 0, no en «LiteLLM · sin servidor».
+    ds = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1"
+    assert resolve("openai/deepseek-v4.1-flash", ds) == "ds41f-tp3-rank0"
     # Lo externo sigue sin servidor: Alibaba no es una tarjeta del panel.
     assert resolve(None, "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1") is None
 

@@ -11,7 +11,8 @@
 | Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.105.1 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
-| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress`, fallback directo) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa siempre por atlantic, sus dos réplicas allí) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
 
 **Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
 `litellm` (selector de igualdad sobre la etiqueta comun de celda `litellm-proxy: "true"`, que llevan las plantillas de pod de ambas; igual para los alias y `plan-gateway` con `plan-gateway-proxy`; los Services que cambian de selector van en `argocd.argoproj.io/sync-wave: "1"` para no quedarse sin endpoints durante el rollout). Los Services de
@@ -34,21 +35,37 @@ cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni es
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
 
-**Codex por suscripción** (13-12-2026). Los alias de texto tienen dos deployments por modelo, cada uno con su
-`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts` del panel,
+**Codex por suscripción** (13-12-2026; tercer perfil `speedo`, INFRA-1800, 15-12). Los alias de texto tienen un deployment por perfil y modelo (personal, cloudblue, speedo), cada uno con su
+`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`) y el Mac CloudBlue
+(`claude-cloudblue`), con `codex_accounts` para claves sin política propia. Ambas
 comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude: en ambas,
 mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin salirse de la selección. Los topes
-se comprueban antes de elegir con la última lectura, no son una reserva de consumo. Por defecto solo personal;
-si ninguna es apta o falla la lectura de Valkey no se elige ninguna. Imagen y voz siguen en la personal.
+se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
+(`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
+OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
+si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
+Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795), 30 s;
+las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
+Hindsight no usa las cuentas ChatGPT desde SC-8040 (16-12-2026): todo su LLM pide `anthropic-haiku-5-5-sin-thinking`
+por la key de pago, con la key sellada y sin salto.
+La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
+jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
+`session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
+Un `server_is_overloaded` de OpenAI que llega antes de cualquier salida lo reintenta el propio proxy con la misma cuenta y modelo (`LITELLM_CODEX_CAPACITY_RETRY_ENABLED`, INFRA-1789; doc del fork `.github/fork-support/docs/codex-capacity-retry.md`); el que llega con salida ya enviada pasa a Codex, que sin retry-after no reintenta. Los alias `chatgpt/*` de texto aparcan 30 s (INFRA-1787).
+
+**Cuotas y resets de Codex** (DGX-2230): al publicar perfiles, LiteLLM consulta por GET el uso y los créditos
+manuales de cada cuenta conectada sin enviar prompts, también si no está seleccionada. Un bloqueo en Valkey
+limita la lectura a una por perfil cada 3 min entre ambas celdas. La proyección `chatgpt:usage:<perfil>`
+caduca a los 15 min y no pisa las cabeceras ni el cooldown del router. No se canjea ningún crédito.
 
 **`chatgpt-token-keeper`** (DGX-1053) es el único escritor de `litellm-chatgpt-token`, montado en solo lectura.
 Cada perfil se siembra una vez y se renueva independientemente con PATCH de su clave; no se borra el Secret entero.
 Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudblue.com` en el campo
 `CHATGPT_CLOUDBLUE_OAUTH_AUTH_JSON` del item `litellm` (1Password), distinto de `CHATGPT_OAUTH_AUTH_JSON`.
-El keeper verifica el correo y el id de la cuenta al crear `cloudblue.json` y renovarlo. Nunca copiar un login de otro
+`speedo.json` (daniel.speedo@cloudblue.com) sale igual del campo `CHATGPT_SPEEDO_OAUTH_AUTH_JSON`. El keeper verifica el correo y el id de la cuenta de cada perfil (`EXTRA_PROFILES`) al crearlo y renovarlo. Nunca copiar un login de otro
 cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keeper, comprobar `chatgpt:profiles` en
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
-Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
+Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac`; solo selección manual).
 
 **Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
 (la octava, info, se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
@@ -115,6 +132,10 @@ tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revi
 un cambio de `session_router.py` rueda también el `plan-gateway`, que lo importa.
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
 réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
+`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
+`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` va al gemelo de Alibaba
+del modelo local (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`), también el de `local-flash-uncensored`, que
+en Alibaba contesta censurado. Contrato `dgx.litellm.local-model-alias.v1`.
 
 **Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
 (`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior
@@ -137,10 +158,29 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 ## 7. CI/CD y despliegue
 
 - `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
-  (integration)»; `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+  (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
+- **`gate-imagen`** (INFRA-1783, 14-12-2026): todo PR que cambia la imagen del proxy (también el repin nocturno de
+  `litellm-fork-update`) despliega su par imagen + `litellm-config` en el canario (render a la rama `gate/canary`, que sigue
+  la app `litellm-canary`), espera con `kubectl wait` (Role `gate-imagen-lectura`, solo lectura en ns `litellm` para los SA de
+  los runners) y lanza Claude CLI y Codex reales (`gate/run_gate.py`, versiones fijadas en el job) contra el canario y contra
+  producción: básico, lectura de fichero, ToolSearch con 300 herramientas diferidas (tope de tokens por turno), MCP y niveles
+  de esfuerzo, con qwen38, Alibaba, `claude-*` y `gpt-*`. **Rojo si algo que pasa en producción falla en el candidato**; la
+  matriz queda como comentario en el PR. Un candidato en el canario a la vez (`concurrency: gate-imagen-canario`). La clave
+  es `GATE_IMAGEN_KEY` (secreto de Actions, la escribe security). Nació del #446: la 1.115 rompió Claude CLI sobre qwen38
+  con la CI en verde.
+  - **Check obligatorio**: el ruleset `gate-imagen-required` (id 29465460) exige en `main` el nombre exacto del job,
+    «gate-imagen (Claude CLI + Codex, canario vs produccion)», sin bypass. Renombrarlo sin tocar el ruleset bloquea todos los
+    PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
+    `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
+    corre y sale roja.
+  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
+    La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
+    puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.
 
 ## 8. Decisiones y trampas
 

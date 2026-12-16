@@ -11,8 +11,8 @@ El remedio NO es el ancla `&resident_never_cools` (su `cooldown_time: 0` anulari
 real del motor). Cada alias de chat lleva el ancla `&chatgpt_prompt_error_never_cools`: SOLO
 `ContentPolicyViolationErrorAllowedFails` a un techo inalcanzable. La clave del contador lleva sufijo por
 tipo de excepcion, asi que un prompt flagged no sube el contador base que usa el motor, y un
-429/5xx/timeout (sin campo nombrado) sigue cayendo al `allowed_fails: 3` + `cooldown_time: 300` del
-router: cooldown real mantenido. Lo fija ESTE test.
+429/5xx/timeout (sin campo nombrado) sigue cayendo al `allowed_fails: 3` del router: cooldown real
+mantenido, de 30 s por `cooldown_time` en model_info (INFRA-1787). Lo fija ESTE test.
 """
 import pytest
 import yaml
@@ -65,9 +65,9 @@ def test_el_chat_de_suscripcion_no_aparca_por_prompt(entrada):
     assert techo is not None and techo >= TECHO_MINIMO, (
         f"{entrada['model_name']}: sin ContentPolicyViolationErrorAllowedFails alto ({techo})"
     )
-    # cooldown_time NO fijado: hereda el cooldown real del router (300) para 429/5xx/timeout.
-    assert "cooldown_time" not in mi, (
-        f"{entrada['model_name']}: cooldown_time en model_info anularia el cooldown real del motor"
+    # INFRA-1787: cooldown real de 30 s para 429/5xx/timeout (no 0, que lo anularia; no los 300 del router).
+    assert mi.get("cooldown_time") == 30, (
+        f"{entrada['model_name']}: cooldown_time en model_info debe ser 30 ({mi.get('cooldown_time')})"
     )
     assert "cooldown_time" not in lp, (
         f"{entrada['model_name']}: cooldown_time en litellm_params se copia a la llamada al proveedor"

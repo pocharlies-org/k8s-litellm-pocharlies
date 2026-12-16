@@ -77,12 +77,18 @@ data:
     # por tipo de excepcion, asi que un prompt flagged ni siquiera sube el contador base que
     # usa el motor): el error del prompt se devuelve AL llamador sin aparcar, y un
     # 429/5xx/timeout (sin campo nombrado en la politica) sigue cayendo al
-    # `allowed_fails: 3` + `cooldown_time: 300` del router, que es el cooldown real pedido.
+    # `allowed_fails: 3` del router, que es el cooldown real pedido.
     # La semantica es la del fuente pineado (160cffc07b) en
     # litellm/router_utils/cooldown_handlers.py: `_should_cooldown_based_on_deployment_policy`
     # + `should_cooldown_based_on_allowed_fails_policy`.
+    # 14-12-2026 (Dani, INFRA-1787): ese cooldown real dura 30 s, no los 300 del router. Con la
+    # cuenta personal al 100 % semanal solo queda CloudBlue, y OpenAI le devuelve «servers
+    # overloaded» ~50/h: 300 s convertian cada rafaga en 5 min sin `gpt-6.2-sol` para todos
+    # (64 aparcamientos en 8 h). `cooldown_time` en model_info lo lee primero
+    # `deployment_callback_on_failure` (camino 1 del ancla de arriba).
     # Lo fija tests/test_subscription_prompt_error_never_cools_contract.py.
     chatgpt_prompt_error_never_cools: &chatgpt_prompt_error_never_cools
+      cooldown_time: 30
       allowed_fails_policy:
         ContentPolicyViolationErrorAllowedFails: 1000000000
     model_list:
@@ -195,8 +201,12 @@ data:
     # Los cuatro alias de la virtual key `daniel-openrouter` de la pasarela de
     # CloudBlue (https://litellm.com.int.zone, DO-32862), publicados aqui para que el
     # Paseo de mac-cb (key `claude-cloudblue`, proveedor «Claude · cuenta del plugin»)
-    # los liste y los use por este LiteLLM. Al otro lado los cuatro van hoy a
-    # openrouter/deepseek/deepseek-v4.1-flash-1017.
+    # los liste y los use por este LiteLLM. Al otro lado los tres primeros van hoy a
+    # openrouter/deepseek/deepseek-v4.1-flash-1017 (el alias `deepseek-v4.1-flash-1017`
+    # se retiro el 15-12, DGX-2249). El cuarto, `deepseek-v4.1-flash-1214`
+    # (DO-33428, 15-12-2026, litellm-gateway PR #65), va a
+    # openrouter/deepseek/deepseek-v4.1-flash-1214: ZDR fp8, con tope de despliegue de
+    # 18 USD/dia en la pasarela.
     #
     # CAMINO: este pod -> tailnet -> 100.125.62.10:8720 (mac-cb; su tailscaled corre en
     # userspace-networking y entrega la conexion al 127.0.0.1:8720 del Mac) -> puente
@@ -218,7 +228,7 @@ data:
     # Nombres de MODELO, no de capacidad: ningun conjunto del hook (CAPABILITY_CHAINS,
     # SWAPPABLE_ALIASES, THINKING_TIERS, RESIDENT_FAMILY) los nombra, asi que no se
     # reescriben ni se desvian; y no chocan con los `alibaba-dsv4*` (otro nombre).
-    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v1 — renombrar un alias rompe el
+    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v2 — renombrar un alias rompe el
     # Paseo de mac-cb (~/.paseo/config.json): moverlo en el mismo cambio.
     - model_name: deepseek-v4-flash-0731
       litellm_params:
@@ -271,16 +281,16 @@ data:
         output_cost_per_token: 0
         supports_function_calling: true
         disable_background_health_check: true
-    - model_name: deepseek-v4.1-flash-1017
+    - model_name: deepseek-v4.1-flash-1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: http://100.125.62.10:8720/v1
         api_key: os.environ/CLOUDBLUE_LITELLM_KEY
         timeout: 300
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4.1 flash 1017 (CloudBlue)
+        name: DeepSeek v4.1 flash 1214 (CloudBlue)
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -520,7 +530,7 @@ data:
         # shortcut: bajar de 600 solo despues de medir el TTFT real (criterio 5 de DGX-2205).
         stream_timeout: 600
         # 05-10-2026 (DGX-587, Dani): 8 -> 4 aquí, en qwen38-flash-next-uncensored y en el anchor de tooling (que
-        # comparten tooling, tooling-uncensored, qwen38-off y qwen38-u-off: seis entradas, cada una con SU
+        # comparten tooling y tooling-uncensored: cuatro entradas desde INFRA-1798, cada una con SU
         # semáforo). El semáforo es por deployment y por POD (el router no usa Redis para esto): con 2 réplicas,
         # 4 por pod son 8 por entrada. Antes, 16 por entrada y nunca se llenaba, así que un cliente podía
         # acaparar el residente (16 ranuras). Lo que pase ESPERA aquí (encola, no rechaza; su espera no cuenta
@@ -592,6 +602,12 @@ data:
         # El resto de la familia (27B, 4B) sigue con [none, high, max]: ahi no
         # hay medicion nueva.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        # INFRA-1791 (14-12-2026): `reasoning_effort_levels` es la clave que lee el core de la
+        # imagen (`declared_reasoning_efforts`, v1.115) para el menu de /model_group/info y el
+        # catalogo de Codex; `supported_reasoning_efforts` la siguen leyendo el hook y los tests.
+        # Sin la nueva, un modelo fuera del mapa de LiteLLM (todo openai/* local y Alibaba) sale
+        # sin niveles. Mismo valor en las dos: lo exige tests/test_reasoning_effort_levels_twin_contract.py.
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Cooldown y politica de fallos: el ancla `&resident_never_cools` (top del ConfigMap).
         # Va en `model_info`, nunca en `litellm_params` (se copia a la llamada al proveedor).
         # Un motor caido sigue saliendo de la rotacion por `live_backends` (/metrics mudo).
@@ -663,7 +679,8 @@ data:
     # espera no cuenta para ese timeout: la arista `qwen38-flash-next -> alibaba-q38-flash`
     # existia y nunca llegaba a tiempo. El 12-10: 182 intentos fallidos para 37 correos.
     # (DGX-2205, 12-12-2026: esa arista del residente ya no existe; la de ESTE alias si
-    # queda, y es la unica via del clasificador a Alibaba.)
+    # queda, y con llm-tp es la unica via del clasificador a Alibaba. Con llm-ds, DGX-2264,
+    # es la de `correo-clasificador-ds`.)
     #
     # Este alias es el MISMO Service del residente (sus `litellm_params` por ancla, no
     # copiados: api_base, sello `cache_salt: refusal:0`, tope de paralelo) con dos cambios:
@@ -710,6 +727,7 @@ data:
         # mentiria. `none` y no la lista vacia, como `qwen38-off`: Hermes lee «sin
         # declaracion» como la escalera completa.
         supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
         # Sin cooldown propio: hereda `&resident_never_cools` (cero). Cada peticion prueba
         # antes al residente y paga su timeout de 6 s antes de caer al respaldo, que es lo
         # que se quiere (el local primero); aparcado, todo el correo iria a Alibaba.
@@ -790,6 +808,7 @@ data:
         # oficial none/low/medium/xhigh, igual que la censurada; high/max siguen
         # aceptados y traducidos si un cliente los manda.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Mismo motor que la entrada censurada, luego mismo trato con el bucle
         # de fondo: el health-check deduplica por model_info.id y no por
         # api_base, asi que los alias de un mismo backend se callan TODOS o
@@ -816,6 +835,65 @@ data:
         <<: *qwen38_uncensored_info
         id: qwen38-flash-next-uncensored-tp1
         backend: dgx3
+    # ── `deepseek-v41-flash`: el residente del perfil llm-ds (DGX-2254, 15-12-2026, Dani) ──────────
+    #
+    # DeepSeek-V4.1-Flash-1214 en TP=3 sobre dgx1+dgx2+dgx3 (spark-ds41f; Deployments `llm/ds41f-tp3-rank0..2`,
+    # Service `llm/deepseek-v41-flash`, nombre servido `deepseek-v4.1-flash`, `--max-num-seqs 8`,
+    # `--max-model-len 262144`). Nadie lo pide por su nombre: llega por `local-flash` / `local-flash-uncensored`
+    # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook), y su desborde
+    # va a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS). Con llm-tp el Service no tiene
+    # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
+    # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
+    # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
+    # Tope 4 por pod = 8 entre las dos replicas del proxy; el motor admite 16 (`--max-num-seqs`, ConfigMap
+    # ds41f-tp3-serve, medido el 16-12). La valvula del session_router desborda a 8 (VALVE_PROFILES).
+    - model_name: deepseek-v41-flash
+      litellm_params: &ds41f_resident_params
+        model: openai/deepseek-v4.1-flash
+        api_base: http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        timeout: 600
+        stream_timeout: 600
+        max_parallel_requests: 4
+        extra_body: { cache_salt: "refusal:0" }
+      model_info: &ds41f_resident_info
+        id: deepseek-v41-flash-tp3
+        mode: chat
+        backend: dgx1+dgx2+dgx3
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
+        disable_background_health_check: true
+        <<: *resident_never_cools
+    # El abliterado de llm-ds: el mismo motor con el sello `refusal:1.0` (sin medir si DeepSeek lo honra, ver
+    # TOOLING_UNCENSORED_MODE_TARGETS en el hook). Va por la puerta de keys de los `-uncensored`.
+    - model_name: deepseek-v41-flash-uncensored
+      litellm_params:
+        <<: *ds41f_resident_params
+        extra_body: { cache_salt: "refusal:1.0" }
+      model_info:
+        <<: *ds41f_resident_info
+        id: deepseek-v41-flash-uncensored-tp3
+    # DGX-2264 C9 (16-12-2026, Dani): `correo-clasificador` sigue al perfil. Con llm-ds el hook reescribe ese nombre a
+    # este (CORREO_CLASIFICADOR_MODE_TARGETS, por _local_model_target): el DeepSeek de casa con los mismos 6 s, sin
+    # reintento del mismo deployment y su propio respaldo, el gemelo DeepSeek de Alibaba (`router_settings.fallbacks`;
+    # la key `synapse` lo deja pasar por KEY_DIRECT_FALLBACK_MODELS). Con llm-tp no se usa. El porque de cada pisada,
+    # en `correo-clasificador`. Su allowlist no hace falta: la key `synapse` va con `models: []` (medido el 16-12).
+    - model_name: correo-clasificador-ds
+      litellm_params:
+        <<: *ds41f_resident_params
+        timeout: 6
+        stream_timeout: 6
+        num_retries: 0
+      model_info:
+        <<: *ds41f_resident_info
+        id: correo-clasificador-ds
+        supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
     # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
@@ -852,6 +930,7 @@ data:
         supports_reasoning: true
         # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un motor que
         # piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como unhealthy y enfria
         # el alias.
@@ -887,6 +966,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
         <<: *resident_never_cools
     # 26-09-2026: `qwen38-27b` / `qwen38-27b-uncensored` RETIRADOS (orden del
@@ -976,6 +1056,7 @@ data:
         # El perfil `creative` esta retirado desde el 21-09, asi que el 27B que
         # describe el parrafo de arriba ya no esta detras de este alias.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         # 02-09-2026 (STA-9): el alias de capacidad apunta al MISMO Service de pool
         # que el nombre directo del residente vivo, y el bucle de fondo deduplica
         # por model_info.id y no por api_base (ver bge-m3-embedding): sondear los
@@ -1020,45 +1101,9 @@ data:
     - model_name: tooling-uncensored
       litellm_params: *tooling_pool_params
       model_info: *tooling_pool_info
-    # ── OWU-50: los cuatro perfiles de chat (21-09-2026, decisión de Dani) ───────
-    #
-    # DOS CAPACIDADES, DOS NIVELES, CUATRO NOMBRES QUE SE LEEN SOLOS
-    # (renombrado 22-09-2026 a pedido del owner: los nombres viejos `q38-flash*`
-    # duplicaban el residente sin decir qué era cada uno). La matriz:
-    #   `qwen38-flash-next` / `qwen38-flash-next-uncensored` -> el residente
-    #       (censurado / abliterado) PENSANDO (tier low).
-    #   `qwen38-off` / `qwen38-u-off` -> EL MISMO residente con el
-    #       pensamiento APAGADO.
-    # El nivel no se declara aquí: vive en THINKING_TIERS, que es la tabla que el
-    # plugin `litellm-thinking-profile` ya usa para ponerlo por alias pedido. Aquí
-    # solo se declaran los nombres y a qué pool apuntan. Los cuatro nombres viejos
-    # siguen vivos como puente en model_group_alias, con su caducidad.
-    #
-    # POR QUE ALIASES REALES Y NO PARÁMETROS DE OPEN WEBUI. Open WebUI guarda los
-    # parámetros por modelo en su BD y son propiedad de UNA cuenta: eso es justo lo
-    # que produce que cada cuenta vea una cosa (OWU-50). Un perfil que vive en la BD
-    # de un cliente no es GitOps. Declararlos aquí los pone en el único sitio que ya
-    # es versionado, testeado y que decide quién es el residente.
-    #
-    # Reutilizan las anclas de `tooling`/`tooling-uncensored` a propósito: los flags
-    # de visión, timeouts y admisión los posee una sola vez cada capacidad. Copiar y
-    # pegar esos bloques es la forma exacta en que dos nombres dejan de significar
-    # lo mismo. El hook reescribe el nombre al residente vivo antes de enrutar
-    # (TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS), así que estos cuatro
-    # siguen al residente del perfil `llm-tp` sin que nadie toque Open WebUI.
-    #
-    # OJO — HAY UN SEGUNDO SITIO, Y NO ES ESTE FICHERO. Cada key de LiteLLM lleva su
-    # propia allowlist de modelos (`models` de la key, en la Postgres de LiteLLM), y
-    # el control va ANTES que este manifiesto: medir `tooling-uncensored` con la key
-    # de chat da 403 «key not allowed to access model» aunque el gate del hook esté
-    # abierto (medido 21-09; la prueba de que el gate sí está abierto es que
-    # `qwen38-flash-next-uncensored`, que sí está en la lista de la key, contesta
-    # 200). La key de chat se llama `open-webui-v3` y hoy solo conoce los nombres con
-    # los que nació, así que añadir un alias aquí NO lo hace alcanzable: hay que
-    # añadirlo también a la key. Se hace a mano en H1 y queda como deuda: OWU-52
-    # (reconciliador) es quien tiene que dejar de mirar solo el catálogo de Open WebUI
-    # y poseer también el `models` de las keys, o cada alias nuevo morirá en un 403
-    # que parece un problema de routing y no lo es.
+    # INFRA-1798 (15-12-2026, Dani: «sí, retíralos»): RETIRADOS `qwen38-off` / `qwen38-u-off`, los
+    # perfiles del residente con el pensamiento apagado (OWU-50). Sus clientes piden `local-flash` /
+    # `local-flash-uncensored` con `reasoning_effort: none`, que el hook ya traduce a pensamiento apagado.
     #
     # 03-10-2026 (INFRA-431): operación sobre la BBDD de dos keys, sin tocar este
     # manifiesto ni el perfil de los Sparks. Aurora y los steps LLM de Keep pasan a
@@ -1084,24 +1129,6 @@ data:
     # `alibaba-q38-flash` a las keys. Quedan en `aurora-rca` los alias muertos
     # `qwen35-4b`/`qwen3.5-4b` (retirados del model_list el 14-09): se conservan tal
     # cual por no perder nada; su limpieza es otra cosa.
-    #
-    # 23-09-2026: el ancla de info se sigue heredando (vision, admision, health
-    # check), pero el MENU de esfuerzo se pisa a [none]. Heredado, estos dos
-    # anunciaban la escalera entera de `tooling` y opencode/Hermes ofrecian High
-    # o Xhigh en un alias cuyo nombre dice "apagado". Con [none] el picker solo
-    # ofrece lo que el alias es, y el hook (_apply_thinking_tier) lo sostiene:
-    # cualquier effort que llegue se traduce a off. `none` y no la lista vacia:
-    # Hermes lee "sin declaracion" como "escalera completa de upstream".
-    - model_name: qwen38-off
-      litellm_params: *tooling_pool_params
-      model_info:
-        <<: *tooling_pool_info
-        supported_reasoning_efforts: [none]
-    - model_name: qwen38-u-off
-      litellm_params: *tooling_pool_params
-      model_info:
-        <<: *tooling_pool_info
-        supported_reasoning_efforts: [none]
     # ── RETIRADOS 2026-08-10: `deepseek-v4-flash-openclaw` y `-opencode` ────────
     #
     # Eran dos entradas estaticas con el sampling de DeepSeek ya puesto, una por
@@ -1150,7 +1177,7 @@ data:
     #     LITELLM_CHATGPT_ALLOWED_KEYS): las keys de maquina de Dani
     #     (`claude-atlantic` Paseo, `claude-atlantic-compania` compania asincrona —
     #     renombrada desde `claude-x86`, DGX-1395 — y `claude-mac`), `hermes`,
-    #     `hindsight`, `studio-chatgpt` (motores de imagen del DGX Studio, DGX-1077) y
+    #     `studio-chatgpt` (motores de imagen del DGX Studio, DGX-1077) y
     #     `nova`, `jarvis` y `voz-duplex` (voz GPT-Live, DGX-1779; Nova entra hoy con
     #     `voz-duplex`, su key propia `nova` es la de INFRA-1251) y `orca-atlantic` con
     #     sus 16 keys por bot (DGX-1942: el Codex que lanza Orca pide `gpt-6.2-sol` con
@@ -1196,6 +1223,13 @@ data:
       model_info:
         <<: *codex_gpt_6_3_astra
         id: gpt-acct-cloudblue-6.3-astra
+    - model_name: gpt-6.3-astra
+      litellm_params:
+        model: chatgpt/gpt-6.3-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_3_astra
+        id: gpt-acct-speedo-6.3-astra
     - model_name: gpt-6.2-sol
       litellm_params:
         model: chatgpt/gpt-6.2-sol
@@ -1218,6 +1252,13 @@ data:
       model_info:
         <<: *codex_gpt_6_2_sol
         id: gpt-acct-cloudblue-6.2-sol
+    - model_name: gpt-6.2-sol
+      litellm_params:
+        model: chatgpt/gpt-6.2-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_2_sol
+        id: gpt-acct-speedo-6.2-sol
     # DEPRECATED (DGX-2197, 12-12-2026): sustituto gpt-6.3-astra. Sigue sirviendo
     # (alias = contrato) hasta que ningun consumidor lo nombre.
     - model_name: gpt-6.2-astra
@@ -1242,6 +1283,13 @@ data:
       model_info:
         <<: *codex_gpt_6_2_astra
         id: gpt-acct-cloudblue-6.2-astra
+    - model_name: gpt-6.2-astra
+      litellm_params:
+        model: chatgpt/gpt-6.2-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_2_astra
+        id: gpt-acct-speedo-6.2-astra
     - model_name: gpt-6.1-sol
       litellm_params:
         model: chatgpt/gpt-6.1-sol
@@ -1264,6 +1312,13 @@ data:
       model_info:
         <<: *codex_gpt_6_1_sol
         id: gpt-acct-cloudblue-6.1-sol
+    - model_name: gpt-6.1-sol
+      litellm_params:
+        model: chatgpt/gpt-6.1-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_1_sol
+        id: gpt-acct-speedo-6.1-sol
     - model_name: gpt-6.1-terra
       litellm_params:
         model: chatgpt/gpt-6.1-terra
@@ -1286,6 +1341,13 @@ data:
       model_info:
         <<: *codex_gpt_6_1_terra
         id: gpt-acct-cloudblue-6.1-terra
+    - model_name: gpt-6.1-terra
+      litellm_params:
+        model: chatgpt/gpt-6.1-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_1_terra
+        id: gpt-acct-speedo-6.1-terra
     - model_name: gpt-6-luna
       litellm_params:
         model: chatgpt/gpt-6-luna
@@ -1308,6 +1370,13 @@ data:
       model_info:
         <<: *codex_gpt_6_luna
         id: gpt-acct-cloudblue-6-luna
+    - model_name: gpt-6-luna
+      litellm_params:
+        model: chatgpt/gpt-6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_luna
+        id: gpt-acct-speedo-6-luna
     - model_name: gpt-6-astra
       litellm_params:
         model: chatgpt/gpt-6-astra
@@ -1330,6 +1399,13 @@ data:
       model_info:
         <<: *codex_gpt_6_astra
         id: gpt-acct-cloudblue-6-astra
+    - model_name: gpt-6-astra
+      litellm_params:
+        model: chatgpt/gpt-6-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_astra
+        id: gpt-acct-speedo-6-astra
     - model_name: gpt-6-sol
       litellm_params:
         model: chatgpt/gpt-6-sol
@@ -1352,6 +1428,13 @@ data:
       model_info:
         <<: *codex_gpt_6_sol
         id: gpt-acct-cloudblue-6-sol
+    - model_name: gpt-6-sol
+      litellm_params:
+        model: chatgpt/gpt-6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_6_sol
+        id: gpt-acct-speedo-6-sol
     - model_name: gpt-5.6-sol
       litellm_params:
         model: chatgpt/gpt-5.6-sol
@@ -1374,6 +1457,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_sol
         id: gpt-acct-cloudblue-5.6-sol
+    - model_name: gpt-5.6-sol
+      litellm_params:
+        model: chatgpt/gpt-5.6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_5_6_sol
+        id: gpt-acct-speedo-5.6-sol
     - model_name: gpt-5.6-terra
       litellm_params:
         model: chatgpt/gpt-5.6-terra
@@ -1396,6 +1486,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_terra
         id: gpt-acct-cloudblue-5.6-terra
+    - model_name: gpt-5.6-terra
+      litellm_params:
+        model: chatgpt/gpt-5.6-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_5_6_terra
+        id: gpt-acct-speedo-5.6-terra
     - model_name: gpt-5.6-luna
       litellm_params:
         model: chatgpt/gpt-5.6-luna
@@ -1418,6 +1515,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_luna
         id: gpt-acct-cloudblue-5.6-luna
+    - model_name: gpt-5.6-luna
+      litellm_params:
+        model: chatgpt/gpt-5.6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/speedo.json
+      model_info:
+        <<: *codex_gpt_5_6_luna
+        id: gpt-acct-speedo-5.6-luna
     # DGX-1077: imagen por la misma cuenta, para los motores `chatgpt-*` del DGX Studio
     # (key `studio-chatgpt`). Mismo gate `gpt-` y misma regla: solo seleccion manual.
     - model_name: gpt-image-2.6-flare
@@ -1946,6 +2050,7 @@ data:
         # Medido el 11-11-2026 (arriba): los cuatro de siempre; `high` y `max` se aceptan y
         # caen a `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla).
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -1985,6 +2090,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2023,6 +2129,7 @@ data:
         supports_vision: true
         supports_reasoning: true
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # ── El gemelo cloud del residente. UN alias, y por el plano OpenAI ───────
     #
@@ -2109,6 +2216,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -2158,6 +2266,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2206,6 +2315,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     - model_name: alibaba-q38-max
       litellm_params:
@@ -2240,6 +2350,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
     # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
@@ -2282,6 +2393,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
@@ -2323,6 +2435,7 @@ data:
         # `xhigh` (lo traduce THINKING_KWARGS aqui y Alibaba alla). Siguen ACEPTADOS:
         # solo se retiran de la oferta, no de la traduccion.
         supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
     - model_name: alibaba-q37-plus
       litellm_params:
@@ -2696,13 +2809,14 @@ data:
         supports_vision: true
         supports_reasoning: true
         disable_background_health_check: true
-    # Pin de version de `deepseek-v4.1-flash` (DGX-1190, 20-10-2026). Visión y
-    # tool_calls MEDIDOS contra el upstream el 20-10 (cuadrado rojo -> "Rojo" con
-    # `image_tokens` en el usage; `tool_calls` devueltos), no copiados de la pagina
+    # Pin de version de `deepseek-v4.1-flash`: snapshot 1214 (DGX-2249, 15-12-2026), que
+    # sustituye al 1017 (DGX-1190). Visión, tool_calls y razonamiento on/off MEDIDOS contra
+    # el upstream el 15-12 con la cuenta 3 (cuadrado rojo -> "Rojo" con `image_tokens` en el
+    # usage; `tool_calls` devueltos; `none` sin reasoning_tokens), no copiados de la pagina
     # del plan. Precios: los de su familia `alibaba-dsv41-fl` (mismo prorrateo).
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY
         timeout: 60
@@ -2711,9 +2825,9 @@ data:
         # declarados (la razon entera, en `alibaba-q38-flash`).
         order: 1
       model_info:
-        id: alibaba-ds41f1017-k1
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k1
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2723,21 +2837,26 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     # Espejo en la segunda cuenta: failover puro (order 2); para activarlo, order 1
     # y su regla en `alibaba-q38-flash`.
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY_2
         timeout: 60
         num_retries: 0
         order: 2
       model_info:
-        id: alibaba-ds41f1017-k2
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k2
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2747,22 +2866,27 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     # Tercera cuenta del Token Plan (correo@e-dani.com, DASHSCOPE_API_KEY_3,
     # DGX-1912). ESPEJO del -k2: mismo order 2 en repo; el hook lo activa con
     # su key o lo retira sin ella. Ver litellm-alibaba-3.
-    - model_name: alibaba-ds41f1017
+    - model_name: alibaba-ds41f1214
       litellm_params:
-        model: openai/deepseek-v4.1-flash-1017
+        model: openai/deepseek-v4.1-flash-1214
         api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
         api_key: os.environ/DASHSCOPE_API_KEY_3
         timeout: 60
         num_retries: 0
         order: 2
       model_info:
-        id: alibaba-ds41f1017-k3
-        name: DeepSeek V4.1 Flash 1017 (Alibaba)
-        description: DeepSeek-V4.1-Flash snapshot 1017 - pin de version.
+        id: alibaba-ds41f1214-k3
+        name: DeepSeek V4.1 Flash 1214 (Alibaba)
+        description: DeepSeek-V4.1-Flash snapshot 1214 - pin de version.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2772,6 +2896,11 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
+        # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
+        # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
+        supported_reasoning_efforts: [none, high]
+        reasoning_effort_levels: [none, high]
         disable_background_health_check: true
     - model_name: alibaba-dsv4-pro
       litellm_params:
@@ -3153,13 +3282,25 @@ data:
     # `anthropic-hindsight` de k8s-pocharlies, campo `api_key`; Secret
     # litellm-anthropic-api). Coste por uso: lo ve el panel /cuentas («Anthropic · API
     # key», DGX-1132). Sin fallbacks: quien la pide (Nova) ya corre su propia carrera.
-    # DGX-1904 (27-11): tambien es el respaldo de `gpt-6-luna` para la key `hindsight`,
-    # que no lo pide: le llega como salto por peticion (KEY_DIRECT_FALLBACK_MODELS).
     # CONTRACT: dgx.litellm.model-alias.anthropic-haiku-5-5.v1 (Nova lo pide por este nombre)
     - model_name: anthropic-haiku-5-5
       litellm_params:
         model: anthropic/claude-haiku-5-5
         api_key: os.environ/ANTHROPIC_API_KEY_PAGO
+        num_retries: 0
+      model_info:
+        disable_background_health_check: true
+    # SC-8040 (16-12-2026, Dani): TODO el LLM de Hindsight (retain, reflect y consolidacion; key
+    # `hindsight`). Las cuentas ChatGPT quedan para Codex: OpenAI estrangulaba devopsai y speedo con
+    # el trafico automatizado de Hindsight (server_is_overloaded). Haiku 5.5 SIN thinking: el
+    # `reasoning_effort: none` de Hindsight no lo apaga (litellm lo traduce a nada). Gasta la key de
+    # pago (~33 USD/dia medido el 16-12; limite de la Console 1.000 USD/mes, saldo prepago).
+    # CONTRACT: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    - model_name: anthropic-haiku-5-5-sin-thinking
+      litellm_params:
+        model: anthropic/claude-haiku-5-5
+        api_key: os.environ/ANTHROPIC_API_KEY_PAGO
+        thinking: {type: disabled}
         num_retries: 0
       model_info:
         disable_background_health_check: true
@@ -3517,7 +3658,13 @@ data:
       # 25 x 4 = 100 deja 300 al resto de tenants. Se fija aqui y no en el DSN a
       # proposito: el mismo parametro en la URL tumba el arranque de cualquier
       # consumidor psycopg que la herede.
-      database_connection_pool_limit: 25
+      # INFRA-1783 (14-12): 25 -> 11. Con la base 1.115 este tope es el TOTAL del pod (Prisma
+      # 7 + pool Rust 4, `connection_budget.py`), y el rol `litellm` tiene connectionLimit 100
+      # (k8s-infra, SC-6824: protege al resto de tenants). En un rollout conviven hasta 7 pods
+      # (casa 2+1, OVH 2+1, canario 1) y el dashboard de control-nexus usa el mismo rol (~10):
+      # 7 x 25 = 175 tumbaba el pod de surge con «too many connections». 7 x 11 + 10 + 4 de
+      # migracion = 91. La cuenta la vigila tests/test_db_connection_budget_contract.py.
+      database_connection_pool_limit: 11
       database_connection_timeout: 60
       background_health_checks: true
       # 2026-08-19: el intervalo estaba IMPLICITO en el default de upstream
@@ -3686,6 +3833,12 @@ data:
       # con alguno de estos nombres en los ultimos 7 dias; en verde, se borra el
       # bloque entero y su test.
       model_group_alias:
+        # INFRA-1798 (15-12-2026, Dani): nombre ABSTRACTO del residente local. Los clientes piden
+        # `local-flash` / `local-flash-uncensored` y nunca el modelo concreto: migrar de modelo
+        # local = cambiar el destino aqui y en LOCAL_MODEL_ALIASES del hook (pareja obligatoria,
+        # ver alli; lo vigila test_local_model_alias_contract). No es un puente: no caduca.
+        local-flash: qwen38-flash-next
+        local-flash-uncensored: qwen38-flash-next-uncensored
         alibaba-qwen38-max: alibaba-q38-max
         alibaba-qwen38-flash: alibaba-q38-flash
         alibaba-qwen37-plus: alibaba-q37-plus
@@ -3714,6 +3867,23 @@ data:
       # a 300 es el default del resto de grupos (Claude, ChatGPT, Alibaba...), que siguen
       # rotando por cooldown. Un residente caido sale de la rotacion por `live_backends`.
       cooldown_time: 300
+      # INFRA-1781: desde la base 1.115 (jibanez-staticduo) el Router rechaza un grupo ChatGPT con
+      # perfiles de auth mezclados («contains mixed authentication profiles») salvo que se declare
+      # pool. Los `gpt-*` mezclan a proposito personal (auth por defecto) y cloudblue
+      # (`chatgpt_auth_file`); la cuenta la elige `codex_account_filter`. 1.106 ignora la clave con
+      # un warning. Un grupo Codex nuevo con las dos cuentas entra aqui (lo exige un test).
+      chatgpt_profile_pool_model_groups:
+        - gpt-6.3-astra
+        - gpt-6.2-sol
+        - gpt-6.2-astra
+        - gpt-6.1-sol
+        - gpt-6.1-terra
+        - gpt-6-astra
+        - gpt-6-sol
+        - gpt-6-luna
+        - gpt-5.6-sol
+        - gpt-5.6-terra
+        - gpt-5.6-luna
       # Compatibilidad del nombre puntuado del 4B: RETIRADA (SC-384). El grupo
       # `qwen35-4b` ya no existe, asi que no hay alias oculto que resolver.
       # 07-09-2026: habia DOS modos de fallo con dos errores y dos capas. El
@@ -3793,6 +3963,8 @@ data:
       # panel («Fallback Alibaba» / `instant_reject`). Detalle y motivo en el PR de DGX-2205.
       fallbacks:
         - correo-clasificador: ["alibaba-q38-flash"]
+        # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
+        - correo-clasificador-ds: ["alibaba-ds41f1214"]
         - qwen4-35b: ["qwen38-flash-next"]
         - qwen4-35b-uncensored: ["qwen38-flash-next-uncensored"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
@@ -4016,6 +4188,8 @@ data:
         # entrada del model_list como rollback: el EndpointSlice decide quien
         # publica.
         "llm-tp": "qwen38-flash-next",
+        # DGX-2254 (15-12-2026, Dani): el perfil llm-ds, DeepSeek-V4.1-Flash en TP=3 sobre los tres Sparks.
+        "llm-ds": "deepseek-v41-flash",
         # 26-09-2026: fuera `creative` -> `qwen38-27b`. El alias ya no existe en
         # el model_list (ver su lapida arriba): dejarlo aqui era un destino
         # colgado, no un perfil en pausa.
@@ -4039,6 +4213,8 @@ data:
             (("dgx1", "deepseek-worker"), ("dgx2", "deepseek-head")),
             (("dgx3", "qwen38-worker-dgx3"),),
         ),
+        # DGX-2254: los tres rangos del TP=3 de DeepSeek (claves de compute_mode.COMPONENTS del dashboard).
+        "llm-ds": ((("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2")),),
         "creative": ((("dgx1", "dense-uncensored"),),),
     }
     # 24-09-2026 (Dani, DGX-366): la capacidad cae a su gemelo cloud cuando NINGUN
@@ -4071,7 +4247,7 @@ data:
     # cómputo los trate como locales; un alias fuera de aquí se enrutaría por su
     # `api_base` fijo y dejaría de seguir al residente del perfil.
     TOOLING_PROFILE_ALIASES = frozenset({
-        "tooling", "qwen38-off",
+        "tooling",
     })
 
     # `tooling-uncensored` significa lo mismo que `tooling` —el residente del perfil
@@ -4094,6 +4270,10 @@ data:
         # un alias mentiroso, y la diferencia importa: quien pida el alias recibe
         # el residente del perfil, que es lo que `tooling-uncensored` siempre fue.
         "llm-tp": "qwen38-flash-next-uncensored",
+        # DGX-2254: sin medir si el motor de DeepSeek (spark-ds41f) lleva la capa rank-1; si no la lleva, el sello
+        # no hace nada y responde como el censurado. El nombre aparte existe por la puerta de keys
+        # (UNCENSORED_GATED_ALIASES va por nombre). shortcut: medir el sello cuando llm-ds sirva de forma estable.
+        "llm-ds": "deepseek-v41-flash-uncensored",
     }
     # OWU-50 (21-09): los dos perfiles abliterados de chat entran AQUI y no en un
     # conjunto aparte, y no es una cuestion de orden estetica. De este conjunto se
@@ -4102,8 +4282,41 @@ data:
     # anadir los nombres sin anadirlos aqui seria abrir la ablacion a cualquier key
     # por la puerta de atras.
     TOOLING_UNCENSORED_ALIASES = frozenset({
-        "tooling-uncensored", "qwen38-u-off",
+        "tooling-uncensored",
     })
+
+    # INFRA-1798 (15-12-2026, Dani): los nombres ABSTRACTOS del residente local, pareja del
+    # `model_group_alias` del router (mismo mapa, lo vigila test_local_model_alias_contract).
+    # El router elige el deployment con el suyo; este reescribe `data["model"]` lo primero del
+    # pre-call para que la peticion pase por las mismas puertas y tablas que el nombre concreto
+    # (gate uncensored, THINKING_TIERS, cap chains, muestreo). Sin este, `local-flash-uncensored`
+    # esquivaria UNCENSORED_GATED_ALIASES.
+    # DGX-2254 (15-12-2026, Dani): el destino sigue al PERFIL del arbitro (_local_model_target): de los modos que pide
+    # (desired/effective), el que tenga su residente Ready; si ninguno, el que pide. Un residente fuera de esos modos (una
+    # ventana abierta a mano, DGX-2240) no mueve a los bots: eso lo hace el selector, una persona. Este mapa es el destino
+    # en frio (sin lectura del arbitro), pareja del router.
+    LOCAL_MODEL_ALIASES = {
+        "local-flash": "qwen38-flash-next",
+        "local-flash-uncensored": "qwen38-flash-next-uncensored",
+    }
+    # DGX-2264 C9 (16-12-2026, Dani): el clasificador de correo de Synapse sigue al perfil igual que local-flash. Con
+    # llm-tp (y en frio) se queda en su nombre; con llm-ds, su entrada sobre DeepSeek (ver `correo-clasificador-ds`).
+    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds"}
+    # Nombre pedido -> su destino por perfil. Lo que reescribe el pre-call antes de cualquier puerta.
+    PROFILE_TARGETS = {
+        "local-flash": TOOLING_MODE_TARGETS,
+        "local-flash-uncensored": TOOLING_UNCENSORED_MODE_TARGETS,
+        "correo-clasificador": CORREO_CLASIFICADOR_MODE_TARGETS,
+    }
+
+
+    async def _local_model_target(abstract):
+        """Nombre concreto de `abstract` (una clave de PROFILE_TARGETS) en el perfil de ahora."""
+        state = await _compute_mode_state()
+        mode, _ = _select_ready_tooling_mode(state)
+        if isinstance(state, dict) and mode not in {state.get("desired_mode"), state.get("effective_mode")}:
+            mode = state.get("desired_mode")
+        return PROFILE_TARGETS[abstract].get(mode) or LOCAL_MODEL_ALIASES.get(abstract, abstract)
 
     # 26-09-2026: RETIRADO CHAT_PROFILE_RENAMES, pareja del puente `q38-flash*`
     # del router (ver su lapida en model_group_alias). Caducidad cumplida: spend
@@ -4979,6 +5192,10 @@ data:
         # va solo en el sello de cada alias.
         "qwen4-35b-uncensored": [
             "http://qwen4-35b-a3b.llm.svc.cluster.local:8000/health",
+        ],
+        # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds); su /health lo da el rank0, que es el que sirve.
+        "deepseek-v41-flash-uncensored": [
+            "http://deepseek-v41-flash.llm.svc.cluster.local:8000/health",
         ],
     }
     ABLITERATED_HEALTH_TIMEOUT_SECONDS = float(
@@ -6295,19 +6512,10 @@ data:
     # solo para el clasificador. `correo-clasificador` no esta en ROUTED_MODELS: el session
     # router no lo toca aunque vaya sin sello. Los demas tenants de Synapse piden
     # `qwen38-flash-next`: con el residente caido fallan a la vista y su bucle reintenta.
-    # 27-11-2026 (Dani, DGX-1904): `hindsight` con `gpt-6-luna` cae a Haiku 5.5 por la API
-    # key de pago (`anthropic-haiku-5-5`) cuando Luna falla (sin cuota de ChatGPT, 429,
-    # cooldown), para que ese trafico pase por aqui y se vea; antes lo hacia la cadena
-    # nativa de Hindsight directo a api.anthropic.com (SC-6115). Por peticion y no arista
-    # del Router: con una arista `gpt-6-luna`, cualquier key con Luna gastaria la key de
-    # pago sin pasar por el gate `anthropic-*`. Thinking apagado, como lo pedia Hindsight:
-    # su `reasoning_effort: none` no apaga el de Haiku 5.5 (litellm 1.106 lo traduce a
-    # nada). El Router solo cae si la key tiene `anthropic-haiku-5-5` en su `models` de
-    # Postgres (fallback_access_check); el gate le sigue negando pedirlo por su nombre.
-    # CONTRACT: dgx.litellm.key-fallbacks.hindsight.v1
+    # `hindsight` tuvo aqui su salto `gpt-6-luna` -> Haiku 5.5 (DGX-1904); desde SC-8040 (16-12-2026) pide
+    # Haiku directamente y no usa Luna, asi que el salto se retiro.
     KEY_DIRECT_FALLBACK_MODELS = {
-        "synapse": {"correo-clasificador": ()},
-        "hindsight": {"gpt-6-luna": ({"model": "anthropic-haiku-5-5", "thinking": {"type": "disabled"}},)},
+        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": ()},
     }
 
     # ── Línea de facturación de Claude Code (23-09-2026) ─────────────────────────
@@ -6519,8 +6727,6 @@ data:
         # va con `fallbacks` VACIO por el motivo de arriba: si cayera a una ruta
         # censurada contestarian censurado a quien pidio lo contrario, con 200 y sin
         # aviso. Lo mismo que ya decide #101 para `tooling-uncensored`.
-        "qwen38-off": {"model": "qwen38-off", "fallbacks": TOOLING_FALLBACKS},
-        "qwen38-u-off": {"model": "qwen38-u-off", "fallbacks": ()},
     }
     # ── Desvio de VISION (2026-08-11) ───────────────────────────────────────────
     #
@@ -7078,7 +7284,6 @@ data:
         # `tooling`: estos cuatro reciben temperature 1.0 / top_p 0.95 de la familia
         # y pierden top_k/min_p/penalties. Con salida estructurada manda el cliente.
         "qwen38-flash-next-uncensored",
-        "qwen38-off", "qwen38-u-off",
     })
 
     # ── Nivel de pensamiento por ALIAS (2026-08-10) ─────────────────────────────
@@ -7172,8 +7377,6 @@ data:
         # defecto. No se le pone nivel aqui porque OpenClaw lo usa tal cual y
         # cambiarle el default es otra decision.
         "qwen38-flash-next-uncensored": "low",
-        "qwen38-off": "off",
-        "qwen38-u-off": "off",
     }
     # `/effort` de OpenClaw, que viaja como `reasoning_effort` de primer nivel.
     #
@@ -7872,6 +8075,27 @@ data:
             log.debug("_resample_on_fallback_hop error: %s", e)
             return False
 
+    # INFRA-1798 (15-12-2026, Dani): los dos clientes que usaban `qwen38-off` y no pueden mandar
+    # `reasoning_effort` piden el residente SIN pensar por defecto: el juez de comandos de Aurora
+    # (key `aurora-rca`, el modelo lo fija un env y su bridge no reenvia el campo) y la compactacion de
+    # contexto de Open WebUI (cabecera `X-OpenWebUI-Task: {{TASK}}` de su conexion, dgx-infra
+    # chat_catalog_lib). Un effort o `thinking` explicito del cliente sigue mandando.
+    THINKING_OFF_KEY_ALIASES = frozenset({"aurora-rca"})
+    THINKING_OFF_OWU_TASKS = frozenset({"context_compaction"})
+
+    def _default_thinking_off(data, key_label):
+        """Pone `reasoning_effort: none` si la peticion es de un cliente sin pensar y no pidio nivel."""
+        if (data.get("model") or "").strip() not in THINKING_TIERS:
+            return
+        if "reasoning_effort" in data or "thinking" in data \
+                or "reasoning_effort" in (data.get("extra_body") or {}):
+            return
+        headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+        task = next((v for k, v in headers.items() if str(k).lower() == "x-openwebui-task"), "")
+        if key_label in THINKING_OFF_KEY_ALIASES or task in THINKING_OFF_OWU_TASKS:
+            data["reasoning_effort"] = "none"
+            sampling_log.info("thinking: default-off key=%s task=%s", key_label, task or "-")
+
     def _client_thinking_tier(data):
         """El nivel que pidio el cliente por `reasoning_effort`, o None.
 
@@ -7916,6 +8140,15 @@ data:
            una peticion de mas pensamiento, es una contradiccion.
         """
         try:
+            # INFRA-1781: la base 1.115 traduce `output_config.effort` (Claude Code con thinking
+            # adaptive) a `reasoning_effort`, y vLLM rechaza `high` con 400. La 1.106 lo ignoraba:
+            # en los residentes manda el nivel de este hook y el campo no viaja.
+            oc = data.get("output_config")
+            if (data.get("model") or "").strip() in THINKING_TIERS and isinstance(oc, dict) \
+                    and oc.pop("effort", None) is not None:
+                sampling_log.info("thinking: strip:output_config.effort alias=%s", requested_alias)
+                if not oc:
+                    data.pop("output_config", None)
             requested_tier = _client_thinking_tier(data)
             # 21-09-2026: en /v1/messages el cliente no manda `reasoning_effort`
             # sino `thinking` (dict Anthropic). Sin leerlo, el effort explicito
@@ -7931,17 +8164,6 @@ data:
                 thinking_tier = CLIENT_EFFORT_TIERS.get(_anthropic_thinking_tier(data) or "")
                 if requested_tier is None:
                     requested_tier = thinking_tier
-            # 23-09-2026: un alias cuyo NOMBRE dice apagado (`qwen38-off`,
-            # `qwen38-u-off`) no piensa nunca. La regla general -- el effort del
-            # cliente gana al alias -- es para los alias que piensan: ahi el nivel
-            # se pide, no se elige cambiando de modelo. En estos dos el apagado ES
-            # el producto (OWU-50: el mismo residente sin pensar), y un effort que
-            # lo encendiera -- un `high` recordado por el picker de opencode, el
-            # /effort de otro cliente, un `thinking` Anthropic -- convertia en
-            # silencio `qwen38-off` en `qwen38-flash-next`. Se traduce a off y el
-            # strip de abajo retira el crudo igual que en cualquier otro caso.
-            if requested_tier and THINKING_TIERS.get((requested_alias or "").strip()) == "off":
-                requested_tier = "off"
             tier = requested_tier or THINKING_TIERS.get((requested_alias or "").strip())
             if not tier:
                 return
@@ -8830,6 +9052,11 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
+            # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
+            local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
+            if local_abstract:
+                requested_model = data["model"] = await _local_model_target(local_abstract)
+            _default_thinking_off(data, _resolve_key_label(user_api_key_dict))
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
             # humano al ver filas `master` en el panel de inferencia). El porque,
@@ -9117,13 +9344,19 @@ data:
                 and data.get("model") in session_router.ROUTED_MODELS
             ):
                 _sr_state = await _compute_mode_state()
+                session_router.use_valve_profile(_sr_state)
+                # DGX-2254: la disponibilidad es la del residente pedido (qwen38 o DeepSeek); el desborde de
+                # siempre pedido por su nombre sigue mirando al de por defecto, como antes.
+                _sr_model = data.get("model")
                 _sr_ready, _ = _compute_mode_allows_local(
-                    _sr_state, session_router.RESIDENT_MODEL)
+                    _sr_state,
+                    _sr_model if _sr_model in session_router.RESIDENT_TWINS else session_router.RESIDENT_MODEL)
                 session_rerouted = await session_router.apply_session_routing(
                     data,
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
+                    local_abstract=local_abstract,
                 )
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
@@ -9815,7 +10048,7 @@ data:
     #     (la petición encola = comportamiento actual).
     #
     # PRECEDENCIA EXPLÍCITA (mandato 6):
-    #   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
+    #   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
     #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
     #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
     #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -9931,9 +10164,20 @@ data:
 
     RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "qwen38-flash-next")
     OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-flash")
-    # Los únicos dos nombres sobre los que este módulo decide. Todo lo demás
-    # (tooling sin resolver, or-*, claude-*, *-uncensored, 27b...) pasa de largo.
-    ROUTED_MODELS = frozenset({RESIDENT_MODEL, OVERFLOW_MODEL})
+    # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
+    # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
+    # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
+    # re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
+    # (VALVE_PROFILES). Los `-uncensored` solo llegan aquí por `local-flash-uncensored` (Mandato 4b en _apply).
+    RESIDENT_TWINS = {
+        RESIDENT_MODEL: OVERFLOW_MODEL,
+        f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
+        "deepseek-v41-flash": "alibaba-ds41f1214",
+        "deepseek-v41-flash-uncensored": "alibaba-ds41f1214",
+    }
+    # Los nombres sobre los que este módulo decide: los residentes y el desborde de siempre. Todo lo demás
+    # (tooling sin resolver, or-*, claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
+    ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {OVERFLOW_MODEL}
 
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
@@ -10069,11 +10313,11 @@ data:
         value = config.get(key, default)
         return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-    # Mandato 4b: los alias abliterados NUNCA caen a Alibaba (sello de #101, que
-    # se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
-    # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
+    # Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+    # Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
+    # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
     UNCENSORED_ALIASES = frozenset({
-        "tooling-uncensored", "qwen38-u-off",
+        "tooling-uncensored",
     })
     UNCENSORED_SUFFIX = "-uncensored"
 
@@ -10117,8 +10361,9 @@ data:
     # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
     # `alibaba` de /api/model-routing/config. Uno por cada camino por el que el tráfico acaba
     # en Alibaba sin pedirlo por nombre:
-    #   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo
-    #                      correo-clasificador -> alibaba-q38-flash; strip_params estampa por
+    #   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo las del
+    #                      clasificador: correo-clasificador -> alibaba-q38-flash y, DGX-2264,
+    #                      correo-clasificador-ds -> alibaba-ds41f1214; strip_params estampa por
     #                      petición los fallbacks sin destinos alibaba-*)
     #   tooling_fallback — TOOLING_FALLBACKS de strip_params (tooling sin residente Ready)
     #   demos_fallback   — KEY_TOOLING_FALLBACKS de strip_params (key `demos`)
@@ -10190,6 +10435,36 @@ data:
 
 
     VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+    # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
+    # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
+    # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
+    # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
+    # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
+    # lo que deja pasar el proxy (`max_parallel_requests` 4 x 2 réplicas; el motor admite 16): la válvula desborda
+    # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
+    VALVE_PROFILES = {
+        "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
+        "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
+                   ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (8,)),
+    }
+    _valve_profile = {"name": "llm-tp"}
+
+
+    def use_valve_profile(state):
+        """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
+        válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+        se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
+        global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
+        perfil = state.get("effective_mode") if isinstance(state, dict) else None
+        if perfil not in VALVE_PROFILES or perfil == _valve_profile["name"]:
+            return
+        _valve_profile["name"] = perfil
+        RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS = VALVE_PROFILES[perfil]
+        _vllm_queue.update(waiting=None, running=None, since=None, read_at=None)
+        _kv_capacity.update(tokens=None, read_at=None)
+        for lecturas in (_vllm_up, _vllm_by_url, _claims_since_read):
+            lecturas.clear()
+        log.warning("session_router: válvula en el perfil %s (%s)", perfil, ",".join(VLLM_METRICS_URLS))
     _vllm_up = {}  # url -> time.monotonic() de su ultima lectura buena de /metrics
     # DGX-974: la ultima lectura de CADA motor, url -> (waiting, running, read_at), y
     # cuantas peticiones nuevas le ha dado ESTE pod desde esa lectura: el reparto de
@@ -10604,6 +10879,12 @@ data:
         config["claude_accounts"] = _sanitize_claude_accounts(raw.get("claude_accounts"))
         codex = raw.get("codex_accounts", [{"id": "personal"}])
         config["codex_accounts"] = _sanitize_claude_accounts({"codex": codex}).get("codex", [])
+        scoped = raw.get("codex_accounts_by_key", {})
+        policies = _sanitize_claude_accounts(scoped)
+        config["codex_accounts_by_key"] = {
+            alias: policies.get(alias, []) for alias in ("orca-atlantic", "claude-cloudblue")
+            if not isinstance(scoped, dict) or alias in scoped
+        }
         config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
         return config
 
@@ -11324,12 +11605,6 @@ data:
             return None
 
 
-    def _overflow_ok():
-        """¿Puede este hook enviar tráfico a Alibaba AHORA? Solo con respuesta
-        inequívoca: cooldown activo o desconocido => False (no enrutar, no pegar)."""
-        return _group_in_cooldown(OVERFLOW_MODEL) is False
-
-
     def _has_context(data):
         """True si la conversación ya trae un turno del asistente: no es su primera petición."""
         return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
@@ -11374,7 +11649,8 @@ data:
         api_key (el grupo de Alibaba lleva los suyos en el model_list) y se marcan
         el modelo original/resuelto + el marcador de reroute (mandato 3)."""
         original = data.get("model")
-        data["model"] = OVERFLOW_MODEL
+        target = RESIDENT_TWINS.get(original, OVERFLOW_MODEL)
+        data["model"] = target
         data.pop("api_base", None)
         data.pop("api_key", None)
         metadata = data.get("metadata")
@@ -11384,12 +11660,12 @@ data:
         metadata["_session_routing_rerouted"] = True
         metadata["_session_routing_reason"] = reason
         metadata["_router_original_model"] = original
-        metadata["_router_resolved_model"] = OVERFLOW_MODEL
+        metadata["_router_resolved_model"] = target
         # WARNING: el proceso proxy filtra los INFO de este logger (medido 21-09);
         # una reescritura es siempre notable y tiene que verse en el log vivo.
         log.warning(
             "session_router: %r -> %r (razon=%s, sid=%s)",
-            original, OVERFLOW_MODEL, reason, sid or "-",
+            original, target, reason, sid or "-",
         )
 
 
@@ -12337,8 +12613,9 @@ data:
                                           readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
 
 
-    CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json"}
-    CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue"}
+    CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json", "speedo": "speedo.json"}
+    CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue",
+                        "speedo": "chatgpt:quota:speedo"}
     CODEX_STATS = dict.fromkeys(CLAUDE_ACCOUNT_STATS, 0)
     _codex_client = None
 
@@ -12358,7 +12635,7 @@ data:
 
 
     def codex_account(model_id):
-        match = re.fullmatch(r"gpt-acct-(personal|cloudblue)-[a-z0-9.-]+", str(model_id or ""))
+        match = re.fullmatch(r"gpt-acct-(personal|cloudblue|speedo)-[a-z0-9.-]+", str(model_id or ""))
         return match.group(1) if match else None
 
 
@@ -12383,9 +12660,33 @@ data:
         return profiles
 
 
-    def _codex_reading(raw):
+    CODEX_READING_STALE_SECONDS = 600
+
+    # INFRA-1795 (Dani, 15-12): un 429 aparca la cuenta solo para la key que lo recibio, 30 s.
+    # Valor = epoch hasta; solo lo escribe chatgpt_quota.py y solo lo lee este filtro.
+    CODEX_PARK_PREFIX = "chatgpt:park"
+    CODEX_PARK_SECONDS = 30
+
+
+    def codex_park_key(account, alias):
+        return f"{CODEX_PARK_PREFIX}:{account}:{alias}"
+
+
+    def codex_log_alias(kwargs):
+        """El alias de la key en un callback de logging, con el mismo criterio que el filtro."""
+        meta = (kwargs.get("standard_logging_object") or {}).get("metadata") or {}
+        return (_key_alias(kwargs) or _key_alias(kwargs.get("litellm_params") or {})
+                or str(meta.get("user_api_key_alias") or "").strip().lower() or "default")
+
+
+    def _codex_reading(raw, now, usage_raw=None, park_raw=None):
         reading = json.loads(raw) if raw else {}
-        quota = {"cooldown_until": reading.get("cooldown_until")}
+        quota = {"cooldown_until": float(park_raw) if park_raw else None}
+        usage = json.loads(usage_raw) if usage_raw else {}
+        if (usage.get("primary") or usage.get("secondary")) and (usage.get("observed_at") or 0) > (reading.get("observed_at") or 0):
+            reading = usage
+        if now - float(reading.get("observed_at") or now) > CODEX_READING_STALE_SECONDS:
+            return quota
         for window in ("primary", "secondary"):
             value = reading.get(window)
             if value:
@@ -12404,17 +12705,23 @@ data:
             if account in profiles:
                 by_account[account] = dep
         config = await _config()
-        order = [entry for entry in config.get("codex_accounts", []) if entry["id"] in by_account]
+        kwargs = request_kwargs or {}
+        alias = _key_alias(kwargs) or "default"
+        policy = config.get("codex_accounts_by_key", {}).get(alias, config.get("codex_accounts", []))
+        order = [entry for entry in policy if entry["id"] in by_account]
         if not order:
             return []
         client = await codex_redis()
         ids = [entry["id"] for entry in order]
-        raw = await asyncio.wait_for(client.mget([CODEX_QUOTA_KEYS[account] for account in ids]),
-                                     timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
-        readings = {account: _codex_reading(value) for account, value in zip(ids, raw, strict=True)}
-        kwargs = request_kwargs or {}
-        return await _select_subscription(model, kwargs, _key_alias(kwargs) or "default", by_account, order,
-                                          client, readings, time.time(), "codex_account_pin:v1", CODEX_STATS)
+        n = len(ids)
+        keys = ([CODEX_QUOTA_KEYS[account] for account in ids] + ["chatgpt:usage:" + account for account in ids]
+                + [codex_park_key(account, alias) for account in ids])
+        raw = await asyncio.wait_for(client.mget(keys), timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+        now = time.time()
+        readings = {account: _codex_reading(headers, now, usage, park)
+                    for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
+        return await _select_subscription(model, kwargs, alias, by_account, order,
+                                          client, readings, now, "codex_account_pin:v1", CODEX_STATS)
 
 
     async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
@@ -12813,7 +13120,7 @@ data:
             return False, None
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, local_abstract=None):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -12832,7 +13139,7 @@ data:
             "decision": "fail-open", "active": False,
         }
         try:
-            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info, local_abstract)
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
@@ -12858,13 +13165,14 @@ data:
 
 
     def _overflow_ok_info(info):
-        """_overflow_ok() dejando rastro del estado de cooldown en la decisión."""
-        cool = _group_in_cooldown(OVERFLOW_MODEL)
+        """¿Puede ir AHORA al gemelo de Alibaba del residente pedido? Solo con respuesta inequívoca:
+        cooldown activo o desconocido => False (no enrutar, no pegar). Deja el estado en la decisión."""
+        cool = _group_in_cooldown(RESIDENT_TWINS.get(info["model"], OVERFLOW_MODEL))
         info["cool"] = cool
         return cool is False
 
 
-    async def _apply(data, requested_model, tracker, resident_ready, info):
+    async def _apply(data, requested_model, tracker, resident_ready, info, local_abstract=None):
         model = str(data.get("model") or "")
         if model not in ROUTED_MODELS:
             info["decision"] = "no-routed"
@@ -12876,7 +13184,10 @@ data:
             return False
         # Mandato 4b: uncensored nunca cae a Alibaba. Por NOMBRE (pedido y
         # resuelto): el sello se estampa después de este punto.
-        if _is_uncensored(requested_model) or _is_uncensored(model):
+        # DGX-2254 (15-12-2026, Dani): salvo lo que llega por `local-flash-uncensored`, que desborda como
+        # `local-flash` al gemelo de su modelo. Alibaba no conoce el sello: esa respuesta sale CENSURADA.
+        if (_is_uncensored(requested_model) or _is_uncensored(model)) \
+                and local_abstract != "local-flash-uncensored":
             info["decision"] = "uncensored"
             return False
 
@@ -12910,7 +13221,7 @@ data:
             _ensure_vllm_poller()
             _ensure_sessions_poller()
         est = None
-        if config["sticky"] and sid and model == RESIDENT_MODEL:
+        if config["sticky"] and sid and model in RESIDENT_FAMILY:
             est = _estimate_prompt_tokens(data, tracker, key_alias)
             info["est"] = est
         is_bot = _is_bot_session(config, claude_class, key_alias)
@@ -12953,7 +13264,7 @@ data:
             return True
         if explicit == "alibaba":
             info["plan"] = "alibaba(explicito)"
-            if model == RESIDENT_MODEL and _overflow_ok_info(info):
+            if model in RESIDENT_TWINS and _overflow_ok_info(info):
                 info["decision"] = "plan_alibaba"
                 _rewrite(data, sid, "plan_alibaba")
                 return True
@@ -13015,7 +13326,7 @@ data:
             # es orden del operador y no se deshace (criterio igual que exentos);
             # un plan EXPLÍCITO alibaba ni llega aquí (precedencia 3).
             if (not fresh and config["sticky"] and sid and resident_ready
-                    and model == RESIDENT_MODEL and config["default_plan"] != "alibaba"):
+                    and model in RESIDENT_TWINS and config["default_plan"] != "alibaba"):
                 motivo = await _may_return_local(config, sid, est, is_bot)
                 if motivo:
                     await _sticky_set(sid, "local")
@@ -13032,7 +13343,7 @@ data:
                 # fresh: vincula; ligada: renueva el TTL (afinidad = caché de Alibaba)
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
-            if model == RESIDENT_MODEL:
+            if model in RESIDENT_TWINS:
                 info["decision"] = "sticky_alibaba" if not fresh else "default_alibaba"
                 _rewrite(data, sid, "sticky_alibaba" if not fresh else "default_alibaba")
                 return True
@@ -13048,7 +13359,7 @@ data:
                 if config["sticky"] and sid:
                     await _sticky_set(sid, "alibaba")
                     _albind_touch(sid)
-                if model == RESIDENT_MODEL:
+                if model in RESIDENT_TWINS:
                     info["decision"] = "rebind_alibaba"
                     _rewrite(data, sid, "rebind_alibaba")
                     return True
@@ -13083,7 +13394,7 @@ data:
         # a caché 2 %, ttft 320-440 s). La válvula queda para las conversaciones nuevas.
         valvula = not exempt and not _has_context(data) and (
             (company and company_overflow) or (not company and config["instant_reject"]))
-        if valvula and model == RESIDENT_MODEL:
+        if valvula and model in RESIDENT_FAMILY:
             _ensure_vllm_poller()
             inflight = await _inflight_resident(tracker)
             info["inflight"] = inflight
@@ -13106,7 +13417,7 @@ data:
                 log.warning(
                     "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_vllm=%s -> %s",
                     razon, motivo, sid or "-", inflight, slots,
-                    _vllm_queue["waiting"], OVERFLOW_MODEL,
+                    _vllm_queue["waiting"], data["model"],
                 )
                 return True
 
@@ -13118,7 +13429,7 @@ data:
         # esto es capacidad). Sin capacidad descubierta, sin HASH fresco o sin
         # estimación: apagada (fail-open = comportamiento actual). Va DESPUÉS de
         # la válvula en-vuelo/cola: si esa ya mudó la sesión, esta no decide.
-        if fresh and config["sticky"] and sid and not exempt and model == RESIDENT_MODEL:
+        if fresh and config["sticky"] and sid and not exempt and model in RESIDENT_FAMILY:
             state = _kv_budget_state(config, est, is_bot)
             if state is not None:
                 limit, capacity, total = state
@@ -13132,7 +13443,7 @@ data:
                     log.warning(
                         "session_router: presupuesto KV (%s) sid=%s est=%s suma_vivas=%s/%s cap=%s n=%s -> %s",
                         "bot" if is_bot else "default", sid, est, int(total), int(limit),
-                        capacity, _kv_sessions["n"], OVERFLOW_MODEL,
+                        capacity, _kv_sessions["n"], data["model"],
                     )
                     return True
 
@@ -13337,6 +13648,8 @@ data:
         "qwen38-flash-next": "qwen38-flash-next-head",
         # DGX-906: el TP=1 de dgx3 del 2+1; sin el, sus peticiones salian «not attributed».
         "qwen38-flash-next-tp1": "qwen38-flash-next-worker-dgx3",
+        # DGX-2264: el TP=3 de DeepSeek (llm-ds) recibe por su rango 0; sin esto, en vuelo salía «LiteLLM · sin servidor».
+        "deepseek-v41-flash": "ds41f-tp3-rank0",
     }
 
 
@@ -15017,9 +15330,8 @@ data:
     # estado de cuota en cabeceras `x-codex-*`: la ventana corta (`primary`, 300 min) y la
     # semanal (`secondary`, 10080 min), cada una con % usado, minutos y reset en epoch
     # (medido el 18-10-2026 en una respuesta de gpt-6-luna). Este callback guarda la ultima
-    # lectura en el Valkey del router (CHATGPT_QUOTA_KEY) y el dashboard la lee de ahi: sin
-    # polling, sin salir a Internet y sin tocar el token (su unico renovador es el CronJob
-    # chatgpt-token-keeper).
+    # lectura en el Valkey del router. La lectura de uso y resets para DGX va por separado:
+    # solo GET, fuera del camino de inferencia. Solo el keeper renueva las credenciales.
     #
     # Solo cuota y metadatos permitidos del id_token ya montado: nunca tokens ni turn-state.
     # La vigencia es el ultimo periodo informado por OpenAI, no la caducidad OAuth.
@@ -15034,6 +15346,7 @@ data:
     from datetime import datetime, timezone
     from functools import lru_cache
 
+    import httpx
     from litellm.integrations.custom_logger import CustomLogger
 
     import session_router
@@ -15144,6 +15457,84 @@ data:
         )
 
 
+    def _count(value):
+        return value if type(value) is int and value >= 0 else None
+
+
+    def _reset_credits(usage, details):
+        summary = usage.get("rate_limit_reset_credits") or {}
+        left = _count(details.get("available_count"))
+        if left is None:
+            left = _count(summary.get("available_count"))
+        if left is None:
+            return None
+        grants = []
+        for entry in details.get("credits") or []:
+            if not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            grants.append({
+                "status": status if status in ("available", "used", "redeemed", "consumed", "expired", "revoked") else "unknown",
+                "grantedAt": _date(entry.get("granted_at")), "endsAt": _date(entry.get("expires_at")),
+                "usedAt": _date(entry.get("redeemed_at") or entry.get("consumed_at") or entry.get("used_at")),
+            })
+        return {"left": left, "total": _count(details.get("total_earned_count")),
+                "applicable": _count(summary.get("applicable_available_count")), "grants": grants}
+
+
+    def _usage_snapshot(account, usage, details):
+        if not account or usage.get("account_id") != account["id"]:
+            return None
+        limits = usage.get("rate_limit") or {}
+        reading = {"observed_at": time.time(), "resets": _reset_credits(usage, details)}
+        for name in ("primary", "secondary"):
+            window = limits.get(name + "_window") or {}
+            seconds = _count(window.get("limit_window_seconds"))
+            reset = _count(window.get("reset_at"))
+            used = window.get("used_percent")
+            if seconds and reset and type(used) in (float, int) and 0 <= used <= 100:
+                reading[name] = {"used_percent": used, "window_minutes": max(1, seconds // 60), "reset_at": reset}
+        plan = usage.get("plan_type")
+        reading["plan_type"] = plan if isinstance(plan, str) else account["plan_type"]
+        reading["accounts"] = [{**account, "plan_type": reading["plan_type"]}]
+        return reading
+
+
+    async def _read_usage(profile):
+        path = Path(os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")) / session_router.CODEX_FILES[profile]
+        record = json.loads(path.read_text())
+        account = account_metadata(profile)
+        if not account or record.get("account_id") != account["id"]:
+            return None
+        headers = {"Authorization": "Bearer " + record["access_token"], "ChatGPT-Account-Id": account["id"],
+                   "Accept": "application/json", "originator": "codex_cli_rs"}
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False, headers=headers) as http:
+            response = await http.get("https://chatgpt.com/backend-api/wham/usage")
+            response.raise_for_status()
+            usage = response.json()
+            if usage.get("account_id") != account["id"]:
+                return None
+            try:
+                response = await http.get("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")
+                response.raise_for_status()
+                details = response.json()
+            except (httpx.HTTPError, ValueError):
+                details = {}
+        return _usage_snapshot(account, usage, details if isinstance(details, dict) else {})
+
+
+    async def _publish_usage(client, profile):
+        try:
+            key = "chatgpt:usage:" + profile
+            if not await asyncio.wait_for(client.set(key + ":lock", "1", nx=True, ex=180), WRITE_TIMEOUT_SECONDS):
+                return
+            reading = await asyncio.wait_for(_read_usage(profile), timeout=20)
+            if reading:
+                await asyncio.wait_for(client.set(key, json.dumps(reading), ex=900), WRITE_TIMEOUT_SECONDS)
+        except Exception as exc:
+            log.warning("chatgpt_quota: lectura de uso %s no disponible (%s)", profile, type(exc).__name__)
+
+
     class ChatGPTQuota(CustomLogger):
         _next_profiles = 0
 
@@ -15176,7 +15567,13 @@ data:
                     for name in ("primary", "secondary"):
                         reading[name] = reading.get(name) or previous.get(name)
                 if park:
-                    reading["cooldown_until"] = time.time() + session_router.CLAUDE_PARK_SECONDS
+                    # INFRA-1795: aparca solo a la key que recibio el 429, no a la cuenta entera.
+                    alias = session_router.codex_log_alias(kwargs)
+                    seconds = session_router.CODEX_PARK_SECONDS
+                    await asyncio.wait_for(
+                        client.set(session_router.codex_park_key(profile, alias), time.time() + seconds, ex=seconds),
+                        timeout=WRITE_TIMEOUT_SECONDS,
+                    )
                 account = account_metadata(profile)
                 if account:
                     reading["accounts"] = [{**account, **{name: reading[name] for name in ("primary", "secondary")}}]
@@ -15193,6 +15590,7 @@ data:
                 profiles = session_router.codex_profiles()
                 await asyncio.wait_for(client.set("chatgpt:profiles", json.dumps(profiles), ex=300),
                                        timeout=WRITE_TIMEOUT_SECONDS)
+                await asyncio.gather(*(_publish_usage(client, profile) for profile in profiles))
             except Exception as exc:
                 log.warning("chatgpt_quota: perfiles no publicados (%s)", exc.__class__.__name__)
 
@@ -15956,7 +16354,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8578a4113290
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16013,7 +16411,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -16184,7 +16582,8 @@ spec:
             # CONTRACT: dgx.litellm.virtual-key.claude-cloudblue.v1
             # CONTRACT: dgx.litellm.virtual-key.codex-mac.v1
             # DGX-1942 (Dani 27-11): `codex-mac`, la key del Codex del MacBook de casa (Orca), con los
-            # mismos models que `claude-atlantic`; entra aqui por sus dos alias uncensored.
+            # models de `claude-atlantic` sin `claude-*` (INFRA-1790: catalogo de Codex < 1 MiB);
+            # entra aqui por sus dos alias uncensored.
             # SC-4576 (04-11-2026): anadido `socialmedia`, la key unica de socialmedia
             # (k8s-socialmedia-pocharlies). La pide el CronJob
             # `whatsapp-mcp/sauvage-verificacion-diaria` (auditoria diaria de la cara
@@ -16211,8 +16610,8 @@ spec:
             # DGX-1053: los alias `gpt-*` (cuenta ChatGPT Plus de Dani). Las keys de maquina
             # de Dani entran por su alias (`claude-atlantic` Paseo, `claude-atlantic-compania`
             # compania asincrona, `claude-mac`); Hermes por `hermes`; los motores de imagen
-            # del DGX Studio por `studio-chatgpt` (DGX-1077); Hindsight (solo texto) por
-            # `hindsight` (INFRA-942). `claude-x86` fuera: renombrada a
+            # del DGX Studio por `studio-chatgpt` (DGX-1077). `hindsight` (INFRA-942) salio el
+            # 16-12-2026 (SC-8040): pide Haiku por la key de pago. `claude-x86` fuera: renombrada a
             # `claude-atlantic-compania` (DGX-1395), ya no hay key con ese alias.
             # SC-4822 (Dani 06-11): `sugiere-prod`, el servicio de sugerencias, sugiere a una sesión de
             # Paseo con el mismo modelo que ella ya eligió a mano; no elige un `gpt-*` por su cuenta.
@@ -16226,11 +16625,15 @@ spec:
             # medido con la key del proceso y con la del bot `pm`.
             # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
-            # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
-            # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
-            # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
-            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova" }
+            # INFRA-1783 (14-12-2026): `gate-imagen`, la key del job gate-imagen de la CI, que
+            # prueba Codex sobre gpt-6.2-sol contra el canario y produccion antes de cada cambio
+            # de imagen.
+            # CONTRACT: dgx.litellm.virtual-key.gate-imagen.v1
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen" }
+            # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, saldo prepago; limite de la org
+            # 1.000 USD/mes en la Console). Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
+            # `hindsight` (SC-8040): todo su LLM pide `anthropic-haiku-5-5-sin-thinking`.
+            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova,hindsight" }
             # DGX-1713 (19-11-2026): cuentas de Claude CON acceso a Mythos. Sonda GET /v1/models/claude-mythos-5-2
             # y -5-1 con el OAT de cada cuenta (19-11 ~09:20Z): 200 en work-personal, works-shared, flash, max y
             # sergio; 404 en info, correo y edani. session_router.claude_account_filter limita todo modelo
@@ -16245,11 +16648,16 @@ spec:
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
             - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
             - { name: CODEX_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
+            # INFRA-1789 (Dani 14-12): el fork reintenta en el proxy un `server_is_overloaded` de la
+            # suscripcion ChatGPT que llega antes de cualquier salida (misma cuenta y modelo, respeta el
+            # Retry-After de upstream; limites por defecto del fork). Lo de despues de la primera salida
+            # pasa tal cual. Doc: pocharlies-org/litellm .github/fork-support/docs/codex-capacity-retry.md
+            - { name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED, value: "true" }
             - { name: CHATGPT_TOKEN_DIR, value: /var/run/chatgpt-oauth }
-            # DGX-1053: sin token valido, el provider ya no lanza el device login (15 min esperando a un
-            # humano, el pod no llegaba a Ready): el alias da 401 y el pod se recupera solo cuando el
-            # keeper deja el token. `never` explicito aunque `auto` ya lo es sin TTY.
-            - { name: CHATGPT_DEVICE_LOGIN, value: never }
+            # DGX-1053: el provider no lanza nunca el device login (15 min esperando a un humano, el
+            # pod no llegaba a Ready) ni escribe el token: lee la foto que deja el keeper en el volumen
+            # de solo lectura. Sin token valido el alias da 401 hasta que el keeper lo renueva.
+            - { name: STATICDUO_AUTH_READ_ONLY, value: "true" }
             - name: _DBUSER
               valueFrom: { secretKeyRef: { name: litellm-postgres-creds, key: username } }
             - name: _DBPASS
@@ -17014,7 +17422,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8578a4113290
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17041,7 +17449,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
           command:
             - python
             - -m
@@ -17330,11 +17738,13 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # maxSurge 0: con antiafinidad requerida por hostname y dos unicos
-      # nodos elegibles no hay sitio para el pod de surge y el rollout se
-      # atasca (medido 2026-12-13). Se libera un nodo primero y luego entra
-      # el nuevo; mientras rota, la celda de casa sirve detras del Service.
-      maxSurge: 0
+      # INFRA-1783: surge 1 para que el pod nuevo entre sin esperar al drenaje de 720 s
+      # cuando hay hueco (sauvage lo tiene), y maxUnavailable 1 porque atlantic va al 99 %
+      # de CPU pedida: con maxUnavailable 0 el pod que le toca a atlantic (reparto por
+      # revision) no cabe mientras el viejo siga alli, y el controlador no retira el viejo
+      # hasta que el nuevo este Ready. Medido 14-12 08:56Z: rollout muerto. El reparto por
+      # host es el topologySpread con matchLabelKeys (solo cuenta la MISMA revision).
+      maxSurge: 1
       maxUnavailable: 1
   progressDeadlineSeconds: 600
   selector:
@@ -17346,13 +17756,13 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8578a4113290
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
-      # INFRA-1746: la anti-affinity exige las dos réplicas en hosts distintos y solo
+      # INFRA-1746: el reparto por host pone una réplica en cada nodo elegible y solo
       # atlantic y sauvage cumplen topología; sauvage lleva role=edge:NoSchedule.
       tolerations:
       - key: pool
@@ -17385,12 +17795,17 @@ spec:
                 operator: In
                 values:
                 - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: litellm-ovh
+      # INFRA-1783: una replica de cada revision por host (atlantic y sauvage). matchLabelKeys
+      # con pod-template-hash deja fuera los pods viejos que drenan: el surge no se queda Pending.
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: litellm-ovh
+        matchLabelKeys:
+        - pod-template-hash
       initContainers:
       - name: seed-xai-oauth
         image: python:3.12-slim
@@ -17415,7 +17830,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -17529,19 +17944,22 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
-          value: voz-duplex,nova
+          value: voz-duplex,nova,hindsight
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
           value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
         - name: CODEX_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        # INFRA-1789: igual que la celda de casa (ver allí).
+        - name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED
+          value: "true"
         - name: CHATGPT_TOKEN_DIR
           value: /var/run/chatgpt-oauth
-        - name: CHATGPT_DEVICE_LOGIN
-          value: never
+        - name: STATICDUO_AUTH_READ_ONLY
+          value: "true"
         - name: _DBUSER
           valueFrom:
             secretKeyRef:
@@ -17565,7 +17983,8 @@ spec:
           # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
           # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
           # para clientes que sí las entienden, p.ej. aiohttp).
-          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.64.0.0/10
+          # 100.125.62.10 = mac-cb (puente cloudblue-litellm-bridge :8720 de los alias deepseek de CloudBlue): por squid-ovh daba 403 (Safe_ports no incluye 8720).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.125.62.10,100.64.0.0/10
         volumeMounts:
         - name: config
           mountPath: /config
@@ -17715,8 +18134,9 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge).
-      maxSurge: 0
+      # INFRA-1783: surge 1 / maxUnavailable 1 y el mismo reparto por revision que litellm-ovh
+      # (atlantic sin CPU libre: con maxUnavailable 0 el rollout se queda muerto).
+      maxSurge: 1
       maxUnavailable: 1
   progressDeadlineSeconds: 300
   selector:
@@ -17728,7 +18148,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8578a4113290
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17764,17 +18184,20 @@ spec:
                 operator: In
                 values:
                 - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: plan-gateway-ovh
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: plan-gateway-ovh
+        matchLabelKeys:
+        - pod-template-hash
       imagePullSecrets:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.106.12-codex-e2cbd87c80@sha256:8da194b4c7ff1a73d7b08c19bbe16f8c9cac9ca7ac449693096bc54302e524bb
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
         command:
         - python
         - -m
@@ -17986,20 +18409,31 @@ spec:
 # squid-ovh: la salida a Internet de la celda OVH (INFRA-1746).
 #
 # Es la config de casa-egress (INFRA-1353) MAS un padre: cada peticion intenta
-# primero `casa-egress.casa-egress` (el tunel residencial del x86) y, si el
-# padre falla o no responde, sale directa por el nodo OVH. Con `default` y sin
-# `prefer_direct`/`never_direct` Squid usa el padre para casi todo y guarda la
-# directa como respaldo (docs squid-cache.org: config/cache_peer,
-# config/prefer_direct). C4 se mide con un eco de IP: casa encendida da IP de
-# casa; casa caída da la de OVH y la peticion sigue funcionando.
+# primero casa-egress (el tunel residencial del x86, IP de casa) y, si el padre
+# falla o no responde, sale directa por atlantic (149.202.64.152). Dani 13-12:
+# la IP de salida es SIEMPRE la de casa y, si casa cae, SIEMPRE la misma de OVH;
+# por eso las dos replicas van a atlantic y ninguna a sauvage (otra IP).
+#
+# Dos cosas que hacian que el padre no se usara nunca (medido 13-12: la celda
+# salia alternando 149.202.64.152 / 57.129.17.172):
+# - el resolver interno de Squid no aplica los dominios de busqueda de
+#   resolv.conf (`dns_defnames off`): `casa-egress.casa-egress` no resolvia
+#   («DNS lookup ... failed»). Va el FQDN.
+# - `nonhierarchical_direct on` (default) manda directo lo no cacheable, y un
+#   CONNECT (todo HTTPS) lo es. `off` lo pasa por el padre; sin
+#   `never_direct` la directa sigue de respaldo (docs squid-cache.org,
+#   Features/CacheHierarchy).
+# - netdb: si el padre falla una vez (p. ej. al arrancar) la peticion sale
+#   directa, netdb apunta el RTT al destino (~1 ms en OVH) y desde entonces
+#   `minimum_direct_rtt` (400 ms por defecto) la manda SIEMPRE directa sin mirar
+#   el padre (peer_select.cc checkNetdbDirect, medido con debug 13-12). A 0 las
+#   dos, la decision es solo padre vivo o no.
 #
 # connect_timeout 10s: si la casa entera esta inalcanzable el TCP connect al
 # padre cuelga; con los 30s por defecto cada peticion pagaria 30s antes de la
-# directa. 10s es el peor caso del primer fallo (medible en C4).
+# directa. 10s es el peor caso del primer fallo.
 #
-# OJO (k8s-infra#688): para que el padre funcione, la NetworkPolicy de
-# casa-egress debe admitir trafico desde el namespace litellm. Sin ese permiso
-# la celda OVH funciona igual (cae a directa) pero con la IP de OVH.
+# La NetworkPolicy de casa-egress admite el namespace litellm (k8s-infra#688).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18022,7 +18456,10 @@ data:
     http_access allow clientes_cluster
     http_access deny all
 
-    cache_peer casa-egress.casa-egress parent 3128 0 no-query default
+    cache_peer casa-egress.casa-egress.svc.cluster.local parent 3128 0 no-query default
+    nonhierarchical_direct off
+    minimum_direct_rtt 0
+    minimum_direct_hops 0
     connect_timeout 10 seconds
 
     cache deny all
@@ -18038,10 +18475,10 @@ data:
 
     pinger_enable off
 ---
-# Dos replicas, una por nodo (antiafinidad por hostname): si el proxy de la
-# celda se queda sin endpoints, litellm-ovh no puede salir a Internet (el
-# CONNECT falla con la conexion rechazada, sin bypass), asi que su
-# disponibilidad es la de litellm-ovh misma.
+# Dos replicas, las dos en atlantic: la directa de respaldo sale con la IP de
+# su nodo y tiene que ser siempre la misma (arriba). Si el proxy se queda sin
+# endpoints litellm-ovh no sale a Internet (sin bypass); con atlantic caido
+# sirve la celda de casa detras del mismo Service.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18051,45 +18488,15 @@ metadata:
     app: squid-ovh
 spec:
   replicas: 2
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      # maxSurge 0: misma razon que litellm-ovh (ver test_la_celda_ovh_rota_sin_surge);
-      # el 25% por defecto redondea a 1 con 2 replicas y atasca igual.
-      maxSurge: 0
-      maxUnavailable: 1
   selector: { matchLabels: { app: squid-ovh } }
   template:
     metadata:
       labels: { app: squid-ovh }
+      annotations:
+        config.k8s.e-dani.com/revision: squid-97ccf4a38c07
     spec:
-      tolerations:
-      # sauvage lleva role=edge:NoSchedule; sin tolerarlo la replica que
-      # antiafinidad pone ahi se queda Pending eterna (medido 2026-12-13).
-      - key: role
-        operator: Equal
-        value: edge
-        effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - ovh
-                - remote
-              - key: workload
-                operator: In
-                values:
-                - cpu
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - topologyKey: kubernetes.io/hostname
-            labelSelector:
-              matchLabels:
-                app: squid-ovh
+      nodeSelector:
+        kubernetes.io/hostname: atlantic
       securityContext:
         runAsNonRoot: true
         runAsUser: 13
@@ -18164,3 +18571,39 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: litellm }
       ports:
         - { protocol: TCP, port: 3128 }
+---
+# INFRA-1783 · gate-imagen: el job de la CI espera a que el canario corra el candidato con un
+# `kubectl wait` (watch, no sondeo). Solo lectura de lo que necesita esa espera, solo en ns litellm,
+# para los SA de los runners arc-k8s (las tres celdas de la etiqueta). Ni secrets ni escritura.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gate-imagen-lectura
+  namespace: litellm
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gate-imagen-lectura
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gate-imagen-lectura
+subjects:
+- kind: ServiceAccount
+  name: arc-k8s-gha-rs-no-permission
+  namespace: arc-runners
+- kind: ServiceAccount
+  name: arc-k8s-atlantic-gha-rs-no-permission
+  namespace: arc-runners
+- kind: ServiceAccount
+  name: arc-k8s-sauvage-gha-rs-no-permission
+  namespace: arc-runners
