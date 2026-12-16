@@ -140,6 +140,11 @@ envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX
 `/v1/responses/input_tokens` (405), los residentes del ns `llm` cuentan con el estimado local del fork
 (`_get_provider_token_counter` envuelto). Contrato `dgx.litellm.local-model-alias.v1`.
 
+En `/v1/responses`, el hook por deployment adapta `apply_patch` de Codex de gramática Lark a texto cuando
+el destino es el DeepSeek local (DGX-2305). vLLM devuelve `custom_tool_call` con el parche y Codex lo aplica.
+El catálogo sigue anunciando la herramienta nativa. El desborde a Alibaba conserva la gramática original,
+al igual que las demás herramientas, que pueden depender de sus restricciones.
+
 **Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
 (`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior
 (`ghcr.io/berriai/litellm:v1.100.0`) **encolaba FIFO** (DGX-874, en vivo el 20-09). El cambio vino con el bump
