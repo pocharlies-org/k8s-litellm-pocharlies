@@ -44,10 +44,10 @@ se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
 si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
-Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795): `hindsight` 300 s,
-el resto 30 s; las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
-Un salto por petición fuera del pool (la key `hindsight` de `gpt-6-luna` a `anthropic-haiku-5-5`) necesita
-`allow_chatgpt_cross_profile_fallback: true` en `router_settings`; sin él el Router de la 1.115 no lo intenta (INFRA-1785).
+Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795), 30 s;
+las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
+Hindsight no usa las cuentas ChatGPT desde SC-8040 (16-12-2026): todo su LLM pide `anthropic-haiku-5-5-sin-thinking`
+por la key de pago, con la key sellada y sin salto.
 La caché de prompts de OpenAI va por la cabecera `session_id` que manda el proveedor `chatgpt`: la imagen (base
 jibanez-staticduo, INFRA-1781) la saca del id de conversación de Codex (`prompt_cache_key` o su cabecera
 `session_id`); sin él cada petición lleva un id nuevo y la caché cae a 0 % (DGX-2228, 13-12). Imagen y voz siguen en la personal.
@@ -65,7 +65,7 @@ Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudbl
 `speedo.json` (daniel.speedo@cloudblue.com) sale igual del campo `CHATGPT_SPEEDO_OAUTH_AUTH_JSON`. El keeper verifica el correo y el id de la cuenta de cada perfil (`EXTRA_PROFILES`) al crearlo y renovarlo. Nunca copiar un login de otro
 cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keeper, comprobar `chatgpt:profiles` en
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
-Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
+Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac`; solo selección manual).
 
 **Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
 (la octava, info, se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con

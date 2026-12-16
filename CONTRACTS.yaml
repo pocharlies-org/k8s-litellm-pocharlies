@@ -977,7 +977,8 @@ contracts:
       Guarded by tests/test_hindsight_no_fallback_contract.py.
       ADDITIVE (DGX-1904, 2026-11-27): `hindsight` keeps the seal except on
       `gpt-6-luna`, which falls per request to `anthropic-haiku-5-5`
-      (dgx.litellm.key-fallbacks.hindsight.v1).
+      (dgx.litellm.key-fallbacks.hindsight.v1). That exception was removed on
+      2026-12-16 (SC-8040): Hindsight asks Haiku directly and is sealed on every model.
       ADDITIVE (SC-4384, 2026-11-03, epic SC-1823): `skills-eval` — the virtual
       key the skill-evaluation judge of k8s-skills-catalog (`tools/evaluar.py`,
       runner pool `arc-skills-eval`) calls LiteLLM with — joins the sealed set.
@@ -1269,6 +1270,8 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      SC-8040 (2026-12-16): la key `hindsight` sale de LITELLM_CHATGPT_ALLOWED_KEYS (todo su LLM va a
+      Haiku por la key de pago) y el aparcado de cuenta por 429 queda en 30 s para todas las keys.
       Aditivo 2026-12-13: los alias de texto se duplican por perfil (auth.json y cloudblue.json).
       INFRA-1800 (2026-12-15), aditivo: tercer perfil `speedo` (speedo.json, daniel.speedo@cloudblue.com),
       deployments `gpt-acct-speedo-*` con los mismos alias; solo entra si la política del panel lo nombra.
@@ -1496,14 +1499,20 @@ contracts:
     # a la API key de pago de Anthropic; Hindsight ya no lleva respaldo propio.
     kind: allowlist
     value: hindsight
-    anchor: '"hindsight": {"gpt-6-luna"'
     role: provider
     files:
       - k8s/manifest.yaml
-    consumers:
-      - k8s-hindsight-pocharlies (k8s/values.yaml, HINDSIGHT_API_LLM_MODEL gpt-6-luna sin miembro de respaldo)
-    status: active
+    status: deprecated
+    replaced_by: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    remove_after: "2027-01-16"
     note: >-
+      DEPRECATED 2026-12-16 (SC-8040, Dani: «pásalo TODO a haiku»): todo el LLM de
+      Hindsight pide `anthropic-haiku-5-5-sin-thinking` directamente y ya no usa
+      `gpt-6-luna`, asi que el salto sale de KEY_DIRECT_FALLBACK_MODELS junto con
+      router_settings.allow_chatgpt_cross_profile_fallback, que solo existia para el.
+      La key sigue sellada (NO_FALLBACK_KEY_ALIASES). Lo que sigue describe la
+      superficie tal como era.
+
       ADD 2026-11-27 (DGX-1904, Dani: «el fallback debería tenerlo en litellm para
       la clave de hindsight y no directo, si no no veo el tráfico»). La key
       `hindsight` sigue en NO_FALLBACK_KEY_ALIASES salvo con `gpt-6-luna`
@@ -2327,12 +2336,25 @@ contracts:
       - k8s/manifest.yaml
     consumers:
       - k8s-nova-pocharlies (nova/cerebros.py, MODELOS del cerebro rapido)
-      - key hindsight, como salto de gpt-6-luna (dgx.litellm.key-fallbacks.hindsight.v1)
     status: active
     note: >-
       ADD 2026-11-10 (INFRA-1223, Dani): Haiku 5.5 con la API key de pago de
       Anthropic (no la suscripcion `claude-*`, que solo acepta Claude Code) para el
       cerebro rapido de Nova. Renombrarlo rompe a Nova: mover MODELOS en el mismo push.
+  - id: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    kind: schema
+    value: anthropic-haiku-5-5-sin-thinking
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    consumers:
+      - k8s-hindsight-pocharlies (k8s/values.yaml, todos los *_LLM_MODEL; key hindsight)
+    status: active
+    note: >-
+      ADD 2026-12-16 (SC-8040, Dani): Haiku 5.5 con la API key de pago y thinking apagado para todo
+      el LLM de Hindsight (retain, reflect y consolidacion). La key hindsight entra en
+      LITELLM_ANTHROPIC_ALLOWED_KEYS y sale de LITELLM_CHATGPT_ALLOWED_KEYS: las cuentas ChatGPT
+      quedan para Codex. Renombrarlo rompe a Hindsight: mover values.yaml en el mismo push.
   - id: dgx.litellm.model-alias.cloudblue-gateway.v1
     kind: schema
     value: deepseek-v4.1-flash-1017
