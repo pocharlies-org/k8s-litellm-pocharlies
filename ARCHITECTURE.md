@@ -132,6 +132,10 @@ tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revi
 un cambio de `session_router.py` rueda también el `plan-gateway`, que lo importa.
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
 réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
+`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
+`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` va al gemelo de Alibaba
+del modelo local (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`), también el de `local-flash-uncensored`, que
+en Alibaba contesta censurado. Contrato `dgx.litellm.local-model-alias.v1`.
 
 **Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
 (`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior

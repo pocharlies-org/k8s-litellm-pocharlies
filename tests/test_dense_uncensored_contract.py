@@ -102,15 +102,15 @@ def test_los_dos_backends_locales_y_sus_formas_de_exclusion():
     """
     por_backend = _backends_chat_locales()
     # DGX-2066 (04-12): `dgx3` es el motor de Qwen4-35B-A3B (un GPU, TP=1) — otro hardware, no otro nombre
-    # del mismo sitio.
-    # INFRA-1794 (15-12): el abliterado va a deepseek-v41-flash, el TP=3 de los tres Sparks.
+    # del mismo sitio. DGX-2254 (15-12): `dgx1+dgx2+dgx3` es el TP=3 de DeepSeek, el residente del perfil llm-ds.
     assert {b for bs in por_backend.values() for b in bs} == {
         "dgx1+dgx2", "profile-resident", "dgx3", "dgx1+dgx2+dgx3"}
     assert "qwen38-27b" not in por_backend
     # DGX-852 (14-10-2026): el nombre directo lo sirven los DOS motores del 2+1 — el
     # par dgx2+dgx1 y el TP=1 de dgx3, mismo checkpoint y mismo sello `refusal:λ`.
     assert por_backend["qwen38-flash-next"] == {"dgx1+dgx2", "dgx3"}
-    assert por_backend["qwen38-flash-next-uncensored"] == {"dgx1+dgx2+dgx3"}  # INFRA-1794: deepseek-v41-flash
+    assert por_backend["qwen38-flash-next-uncensored"] == {"dgx1+dgx2", "dgx3"}
+    assert por_backend["deepseek-v41-flash"] == por_backend["deepseek-v41-flash-uncensored"] == {"dgx1+dgx2+dgx3"}
     # `correo-clasificador` sigue SOLO en el par: es una llamada corta de 6 s y el
     # ancla de la que hereda no puede llevarla al TP=1 sin llevarse el resto.
     assert por_backend["correo-clasificador"] == {"dgx1+dgx2"}

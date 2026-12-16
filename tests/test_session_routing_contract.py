@@ -530,9 +530,10 @@ class _Env:
         mod._albind_clear = lambda sid: self.albind_clears.append(sid)
         mod._albind_get = albind_get
 
-    def run(self, data, requested="tooling", resident_ready=True):
+    def run(self, data, requested="tooling", resident_ready=True, local_abstract=None):
         return asyncio.run(self.mod.apply_session_routing(
             data, requested, tracker=object(), resident_ready=resident_ready,
+            local_abstract=local_abstract,
         ))
 
 
@@ -570,6 +571,47 @@ def test_uncensored_resuelto_pasa_de_largo(router_mod):
     data = _data(model=RESIDENT + "-uncensored")
     assert env.run(data) is False
     assert data["model"] == RESIDENT + "-uncensored"
+
+
+# ── DGX-2254: cada residente desborda al gemelo de Alibaba de SU modelo ─────────
+
+
+@pytest.mark.parametrize("residente, gemelo", [
+    (RESIDENT, OVERFLOW),
+    ("deepseek-v41-flash", "alibaba-ds41f1214"),
+])
+def test_el_desborde_va_al_gemelo_del_residente(router_mod, residente, gemelo):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model=residente)
+    assert env.run(data) is True
+    assert data["model"] == gemelo
+    assert data["metadata"]["_router_original_model"] == residente
+    assert data["metadata"]["_router_resolved_model"] == gemelo
+
+
+def test_el_re_bind_de_deepseek_caido_va_a_su_gemelo(router_mod):
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=False), bound="local")
+    data = _data(model="deepseek-v41-flash")
+    assert env.run(data, resident_ready=False) is True
+    assert data["model"] == "alibaba-ds41f1214"
+
+
+@pytest.mark.parametrize("residente, gemelo", [
+    (RESIDENT + "-uncensored", OVERFLOW),
+    ("deepseek-v41-flash-uncensored", "alibaba-ds41f1214"),
+])
+def test_local_flash_uncensored_desborda_como_local_flash(router_mod, residente, gemelo):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model=residente)
+    assert env.run(data, requested=residente, local_abstract="local-flash-uncensored") is True
+    assert data["model"] == gemelo
+
+
+def test_el_nombre_directo_abliterado_sigue_sin_salida(router_mod):
+    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+    data = _data(model="deepseek-v41-flash-uncensored")
+    assert env.run(data, requested="deepseek-v41-flash-uncensored") is False
+    assert data["model"] == "deepseek-v41-flash-uncensored"
 
 
 def test_plan_explicito_local_nunca_se_rechaza(router_mod):
@@ -1139,12 +1181,13 @@ def test_sin_cabecera_class_sale_como_guion(router_mod, caplog):
 
 def test_gate_de_valvula_exacto_y_helper_robusto(router_src):
     """La válvula: la compañía por SU interruptor, el resto por instant_reject, y
-    siempre solo sobre el residente (no se ensancha a otras rutas). La lectura de la
-    clase es case-insensitive por clave y el marcador de contrato está en el sitio."""
+    siempre solo sobre el residente qwen38 (no se ensancha a otras rutas: DGX-2254 solo le
+    suma su nombre abliterado, el mismo vLLM, que llega por `local-flash-uncensored`). La lectura
+    de la clase es case-insensitive por clave y el marcador de contrato está en el sitio."""
     assert ('valvula = not exempt and not _has_context(data) and (\n'
             '        (company and company_overflow) or (not company and config["instant_reject"]))'
             in router_src)
-    assert "if valvula and model == RESIDENT_MODEL:" in router_src
+    assert "if valvula and model in RESIDENT_FAMILY:" in router_src
     tree = ast.parse(router_src)
     cls_fn = next(n for n in tree.body
                   if isinstance(n, ast.FunctionDef) and n.name == "_claude_class")

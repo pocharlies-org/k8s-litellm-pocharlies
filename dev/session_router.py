@@ -45,7 +45,7 @@
 #     (la petición encola = comportamiento actual).
 #
 # PRECEDENCIA EXPLÍCITA (mandato 6):
-#   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
+#   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
 #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
 #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
 #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -161,9 +161,21 @@ _extend_anthropic_beta_allowlist()
 
 RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "qwen38-flash-next")
 OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-flash")
-# Los únicos dos nombres sobre los que este módulo decide. Todo lo demás
-# (tooling sin resolver, or-*, claude-*, *-uncensored, 27b...) pasa de largo.
-ROUTED_MODELS = frozenset({RESIDENT_MODEL, OVERFLOW_MODEL})
+# DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
+# qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
+# siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
+# re-bind valen para los dos; la válvula de capacidad y el presupuesto KV leen el /metrics del qwen38 y
+# siguen siendo solo suyos (RESIDENT_FAMILY). Los `-uncensored` solo llegan aquí por `local-flash-uncensored`
+# (Mandato 4b en _apply).
+RESIDENT_TWINS = {
+    RESIDENT_MODEL: OVERFLOW_MODEL,
+    f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
+    "deepseek-v41-flash": "alibaba-ds41f1214",
+    "deepseek-v41-flash-uncensored": "alibaba-ds41f1214",
+}
+# Los nombres sobre los que este módulo decide: los residentes y el desborde de siempre. Todo lo demás
+# (tooling sin resolver, or-*, claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
+ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {OVERFLOW_MODEL}
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -299,9 +311,9 @@ def _cfg_int(config, key, default):
     value = config.get(key, default)
     return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-# Mandato 4b: los alias abliterados NUNCA caen a Alibaba (sello de #101, que
-# se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
-# comprobación por NOMBRE aquí es obligatoria, el sello aún no existe).
+# Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+# Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
+# comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
 UNCENSORED_ALIASES = frozenset({
     "tooling-uncensored",
 })
@@ -1560,12 +1572,6 @@ def _group_in_cooldown(model_name):
         return None
 
 
-def _overflow_ok():
-    """¿Puede este hook enviar tráfico a Alibaba AHORA? Solo con respuesta
-    inequívoca: cooldown activo o desconocido => False (no enrutar, no pegar)."""
-    return _group_in_cooldown(OVERFLOW_MODEL) is False
-
-
 def _has_context(data):
     """True si la conversación ya trae un turno del asistente: no es su primera petición."""
     return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
@@ -1610,7 +1616,8 @@ def _rewrite(data, sid, reason):
     api_key (el grupo de Alibaba lleva los suyos en el model_list) y se marcan
     el modelo original/resuelto + el marcador de reroute (mandato 3)."""
     original = data.get("model")
-    data["model"] = OVERFLOW_MODEL
+    target = RESIDENT_TWINS.get(original, OVERFLOW_MODEL)
+    data["model"] = target
     data.pop("api_base", None)
     data.pop("api_key", None)
     metadata = data.get("metadata")
@@ -1620,12 +1627,12 @@ def _rewrite(data, sid, reason):
     metadata["_session_routing_rerouted"] = True
     metadata["_session_routing_reason"] = reason
     metadata["_router_original_model"] = original
-    metadata["_router_resolved_model"] = OVERFLOW_MODEL
+    metadata["_router_resolved_model"] = target
     # WARNING: el proceso proxy filtra los INFO de este logger (medido 21-09);
     # una reescritura es siempre notable y tiene que verse en el log vivo.
     log.warning(
         "session_router: %r -> %r (razon=%s, sid=%s)",
-        original, OVERFLOW_MODEL, reason, sid or "-",
+        original, target, reason, sid or "-",
     )
 
 
@@ -3080,7 +3087,7 @@ async def apply_company_policy(data, requested_model):
         return False, None
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, local_abstract=None):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3099,7 +3106,7 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         "decision": "fail-open", "active": False,
     }
     try:
-        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info, local_abstract)
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
@@ -3125,13 +3132,14 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
 
 
 def _overflow_ok_info(info):
-    """_overflow_ok() dejando rastro del estado de cooldown en la decisión."""
-    cool = _group_in_cooldown(OVERFLOW_MODEL)
+    """¿Puede ir AHORA al gemelo de Alibaba del residente pedido? Solo con respuesta inequívoca:
+    cooldown activo o desconocido => False (no enrutar, no pegar). Deja el estado en la decisión."""
+    cool = _group_in_cooldown(RESIDENT_TWINS.get(info["model"], OVERFLOW_MODEL))
     info["cool"] = cool
     return cool is False
 
 
-async def _apply(data, requested_model, tracker, resident_ready, info):
+async def _apply(data, requested_model, tracker, resident_ready, info, local_abstract=None):
     model = str(data.get("model") or "")
     if model not in ROUTED_MODELS:
         info["decision"] = "no-routed"
@@ -3143,7 +3151,10 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         return False
     # Mandato 4b: uncensored nunca cae a Alibaba. Por NOMBRE (pedido y
     # resuelto): el sello se estampa después de este punto.
-    if _is_uncensored(requested_model) or _is_uncensored(model):
+    # DGX-2254 (15-12-2026, Dani): salvo lo que llega por `local-flash-uncensored`, que desborda como
+    # `local-flash` al gemelo de su modelo. Alibaba no conoce el sello: esa respuesta sale CENSURADA.
+    if (_is_uncensored(requested_model) or _is_uncensored(model)) \
+            and local_abstract != "local-flash-uncensored":
         info["decision"] = "uncensored"
         return False
 
@@ -3177,7 +3188,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         _ensure_vllm_poller()
         _ensure_sessions_poller()
     est = None
-    if config["sticky"] and sid and model == RESIDENT_MODEL:
+    if config["sticky"] and sid and model in RESIDENT_FAMILY:
         est = _estimate_prompt_tokens(data, tracker, key_alias)
         info["est"] = est
     is_bot = _is_bot_session(config, claude_class, key_alias)
@@ -3220,7 +3231,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         return True
     if explicit == "alibaba":
         info["plan"] = "alibaba(explicito)"
-        if model == RESIDENT_MODEL and _overflow_ok_info(info):
+        if model in RESIDENT_TWINS and _overflow_ok_info(info):
             info["decision"] = "plan_alibaba"
             _rewrite(data, sid, "plan_alibaba")
             return True
@@ -3282,7 +3293,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         # es orden del operador y no se deshace (criterio igual que exentos);
         # un plan EXPLÍCITO alibaba ni llega aquí (precedencia 3).
         if (not fresh and config["sticky"] and sid and resident_ready
-                and model == RESIDENT_MODEL and config["default_plan"] != "alibaba"):
+                and model in RESIDENT_TWINS and config["default_plan"] != "alibaba"):
             motivo = await _may_return_local(config, sid, est, is_bot)
             if motivo:
                 await _sticky_set(sid, "local")
@@ -3299,7 +3310,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             # fresh: vincula; ligada: renueva el TTL (afinidad = caché de Alibaba)
             await _sticky_set(sid, "alibaba")
             _albind_touch(sid)
-        if model == RESIDENT_MODEL:
+        if model in RESIDENT_TWINS:
             info["decision"] = "sticky_alibaba" if not fresh else "default_alibaba"
             _rewrite(data, sid, "sticky_alibaba" if not fresh else "default_alibaba")
             return True
@@ -3315,7 +3326,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             if config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
-            if model == RESIDENT_MODEL:
+            if model in RESIDENT_TWINS:
                 info["decision"] = "rebind_alibaba"
                 _rewrite(data, sid, "rebind_alibaba")
                 return True
@@ -3350,7 +3361,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # a caché 2 %, ttft 320-440 s). La válvula queda para las conversaciones nuevas.
     valvula = not exempt and not _has_context(data) and (
         (company and company_overflow) or (not company and config["instant_reject"]))
-    if valvula and model == RESIDENT_MODEL:
+    if valvula and model in RESIDENT_FAMILY:
         _ensure_vllm_poller()
         inflight = await _inflight_resident(tracker)
         info["inflight"] = inflight
@@ -3385,7 +3396,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # esto es capacidad). Sin capacidad descubierta, sin HASH fresco o sin
     # estimación: apagada (fail-open = comportamiento actual). Va DESPUÉS de
     # la válvula en-vuelo/cola: si esa ya mudó la sesión, esta no decide.
-    if fresh and config["sticky"] and sid and not exempt and model == RESIDENT_MODEL:
+    if fresh and config["sticky"] and sid and not exempt and model in RESIDENT_FAMILY:
         state = _kv_budget_state(config, est, is_bot)
         if state is not None:
             limit, capacity, total = state

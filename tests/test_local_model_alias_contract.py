@@ -6,8 +6,10 @@ Si divergen, el trafico abstracto sale con un nombre que el hook no reconoce o e
 uncensored.
 """
 import ast
+import asyncio
 from pathlib import Path
 
+import pytest
 import yaml
 
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
@@ -53,4 +55,67 @@ def test_uncensored_abstract_lands_on_a_gated_name():
 def test_rewrite_runs_before_the_gates():
     src = _configmap()["litellm_strip_params.py"]
     hook = src[src.index("async def async_pre_call_hook(self, user_api_key_dict"):]
-    assert hook.index("LOCAL_MODEL_ALIASES[requested_model]") < hook.index("_master_inference_denied(")
+    assert hook.index("_local_model_target(local_abstract)") < hook.index("_master_inference_denied(")
+
+
+# DGX-2254: el destino sigue al perfil del arbitro (llm-tp -> qwen38, llm-ds -> DeepSeek).
+PURE = {"_local_model_target", "_select_ready_tooling_mode", "_ready_tooling_modes", "_component_is_ready"}
+TABLES = {"LOCAL_MODEL_ALIASES", "TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS",
+          "TOOLING_MODE_COMPONENTS"}
+
+
+def _hook_pure(state):
+    tree = ast.parse(_configmap()["litellm_strip_params.py"])
+    keep = [n for n in tree.body
+            if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in PURE)
+            or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in TABLES for t in n.targets))]
+    ns = {}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "<hook>", "exec"), ns)  # noqa: S102
+
+    async def _compute_mode_state():
+        return state
+
+    ns["_compute_mode_state"] = _compute_mode_state
+    return ns
+
+
+def _ready(*componentes):
+    nodos = {}
+    for nodo, nombre in componentes:
+        nodos.setdefault(nodo, []).append(
+            {"name": nombre, "ready": True, "desired_replicas": 1, "ready_replicas": 1})
+    return nodos
+
+
+QWEN = (("dgx1", "deepseek-worker"), ("dgx2", "deepseek-head"))
+DS = (("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2"))
+
+
+@pytest.mark.parametrize("state, censurado, abliterado", [
+    ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": _ready(*QWEN)},
+     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+    ({"desired_mode": "llm-ds", "effective_mode": "llm-ds", "components": _ready(*DS)},
+     "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
+    # cambiando a llm-ds con el qwen38 aun Ready: sigue en el qwen38 mientras sirva
+    ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": _ready(*QWEN)},
+     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+    # hueco del cambio (nadie Ready): el que pide el arbitro, para que el desborde vaya a SU gemelo
+    ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": {}},
+     "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
+    # ventana abierta a mano (DGX-2240): DeepSeek Ready pero el arbitro sigue en llm-tp; los bots no se mueven
+    ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "phase": "sync-paused", "components": _ready(*DS)},
+     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+    # sin lectura del arbitro: el destino en frio, pareja del router
+    (None, "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+])
+def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
+    ns = _hook_pure(state)
+    assert asyncio.run(ns["_local_model_target"]("local-flash")) == censurado
+    assert asyncio.run(ns["_local_model_target"]("local-flash-uncensored")) == abliterado
+
+
+def test_los_destinos_de_cada_perfil_estan_publicados():
+    cfg = yaml.safe_load(_configmap()["config.yaml"])
+    published = {e["model_name"] for e in cfg["model_list"]}
+    for tabla in ("TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS"):
+        assert set(_hook_constant(tabla).values()) <= published, tabla
