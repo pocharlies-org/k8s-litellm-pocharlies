@@ -23,7 +23,7 @@ from litellm.router_utils.router_callbacks.track_deployment_metrics import (
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
 FAMILIA = ("qwen38-flash-next-tp2", "qwen38-flash-next-tp1",
-           "qwen38-flash-next-uncensored-tp2",
+           "qwen38-flash-next-uncensored-tp2", "qwen38-flash-next-uncensored-tp1",
            "correo-clasificador")
 VECES = 60
 

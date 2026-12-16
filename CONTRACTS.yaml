@@ -16,7 +16,9 @@ contracts:
     role: provider
     files:
       - k8s/manifest.yaml
+      - dev/session_router.py
       - tests/test_local_model_alias_contract.py
+      - tests/test_session_routing_contract.py
     status: active
     note: >-
       INFRA-1798 (15-12-2026, Dani). Todo cliente de LiteLLM pide el residente local por
@@ -25,6 +27,16 @@ contracts:
       (hoy `qwen38-flash-next` / `qwen38-flash-next-uncensored`). Migrar de modelo local =
       cambiar el destino en `router_settings.model_group_alias` y en LOCAL_MODEL_ALIASES del
       hook (pareja, la vigila el test). Los dos nombres no se renombran ni se retiran.
+      ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
+      (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
+      Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
+      llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
+      El desborde del session_router (plan, sticky, re-bind; la válvula y el presupuesto KV solo
+      del qwen38) va al gemelo de Alibaba DEL MODELO local (RESIDENT_TWINS): qwen38 ->
+      alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. CAMBIO DE PROMESA, pedido por Dani:
+      `local-flash-uncensored` desborda igual que `local-flash`, y lo que contesta Alibaba sale
+      CENSURADO (no conoce el sello); los nombres directos `-uncensored` y `tooling-uncensored`
+      siguen sin salida (Mandato 4b).
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|

@@ -57,6 +57,10 @@ ALIAS_LOCALES = {
     # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3, con los dos sellos.
     "qwen4-35b",
     "qwen4-35b-uncensored",
+    # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds), los dos sellos. Su motor arranca con
+    # `--limit-mm-per-prompt '{"image":67}'` (ConfigMap ds41f-tp3-serve de k8s-ai); sin medir una imagen contra el pod.
+    "deepseek-v41-flash",
+    "deepseek-v41-flash-uncensored",
 }
 
 
