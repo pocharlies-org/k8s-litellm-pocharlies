@@ -9,7 +9,7 @@ usan los casos de la compañía, los agentes sueltos de Orca y cualquier bot que
 1. **Key**: `/key/generate` con los `models` de `orca-atlantic` y nada más (sin tpm/rpm/presupuesto/metadata, como ella).
 2. **Valor**: item de 1Password `k8s-pocharlies/orca-bots-litellm`, un campo oculto por bot cuya etiqueta es el alias
    exacto (`pm`, `Supervisor`…). Escribir en 1Password es solo de `security`: este procedimiento lo ejecuta security.
-3. **Pod**: ExternalSecret `orca-bots-litellm` de `k8s-orca-pocharlies` (`k8s-paseo/`), un `data` por bot, montado en
+3. **Pod**: ExternalSecret `orca-bots-litellm` de `k8s-orca-pocharlies` (`k8s/credenciales/externalsecret-bots-litellm.yaml`), un `data` por bot, montado en
    el contenedor `orca`; el shim de `claude` toma la del bot por el `name` de su `bot.json` y, si no la hay, la del pod.
 4. **Políticas por alias** (sin ellas la key nueva funciona peor que `orca-atlantic`):
    - este repo: `priority_by_alias` (mapa `{default: -5, company: 5}`), `LITELLM_UNCENSORED_ALLOWED_KEYS`,

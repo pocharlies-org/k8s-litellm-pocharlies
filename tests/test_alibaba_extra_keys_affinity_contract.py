@@ -114,7 +114,7 @@ def router_mod(router_src):
 
 # 12-10-2026 (DGX-842): lo que Model Studio publica para sus qwen3.8. `high` y `max`
 # se ACEPTAN pero el proveedor los mapea a `xhigh`, y anunciarlos ponia dos opciones
-# iguales en todo picker que lee el menu del proxy (opencode, el seed de Hermes, Paseo).
+# iguales en todo picker que lee el menu del proxy (opencode, el seed de Hermes, Orca).
 # Doc: alibabacloud.com/help/en/model-studio/qwen-api-via-openai-responses
 RECETA_OFICIAL_QWEN38 = ["none", "low", "medium", "xhigh"]
 

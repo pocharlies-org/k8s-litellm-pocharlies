@@ -685,7 +685,7 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
             row.pop("completion_tokens_estimate")
         # Y para `claude_class` (23-11, DGX-1794): la clase de sesion de la cabecera
         # x-claude-class (dgx.claude.class-header.v1). ADITIVA, el panel la lee con
-        # .get() para separar compania de Paseo cuando comparten la key claude-atlantic.
+        # .get() para separar compania de las sesiones de Dani en Orca cuando comparten la key claude-atlantic.
         for row in shape_new.get("active") or []:
             assert "claude_class" in row, "falta claude_class en la fila"
             row.pop("claude_class")
