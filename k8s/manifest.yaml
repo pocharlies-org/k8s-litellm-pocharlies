@@ -9795,6 +9795,8 @@ data:
                     # lectura que el sello de spend de arriba, session_router ya
                     # la tiene; None si el modulo no esta o no trae cabecera.
                     claude_class=session_router._claude_class(data) if session_router is not None else None,
+                    # Título del chat de Orca/Paseo en la fila en vivo (DGX-2282).
+                    session_title=_session_title_header(data),
                     priority=(data.get("extra_body") or {}).get("priority") if isinstance(data.get("extra_body"), dict) else None,
                 )
             except Exception as e:
@@ -14075,6 +14077,7 @@ data:
             prompt_has_media: bool = False,
             profile: Any = None,
             claude_class: Any = None,
+            session_title: Any = None,
             priority: Any = None,
         ) -> Dict[str, Any]:
             now = self.clock()
@@ -14105,6 +14108,9 @@ data:
                     # la misma del Paseo, asi que la key ya no las distingue; el
                     # panel las separa por esta clase. None = sin cabecera.
                     "claude_class": str(claude_class).strip().lower() if claude_class else None,
+                    # Título del chat de Orca/Paseo (x-claude-session-title, DGX-2282):
+                    # etiqueta normalizada del cliente, nunca recorte del prompt.
+                    "session_title": " ".join(str(session_title).split())[:120] if session_title else None,
                     # Prioridad de vLLM que apply_priority sello en extra_body
                     # (DGX-589): el panel ordena con ella la cola estimada del
                     # motor. None = sin prioridad (0) o destino que no es el
@@ -14815,6 +14821,7 @@ data:
                     "route_at": raw.get("route_at"),
                     "profile": raw.get("profile"),
                     "claude_class": raw.get("claude_class"),
+                    "session_title": raw.get("session_title"),
                     "priority": raw.get("priority"),
                     "prompt_tokens": raw.get("prompt_tokens"),
                     "prompt_tokens_estimate": raw.get("prompt_tokens_estimate"),
@@ -16518,7 +16525,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-614b0605ed50
+        config.k8s.e-dani.com/revision: config-1ee10e926f50
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17594,7 +17601,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-614b0605ed50
+        config.k8s.e-dani.com/revision: config-1ee10e926f50
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17928,7 +17935,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-614b0605ed50
+        config.k8s.e-dani.com/revision: config-1ee10e926f50
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18322,7 +18329,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-614b0605ed50
+        config.k8s.e-dani.com/revision: config-1ee10e926f50
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

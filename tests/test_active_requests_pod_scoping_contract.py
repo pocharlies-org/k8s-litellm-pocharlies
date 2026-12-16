@@ -689,6 +689,11 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
         for row in shape_new.get("active") or []:
             assert "claude_class" in row, "falta claude_class en la fila"
             row.pop("claude_class")
+        # Y para `session_title` (16-12, DGX-2282): el titulo del chat de Orca/Paseo
+        # (x-claude-session-title). ADITIVA, el panel la lee con .get().
+        for row in shape_new.get("active") or []:
+            assert "session_title" in row, "falta session_title en la fila"
+            row.pop("session_title")
         assert _shape(body_old) == shape_new, (
             f"la forma cambio:\nantes: {json.dumps(_shape(body_old))}\n"
             f"ahora: {json.dumps(shape_new)}"
