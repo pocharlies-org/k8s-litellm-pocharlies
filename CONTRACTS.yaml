@@ -43,6 +43,9 @@ contracts:
       hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
       con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
       renombra ni se retira.
+      ADDITIVE (DGX-2277, 16-12-2026, Dani): el CONTEO de tokens de los dos nombres
+      (`/v1/messages/count_tokens` y demás conteos del fork, que rutan con `route_count`) va al
+      mismo destino que su chat (`_local_model_target`) y pasa por la misma puerta de keys abliterada.
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|

@@ -6182,6 +6182,50 @@ data:
         log.warning("no se pudo preservar el catalogo de /model/info: %s", exc)
 
 
+    # DGX-2277 (16-12-2026, Dani): el CONTEO de tokens de los nombres que siguen al perfil
+    # (PROFILE_TARGETS: `local-flash`, su `-uncensored`...) va al mismo destino que su chat. Los
+    # conteos (`/v1/messages/count_tokens` y demas) no pasan
+    # por async_pre_call_hook: `proxy_server.count_request_tokens` llama a `route_count`, que resuelve
+    # el alias FIJO del Router (`model_group_alias` -> qwen38-flash-next), y con `llm-ds` daba 500
+    # «Cannot connect to host qwen38-flash-next». `route_count` corre DESPUES de la auth, que ya
+    # autorizo la key con el nombre abstracto; un middleware que reescribiera el body correria antes
+    # y las keys de bots, sin el nombre concreto en su lista, recibirian 403.
+    # shortcut: parche sobre una funcion interna del fork; si expone un hook de conteo, se migra a el.
+    def _register_count_route_follows_profile():
+        import functools
+        import inspect
+
+        from litellm.proxy import proxy_server
+
+        original = proxy_server.route_count
+        if getattr(original, "_local_flash_follows_profile", False):
+            return
+        if not inspect.iscoroutinefunction(original):
+            log.error("DGX-2277: proxy_server.route_count no es una coroutine (%r); el conteo de "
+                      "local-flash sigue el alias fijo del Router", original)
+            return
+
+        @functools.wraps(original)
+        async def route_count(model, *args, **kwargs):
+            if model in PROFILE_TARGETS:
+                model = await _local_model_target(model)
+                # route_count(model, responses_request, caller, request_routing)
+                caller = kwargs.get("caller", args[1] if len(args) > 1 else None)
+                denied, detail = _uncensored_access_denied(model, _resolve_key_label(caller))
+                if denied:
+                    raise HTTPException(status_code=403, detail=detail)
+            return await original(model, *args, **kwargs)
+
+        route_count._local_flash_follows_profile = True
+        proxy_server.route_count = route_count
+
+
+    try:
+        _register_count_route_follows_profile()
+    except Exception as exc:  # noqa: BLE001
+        log.error("DGX-2277: no se pudo envolver route_count: %s", exc)
+
+
     def _track_end(request_id):
         request_tracker.end(request_id)
 
@@ -16432,7 +16476,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-80e2ca942e90
+        config.k8s.e-dani.com/revision: config-e3487968cb32
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17508,7 +17552,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-80e2ca942e90
+        config.k8s.e-dani.com/revision: config-e3487968cb32
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17842,7 +17886,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-80e2ca942e90
+        config.k8s.e-dani.com/revision: config-e3487968cb32
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18236,7 +18280,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-80e2ca942e90
+        config.k8s.e-dani.com/revision: config-e3487968cb32
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
