@@ -7,6 +7,10 @@ uncensored.
 """
 import ast
 import asyncio
+import logging
+import os
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -119,3 +123,96 @@ def test_los_destinos_de_cada_perfil_estan_publicados():
     published = {e["model_name"] for e in cfg["model_list"]}
     for tabla in ("TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS"):
         assert set(_hook_constant(tabla).values()) <= published, tabla
+
+
+# DGX-2277: el CONTEO de tokens no pasa por async_pre_call_hook; el fork lo ruta con
+# `proxy_server.route_count`, que el hook envuelve para mandarlo al mismo destino que el chat.
+COUNT_FNS = PURE | {"_register_count_route_follows_profile", "_uncensored_access_denied",
+                    "_resolve_key_label", "_auth_field"}
+COUNT_TABLES = TABLES | {"TOOLING_UNCENSORED_ALIASES", "UNCENSORED_ALLOWED_KEY_ALIASES",
+                         "UNCENSORED_GATED_ALIASES"}
+LLM_DS = {"desired_mode": "llm-ds", "effective_mode": "llm-ds", "components": _ready(*DS)}
+LLM_TP = {"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": _ready(*QWEN)}
+HERMES = {"key_alias": "hermes"}  # en la lista abliterada por defecto
+
+
+class _HTTPException(Exception):
+    def __init__(self, status_code, detail=None):
+        super().__init__(status_code, detail)
+        self.status_code = status_code
+
+
+def _count_hook(state, monkeypatch, route_count=None):
+    """El hook con un `route_count` de mentira que apunta con qué nombre se ruta el conteo."""
+    llamadas = []
+
+    async def _route_count(model, responses_request, caller, request_routing=None):
+        llamadas.append((model, responses_request, caller, request_routing))
+        return model
+
+    proxy_server = types.ModuleType("litellm.proxy.proxy_server")
+    proxy_server.route_count = route_count or _route_count
+    proxy = types.ModuleType("litellm.proxy")
+    proxy.proxy_server = proxy_server
+    monkeypatch.setitem(sys.modules, "litellm", types.ModuleType("litellm"))
+    monkeypatch.setitem(sys.modules, "litellm.proxy", proxy)
+    monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", proxy_server)
+    monkeypatch.delenv("LITELLM_UNCENSORED_ALLOWED_KEYS", raising=False)
+
+    tree = ast.parse(_configmap()["litellm_strip_params.py"])
+    keep = [n for n in tree.body
+            if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in COUNT_FNS)
+            or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in COUNT_TABLES for t in n.targets))]
+    ns = {"os": os, "log": logging.getLogger(__name__), "HTTPException": _HTTPException}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "<hook>", "exec"), ns)  # noqa: S102
+
+    async def _compute_mode_state():
+        return state
+
+    ns["_compute_mode_state"] = _compute_mode_state
+    ns["_register_count_route_follows_profile"]()
+    return proxy_server, llamadas, ns
+
+
+@pytest.mark.parametrize("state, pedido, rutado", [
+    (LLM_DS, "local-flash", "deepseek-v41-flash"),
+    (LLM_DS, "local-flash-uncensored", "deepseek-v41-flash-uncensored"),
+    (LLM_TP, "local-flash", "qwen38-flash-next"),
+    (LLM_TP, "local-flash-uncensored", "qwen38-flash-next-uncensored"),
+    (LLM_DS, "deepseek-v41-flash", "deepseek-v41-flash"),
+    (LLM_DS, "claude-haiku-5-5", "claude-haiku-5-5"),
+])
+def test_el_conteo_va_al_destino_del_chat(state, pedido, rutado, monkeypatch):
+    proxy_server, llamadas, _ = _count_hook(state, monkeypatch)
+    routing = {"tags": ["x"]}
+    assert asyncio.run(proxy_server.route_count(pedido, None, HERMES, routing)) == rutado
+    assert llamadas == [(rutado, None, HERMES, routing)]
+
+
+def test_el_conteo_abliterado_pasa_por_la_puerta_de_keys(monkeypatch):
+    proxy_server, llamadas, _ = _count_hook(LLM_DS, monkeypatch)
+    with pytest.raises(_HTTPException) as err:
+        asyncio.run(proxy_server.route_count("local-flash-uncensored", None, {"key_alias": "bot-sin-ablacion"}))
+    assert err.value.status_code == 403
+    assert llamadas == []
+
+
+def test_no_se_envuelve_dos_veces(monkeypatch):
+    proxy_server, llamadas, ns = _count_hook(LLM_DS, monkeypatch)
+    envuelto = proxy_server.route_count
+    ns["_register_count_route_follows_profile"]()
+    assert proxy_server.route_count is envuelto
+    asyncio.run(proxy_server.route_count("local-flash", None, HERMES))
+    assert len(llamadas) == 1
+
+
+def test_si_el_fork_cambia_route_count_no_se_toca(monkeypatch):
+    def sincrona(model, *args):
+        return model
+
+    proxy_server, _, _ = _count_hook(LLM_DS, monkeypatch, route_count=sincrona)
+    assert proxy_server.route_count is sincrona
+
+
+def test_el_hook_lo_registra_al_importar():
+    assert "\ntry:\n    _register_count_route_follows_profile()\n" in _configmap()["litellm_strip_params.py"]
