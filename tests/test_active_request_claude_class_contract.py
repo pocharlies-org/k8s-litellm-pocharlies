@@ -1,10 +1,10 @@
 """Contrato (dgx.litellm.active-requests.v1, campo aditivo `claude_class`).
 
-Las sesiones de la compania piden Claude con `claude-atlantic`, la misma del Paseo,
+Las sesiones de la compania piden Claude con `claude-atlantic`, la misma de las sesiones de Dani en Orca,
 asi que la key ya no las distingue (DGX-1794). El wrapper estampa
 `x-claude-class: company` (dgx.claude.class-header.v1); el hook la lee, el tracker
 la guarda en la fila en vuelo y el sidecar /internal/active-requests la sirve, para
-que el panel de dgx-infra separe compania/Paseo por clase y no por alias. El codigo
+que el panel de dgx-infra separe compania/Orca (Dani) por clase y no por alias. El codigo
 VIVE en el ConfigMap.
 """
 import ast
@@ -26,7 +26,7 @@ def test_el_tracker_guarda_la_clase_en_la_fila():
         rows = tracker.snapshot()
         # Normalizada a minusculas: el wrapper manda "company"; el panel compara con "company".
         assert rows["r1"]["claude_class"] == "company"
-        # Paseo (misma key, sin cabecera): None, no "company". Es justo lo que distingue.
+        # Chat de Dani en Orca (misma key, sin cabecera): None, no "company". Es justo lo que distingue.
         assert rows["r2"]["claude_class"] is None
 
 
@@ -53,5 +53,5 @@ def test_el_hook_pasa_la_clase_al_tracker():
         kw = {k.arg for k in call.keywords}
         assert "claude_class" in kw, (
             "request_tracker.start(...) perdio el kwarg claude_class: "
-            "la compania volveria a salir mezclada con Paseo en el panel en vivo"
+            "la compania volveria a salir mezclada con las sesiones de Dani en el panel en vivo"
         )

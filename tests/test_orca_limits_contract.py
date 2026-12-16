@@ -220,7 +220,7 @@ def test_sin_orca_sin_topes_o_sin_ruta_de_generacion_no_toca_valkey():
         box = _valkey()
         topes = {"por_mesa": 1, "orca_total": 1, "modelos_pago": {OPUS: 1}}
         pod = _pod(box, topes)
-        # Chat de Dani / Paseo: sin cabecera ni key de mesa.
+        # Chat de Dani en Orca: sin cabecera ni key de mesa.
         for i in range(5):
             assert await pod.adquirir(_req(), "claude-atlantic", "anthropic_messages", f"d{i}") is None
         # Embeddings o el websocket de Responses no tienen hooks por peticion: ni cuentan.
