@@ -3219,6 +3219,20 @@ data:
         num_retries: 0
       model_info:
         disable_background_health_check: true
+    # SC-8040 (16-12-2026, Dani): la consolidacion de Hindsight (key `hindsight`,
+    # HINDSIGHT_API_CONSOLIDATION_LLM_MODEL) mientras vacia la cola de claude-personal; despues
+    # vuelve a gpt-6-luna y este alias se retira. Haiku 5.5 SIN thinking, como el salto de
+    # DGX-1904: el `reasoning_effort: none` de Hindsight no lo apaga (litellm lo traduce a nada).
+    # Gasta la key de pago (tope 150 USD/mes en la Console, compartido con Nova).
+    # CONTRACT: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    - model_name: anthropic-haiku-5-5-sin-thinking
+      litellm_params:
+        model: anthropic/claude-haiku-5-5
+        api_key: os.environ/ANTHROPIC_API_KEY_PAGO
+        thinking: {type: disabled}
+        num_retries: 0
+      model_info:
+        disable_background_health_check: true
     # ── Claude por suscripcion (DGX-1099) ───────────────────────────────────
     # UNA entrada por cuenta, todas con el comodin `claude-*` (el cliente pide el
     # nombre de Anthropic tal cual: claude-opus-5-5, claude-sonnet-5-5...). Que cuenta
@@ -16201,7 +16215,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a84b752eaccc
+        config.k8s.e-dani.com/revision: config-fcd4bb3f0968
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16479,8 +16493,9 @@ spec:
             - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, tope 150 USD/mes en
             # la Console). Solo Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
-            # `hindsight` no esta y no lo pide: gasta la key solo como salto de `gpt-6-luna` (DGX-1904).
-            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova" }
+            # `hindsight` (SC-8040, temporal): su consolidacion pide `anthropic-haiku-5-5-sin-thinking`
+            # hasta vaciar la cola de claude-personal; al volver a gpt-6-luna sale de aqui.
+            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova,hindsight" }
             # DGX-1713 (19-11-2026): cuentas de Claude CON acceso a Mythos. Sonda GET /v1/models/claude-mythos-5-2
             # y -5-1 con el OAT de cada cuenta (19-11 ~09:20Z): 200 en work-personal, works-shared, flash, max y
             # sergio; 404 en info, correo y edani. session_router.claude_account_filter limita todo modelo
@@ -17269,7 +17284,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a84b752eaccc
+        config.k8s.e-dani.com/revision: config-fcd4bb3f0968
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17603,7 +17618,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a84b752eaccc
+        config.k8s.e-dani.com/revision: config-fcd4bb3f0968
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -17793,7 +17808,7 @@ spec:
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
           value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
-          value: voz-duplex,nova
+          value: voz-duplex,nova,hindsight
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
@@ -17995,7 +18010,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a84b752eaccc
+        config.k8s.e-dani.com/revision: config-fcd4bb3f0968
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

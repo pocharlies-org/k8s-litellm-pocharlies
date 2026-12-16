@@ -13,7 +13,7 @@ from manifest_docs import hook_gate
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 WANT_FN = {"_anthropic_access_denied"}
 WANT_CONST = {"ANTHROPIC_ALIAS_PREFIX", "ANTHROPIC_ALLOWED_KEY_ALIASES"}
-ALLOWED_KEYS = ("voz-duplex", "nova")
+ALLOWED_KEYS = ("voz-duplex", "nova", "hindsight")  # hindsight: SC-8040, temporal
 
 
 def _docs():
@@ -36,7 +36,7 @@ def test_sin_la_variable_nadie_pasa():
         assert denied and detail["allowed"] == []
 
 
-def test_solo_las_keys_de_nova(open_gate):
+def test_solo_las_keys_de_nova_y_hindsight(open_gate):
     for key in ALLOWED_KEYS:
         assert open_gate._anthropic_access_denied("anthropic-haiku-5-5", key) == (False, None)
     for key in ("master", "hermes", "claude-atlantic", "document-intake", None):

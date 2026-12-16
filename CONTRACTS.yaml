@@ -2321,6 +2321,19 @@ contracts:
       ADD 2026-11-10 (INFRA-1223, Dani): Haiku 5.5 con la API key de pago de
       Anthropic (no la suscripcion `claude-*`, que solo acepta Claude Code) para el
       cerebro rapido de Nova. Renombrarlo rompe a Nova: mover MODELOS en el mismo push.
+  - id: dgx.litellm.model-alias.anthropic-haiku-5-5-sin-thinking.v1
+    kind: schema
+    value: anthropic-haiku-5-5-sin-thinking
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    consumers:
+      - k8s-hindsight-pocharlies (k8s/values.yaml, HINDSIGHT_API_CONSOLIDATION_LLM_MODEL; key hindsight)
+    status: active
+    note: >-
+      ADD 2026-12-16 (SC-8040, Dani): Haiku 5.5 con la API key de pago y thinking apagado para la
+      consolidacion de Hindsight, temporal hasta vaciar la cola de claude-personal. Al volver a
+      gpt-6-luna pasa a deprecated y la key hindsight sale de LITELLM_ANTHROPIC_ALLOWED_KEYS.
   - id: dgx.litellm.model-alias.cloudblue-gateway.v1
     kind: schema
     value: deepseek-v4.1-flash-1017
