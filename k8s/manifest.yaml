@@ -6226,6 +6226,48 @@ data:
         log.error("DGX-2277: no se pudo envolver route_count: %s", exc)
 
 
+    # DGX-2277: el contador OpenAI del fork llama a `POST {api_base}/v1/responses/input_tokens` para toda entrada
+    # `openai/`, y los residentes locales (vLLM 0.35 en el ns `llm`) no tienen esa ruta: 405, porque solo existe
+    # GET /v1/responses/{id}. Sin contador de proveedor el fork cuenta con su estimado local (200), como los Claude.
+    # shortcut: parche sobre una funcion interna del fork; lo durable es que OpenAITokenCounter no aplique a un
+    # `openai/` con api_base ajeno a OpenAI (cambio en pocharlies-org/litellm).
+    def _counts_with_local_estimate(deployment):
+        params = (deployment or {}).get("litellm_params") or {}
+        host = urlparse(str(params.get("api_base") or "")).hostname or ""
+        return str(params.get("model") or "").startswith("openai/") and host.endswith(".llm.svc.cluster.local")
+
+
+    def _register_local_backends_count_locally():
+        import functools
+        import inspect
+
+        from litellm.proxy import proxy_server
+
+        original = proxy_server._get_provider_token_counter
+        if getattr(original, "_local_backends_count_locally", False):
+            return
+        if list(inspect.signature(original).parameters) != ["deployment", "model_to_use"]:
+            log.error("DGX-2277: proxy_server._get_provider_token_counter cambio de forma %s; el conteo de los "
+                      "residentes locales sigue llamando a /v1/responses/input_tokens", inspect.signature(original))
+            return
+
+        @functools.wraps(original)
+        def _get_provider_token_counter(deployment, model_to_use):
+            routed = original(deployment, model_to_use)
+            if routed and _counts_with_local_estimate(deployment):
+                return (None, *routed[1:])
+            return routed
+
+        _get_provider_token_counter._local_backends_count_locally = True
+        proxy_server._get_provider_token_counter = _get_provider_token_counter
+
+
+    try:
+        _register_local_backends_count_locally()
+    except Exception as exc:  # noqa: BLE001
+        log.error("DGX-2277: no se pudo envolver _get_provider_token_counter: %s", exc)
+
+
     def _track_end(request_id):
         request_tracker.end(request_id)
 
@@ -16476,7 +16518,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e3487968cb32
+        config.k8s.e-dani.com/revision: config-998ab8881acc
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17552,7 +17594,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e3487968cb32
+        config.k8s.e-dani.com/revision: config-998ab8881acc
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17886,7 +17928,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e3487968cb32
+        config.k8s.e-dani.com/revision: config-998ab8881acc
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18280,7 +18322,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e3487968cb32
+        config.k8s.e-dani.com/revision: config-998ab8881acc
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
