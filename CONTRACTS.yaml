@@ -1615,13 +1615,15 @@ contracts:
     status: active
     note: >-
       2026-11-06 (pedido explicito del owner). Clave virtual de LiteLLM del
-      Claude Code/Paseo del Mac para trabajo CloudBlue. Entra en la puerta
+      Claude Code del Mac (mac-cb) para trabajo CloudBlue. Entra en la puerta
       uncensored (env LITELLM_UNCENSORED_ALLOWED_KEYS del Deployment, sin tocar
       el default del frozenset del hook) para poder pedir
       qwen38-flash-next-uncensored: su allowlist de la BD ya lista modelos
       concretos — no models: [] —, luego no abre superficie de catalogo: entra
       exactamente ese alias y nada mas. Retirar el alias de la puerta deja la
       ruta abliterada denegada para este consumidor.
+      MIGRATE 2026-12-16 (SC-8113): Paseo se desinstalo de mac-cb; el consumidor
+      Paseo ya no existe. La key sigue viva (no se revoca en este cambio).
   - id: dgx.litellm.virtual-key.claude-casa.v1
     kind: allowlist
     value: claude-casa
@@ -2406,7 +2408,7 @@ contracts:
       - k8s/manifest.yaml
       - tests/test_cloudblue_gateway_aliases_contract.py
     consumers:
-      - Paseo de mac-cb (~/.paseo/config.json, providers.claude.models; key claude-cloudblue)
+      - key claude-cloudblue (mac-cb; Paseo se desinstalo de mac-cb en SC-8113 y su ~/.paseo/config.json ya no existe)
     status: active
     note: >-
       2026-12-15 (DGX-2249, Dani: «quita el deepseek antiguo»): la .v1 sin el alias
@@ -2416,6 +2418,9 @@ contracts:
       num_retries 0, sin sondeo de fondo, coste 0, credencial CLOUDBLUE_LITELLM_KEY.
       El Paseo de mac-cb y las allowlists de claude-cloudblue y hermes-cloudblue dejan
       de nombrar el 1017 en el mismo cambio.
+      MIGRATE 2026-12-16 (SC-8113): el consumidor Paseo de mac-cb ya no existe (Paseo
+      desinstalado de mac-cb); se queda la key claude-cloudblue como consumidor nominal. Los
+      alias y su forma no cambian.
   - id: dgx.litellm.openrouter-account-upstream.v1
     kind: http-route
     value: /admin/openrouter-account
