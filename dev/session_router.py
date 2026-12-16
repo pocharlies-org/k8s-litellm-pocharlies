@@ -437,12 +437,12 @@ VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
 # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
 # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
 # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
-# lo que deja pasar el proxy (`max_parallel_requests` 4 x 2 réplicas; el motor admite 16): la válvula desborda
+# el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
 # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
 VALVE_PROFILES = {
     "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
-               ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (8,)),
+               ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
 }
 _valve_profile = {"name": "llm-tp"}
 

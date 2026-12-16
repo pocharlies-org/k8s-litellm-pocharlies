@@ -2067,7 +2067,7 @@ def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     assert m.RESIDENT_FAMILY == frozenset({DS, DS + "-uncensored"})
     assert m.VLLM_METRICS_URLS == (DS_METRICS,)
     assert m.VLLM_MODEL_NAME == "deepseek-v4.1-flash"
-    assert m.VLLM_SLOTS == (8,)
+    assert m.VLLM_SLOTS == (12,)
     # las lecturas del qwen38 no valen para DeepSeek: sin dato la válvula no actúa
     assert m._queue_stuck(now=100.0) is None
     assert m._kv_capacity["tokens"] is None
@@ -2110,7 +2110,7 @@ def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
     assert pedidas == [DS_METRICS]
     assert (m._vllm_queue["waiting"], m._vllm_queue["running"]) == (2.0, 7.0)
     assert m._kv_capacity["tokens"] == 5485052
-    assert m._pool_slots() == 8
+    assert m._pool_slots() == 12
 
 
 def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
