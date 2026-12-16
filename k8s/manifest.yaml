@@ -15667,7 +15667,10 @@ data:
     CONCESION_S = 60          # sin renovar, el hueco vuelve solo a los 60 s (pod muerto)
     RENOVAR_S = 20            # tres renovaciones por concesión: un tropiezo de Valkey no la pierde
     RETENCION_MAX_S = 1800    # una petición que nadie suelta deja de renovarse a los 30 min
-    ESPERA_MAX_S = 600        # esperando turno, 10 min y 429 (Claude Code y Codex reintentan los 429)
+    # DGX-2206: por debajo del corte de inactividad del cliente (Claude Code mata el turno a los
+    # 300 s sin datos). Con más espera que eso, la petición moría en el cliente en vez de recibir
+    # el 429 y reintentarlo.
+    ESPERA_MAX_S = 240        # esperando turno, 4 min y 429 (Claude Code y Codex reintentan los 429)
     OP_TIMEOUT_S = 0.5        # adquirir va en el camino de la petición
     BG_TIMEOUT_S = 2.0        # soltar y renovar van en segundo plano
     SUSCRIBIR_S = 1.0         # lo que una espera aguarda a que el suscriptor esté dentro
@@ -16351,7 +16354,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-09e885e2540b
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17419,7 +17422,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-09e885e2540b
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17753,7 +17756,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-09e885e2540b
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18145,7 +18148,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-09e885e2540b
+        config.k8s.e-dani.com/revision: config-bba1554f6903
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
