@@ -164,9 +164,8 @@ OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-fl
 # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
 # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
 # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
-# re-bind valen para los dos; la válvula de capacidad y el presupuesto KV leen el /metrics del qwen38 y
-# siguen siendo solo suyos (RESIDENT_FAMILY). Los `-uncensored` solo llegan aquí por `local-flash-uncensored`
-# (Mandato 4b en _apply).
+# re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
+# (VALVE_PROFILES). Los `-uncensored` solo llegan aquí por `local-flash-uncensored` (Mandato 4b en _apply).
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
@@ -359,8 +358,9 @@ COMPANY_CLAUDE_ALIAS = "compania"
 # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
 # `alibaba` de /api/model-routing/config. Uno por cada camino por el que el tráfico acaba
 # en Alibaba sin pedirlo por nombre:
-#   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo
-#                      correo-clasificador -> alibaba-q38-flash; strip_params estampa por
+#   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo las del
+#                      clasificador: correo-clasificador -> alibaba-q38-flash y, DGX-2264,
+#                      correo-clasificador-ds -> alibaba-ds41f1214; strip_params estampa por
 #                      petición los fallbacks sin destinos alibaba-*)
 #   tooling_fallback — TOOLING_FALLBACKS de strip_params (tooling sin residente Ready)
 #   demos_fallback   — KEY_TOOLING_FALLBACKS de strip_params (key `demos`)
@@ -432,6 +432,36 @@ def _parse_slots(raw):
 
 
 VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+# DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
+# leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
+# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
+# llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
+# gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
+# lo que deja pasar el proxy (`max_parallel_requests` 4 x 2 réplicas; el motor admite 16): la válvula desborda
+# antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
+VALVE_PROFILES = {
+    "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
+    "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
+               ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (8,)),
+}
+_valve_profile = {"name": "llm-tp"}
+
+
+def use_valve_profile(state):
+    """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
+    válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+    se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
+    global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
+    perfil = state.get("effective_mode") if isinstance(state, dict) else None
+    if perfil not in VALVE_PROFILES or perfil == _valve_profile["name"]:
+        return
+    _valve_profile["name"] = perfil
+    RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS = VALVE_PROFILES[perfil]
+    _vllm_queue.update(waiting=None, running=None, since=None, read_at=None)
+    _kv_capacity.update(tokens=None, read_at=None)
+    for lecturas in (_vllm_up, _vllm_by_url, _claims_since_read):
+        lecturas.clear()
+    log.warning("session_router: válvula en el perfil %s (%s)", perfil, ",".join(VLLM_METRICS_URLS))
 _vllm_up = {}  # url -> time.monotonic() de su ultima lectura buena de /metrics
 # DGX-974: la ultima lectura de CADA motor, url -> (waiting, running, read_at), y
 # cuantas peticiones nuevas le ha dado ESTE pod desde esa lectura: el reparto de
@@ -3384,7 +3414,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info, local_abs
             log.warning(
                 "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_vllm=%s -> %s",
                 razon, motivo, sid or "-", inflight, slots,
-                _vllm_queue["waiting"], OVERFLOW_MODEL,
+                _vllm_queue["waiting"], data["model"],
             )
             return True
 
@@ -3410,7 +3440,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info, local_abs
                 log.warning(
                     "session_router: presupuesto KV (%s) sid=%s est=%s suma_vivas=%s/%s cap=%s n=%s -> %s",
                     "bot" if is_bot else "default", sid, est, int(total), int(limit),
-                    capacity, _kv_sessions["n"], OVERFLOW_MODEL,
+                    capacity, _kv_sessions["n"], data["model"],
                 )
                 return True
 

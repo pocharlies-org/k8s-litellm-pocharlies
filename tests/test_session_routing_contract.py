@@ -2049,3 +2049,70 @@ def test_anotada_la_plan_local_exlicita(router_mod):
     assert data["model"] == RESIDENT
     assert env.writes == []            # sticky solo para sesiones de plan default
     assert len(env.ledger) == 1        # pero el consumo se anota
+
+
+# DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al perfil del árbitro.
+DS = "deepseek-v41-flash"
+DS_METRICS = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics"
+
+
+def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
+    m = fresh_mod
+    qwen = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)
+    assert m.RESIDENT_FAMILY == frozenset({RESIDENT, RESIDENT + "-uncensored"})
+
+    m._note_vllm_sample(3, 10, now=100.0)
+    m._kv_capacity.update(tokens=2775211, read_at=100.0)
+    m.use_valve_profile({"effective_mode": "llm-ds", "desired_mode": "llm-ds", "phase": "ready"})
+    assert m.RESIDENT_FAMILY == frozenset({DS, DS + "-uncensored"})
+    assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+    assert m.VLLM_MODEL_NAME == "deepseek-v4.1-flash"
+    assert m.VLLM_SLOTS == (8,)
+    # las lecturas del qwen38 no valen para DeepSeek: sin dato la válvula no actúa
+    assert m._queue_stuck(now=100.0) is None
+    assert m._kv_capacity["tokens"] is None
+    # cada gemelo es el de su modelo
+    assert m.RESIDENT_TWINS[DS] == "alibaba-ds41f1214"
+
+    # sin lectura del árbitro o con un perfil sin válvula: se queda donde estaba
+    for state in (None, {"effective_mode": "creative"}):
+        m.use_valve_profile(state)
+        assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+
+    m.use_valve_profile({"effective_mode": "llm-tp"})
+    assert (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS) == qwen
+
+
+def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
+    """Cuerpo con la forma del /metrics del motor spark-ds41f medido el 16-12 (engine, model_name servido)."""
+    m = fresh_mod
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    cuerpo = (
+        'vllm:num_requests_running{engine="0",model_name="deepseek-v4.1-flash"} 7.0\n'
+        'vllm:num_requests_waiting{engine="0",model_name="deepseek-v4.1-flash"} 2.0\n'
+        'vllm:num_requests_waiting_by_reason{engine="0",model_name="deepseek-v4.1-flash",reason="capacity"} 2.0\n'
+        'vllm:cache_config_info{block_size="128",engine="0",kv_cache_size_tokens="5485052"} 1.0\n'
+    )
+    pedidas = []
+
+    class Resp:
+        text = cuerpo
+
+        def raise_for_status(self):
+            pass
+
+    class Cliente:
+        async def get(self, url):
+            pedidas.append(url)
+            return Resp()
+
+    asyncio.run(m._poll_vllm_once(Cliente()))
+    assert pedidas == [DS_METRICS]
+    assert (m._vllm_queue["waiting"], m._vllm_queue["running"]) == (2.0, 7.0)
+    assert m._kv_capacity["tokens"] == 5485052
+    assert m._pool_slots() == 8
+
+
+def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
+    bloque = strip_src[strip_src.index("_sr_state = await _compute_mode_state()"):]
+    assert bloque.index("session_router.use_valve_profile(_sr_state)") < bloque.index("apply_session_routing(")

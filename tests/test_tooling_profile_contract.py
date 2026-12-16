@@ -185,8 +185,12 @@ def test_proxy_fallbacks_never_leave_local_models():
     # Vuelve a escribir "un fallback no saca trafico de los modelos locales" para el
     # nombre del residente, como estaba antes del 20-09; `correo-clasificador` se queda
     # porque su cadena entera cabria hasta en un fallback corto (timeout 6, DGX-874).
+    #
+    # 16-12-2026 (DGX-2264 C9, Dani): el clasificador sigue al perfil; con llm-ds es `correo-clasificador-ds`
+    # (DeepSeek de casa, mismo timeout 6) y cae al gemelo DeepSeek de Alibaba. El mismo prompt al mismo proveedor.
     PERMITIDAS = {
         "correo-clasificador": ["alibaba-q38-flash"],
+        "correo-clasificador-ds": ["alibaba-ds41f1214"],
         "bge-m3": ["bge-m3-mac"],
         "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],
@@ -206,7 +210,7 @@ def test_proxy_fallbacks_never_leave_local_models():
     }
     assert graph == PERMITIDAS, (
         "el grafo de fallbacks solo admite las aristas aprobadas (20-09-2026, "
-        f"13-10-2026, 09-11-2026 y 09-12-2026); encontrado: {graph}"
+        f"13-10-2026, 09-11-2026, 09-12-2026 y 16-12-2026); encontrado: {graph}"
     )
 
     # Una ruta sellada solo cae a otra ruta sellada LOCAL (DGX-2158): con cualquier otro destino

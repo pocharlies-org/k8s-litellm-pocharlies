@@ -876,6 +876,22 @@ data:
       model_info:
         <<: *ds41f_resident_info
         id: deepseek-v41-flash-uncensored-tp3
+    # DGX-2264 C9 (16-12-2026, Dani): `correo-clasificador` sigue al perfil. Con llm-ds el hook reescribe ese nombre a
+    # este (CORREO_CLASIFICADOR_MODE_TARGETS, por _local_model_target): el DeepSeek de casa con los mismos 6 s, sin
+    # reintento del mismo deployment y su propio respaldo, el gemelo DeepSeek de Alibaba (`router_settings.fallbacks`;
+    # la key `synapse` lo deja pasar por KEY_DIRECT_FALLBACK_MODELS). Con llm-tp no se usa. El porque de cada pisada,
+    # en `correo-clasificador`. Su allowlist no hace falta: la key `synapse` va con `models: []` (medido el 16-12).
+    - model_name: correo-clasificador-ds
+      litellm_params:
+        <<: *ds41f_resident_params
+        timeout: 6
+        stream_timeout: 6
+        num_retries: 0
+      model_info:
+        <<: *ds41f_resident_info
+        id: correo-clasificador-ds
+        supported_reasoning_efforts: [none]
+        reasoning_effort_levels: [none]
     # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
     # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
@@ -3945,6 +3961,8 @@ data:
       # panel («Fallback Alibaba» / `instant_reject`). Detalle y motivo en el PR de DGX-2205.
       fallbacks:
         - correo-clasificador: ["alibaba-q38-flash"]
+        # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
+        - correo-clasificador-ds: ["alibaba-ds41f1214"]
         - qwen4-35b: ["qwen38-flash-next"]
         - qwen4-35b-uncensored: ["qwen38-flash-next-uncensored"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
@@ -4279,16 +4297,24 @@ data:
         "local-flash": "qwen38-flash-next",
         "local-flash-uncensored": "qwen38-flash-next-uncensored",
     }
+    # DGX-2264 C9 (16-12-2026, Dani): el clasificador de correo de Synapse sigue al perfil igual que local-flash. Con
+    # llm-tp (y en frio) se queda en su nombre; con llm-ds, su entrada sobre DeepSeek (ver `correo-clasificador-ds`).
+    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds"}
+    # Nombre pedido -> su destino por perfil. Lo que reescribe el pre-call antes de cualquier puerta.
+    PROFILE_TARGETS = {
+        "local-flash": TOOLING_MODE_TARGETS,
+        "local-flash-uncensored": TOOLING_UNCENSORED_MODE_TARGETS,
+        "correo-clasificador": CORREO_CLASIFICADOR_MODE_TARGETS,
+    }
 
 
     async def _local_model_target(abstract):
-        """Nombre concreto de `abstract` (local-flash / local-flash-uncensored) en el perfil de ahora."""
+        """Nombre concreto de `abstract` (una clave de PROFILE_TARGETS) en el perfil de ahora."""
         state = await _compute_mode_state()
         mode, _ = _select_ready_tooling_mode(state)
         if isinstance(state, dict) and mode not in {state.get("desired_mode"), state.get("effective_mode")}:
             mode = state.get("desired_mode")
-        targets = TOOLING_UNCENSORED_MODE_TARGETS if abstract == "local-flash-uncensored" else TOOLING_MODE_TARGETS
-        return targets.get(mode) or LOCAL_MODEL_ALIASES[abstract]
+        return PROFILE_TARGETS[abstract].get(mode) or LOCAL_MODEL_ALIASES.get(abstract, abstract)
 
     # 26-09-2026: RETIRADO CHAT_PROFILE_RENAMES, pareja del puente `q38-flash*`
     # del router (ver su lapida en model_group_alias). Caducidad cumplida: spend
@@ -6487,7 +6513,7 @@ data:
     # `hindsight` tuvo aqui su salto `gpt-6-luna` -> Haiku 5.5 (DGX-1904); desde SC-8040 (16-12-2026) pide
     # Haiku directamente y no usa Luna, asi que el salto se retiro.
     KEY_DIRECT_FALLBACK_MODELS = {
-        "synapse": {"correo-clasificador": ()},
+        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": ()},
     }
 
     # ── Línea de facturación de Claude Code (23-09-2026) ─────────────────────────
@@ -9024,8 +9050,8 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
-            # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver LOCAL_MODEL_ALIASES).
-            local_abstract = requested_model if requested_model in LOCAL_MODEL_ALIASES else None
+            # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
+            local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
             if local_abstract:
                 requested_model = data["model"] = await _local_model_target(local_abstract)
             _default_thinking_off(data, _resolve_key_label(user_api_key_dict))
@@ -9316,6 +9342,7 @@ data:
                 and data.get("model") in session_router.ROUTED_MODELS
             ):
                 _sr_state = await _compute_mode_state()
+                session_router.use_valve_profile(_sr_state)
                 # DGX-2254: la disponibilidad es la del residente pedido (qwen38 o DeepSeek); el desborde de
                 # siempre pedido por su nombre sigue mirando al de por defecto, como antes.
                 _sr_model = data.get("model")
@@ -10138,9 +10165,8 @@ data:
     # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
     # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
     # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
-    # re-bind valen para los dos; la válvula de capacidad y el presupuesto KV leen el /metrics del qwen38 y
-    # siguen siendo solo suyos (RESIDENT_FAMILY). Los `-uncensored` solo llegan aquí por `local-flash-uncensored`
-    # (Mandato 4b en _apply).
+    # re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
+    # (VALVE_PROFILES). Los `-uncensored` solo llegan aquí por `local-flash-uncensored` (Mandato 4b en _apply).
     RESIDENT_TWINS = {
         RESIDENT_MODEL: OVERFLOW_MODEL,
         f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
@@ -10333,8 +10359,9 @@ data:
     # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
     # `alibaba` de /api/model-routing/config. Uno por cada camino por el que el tráfico acaba
     # en Alibaba sin pedirlo por nombre:
-    #   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo
-    #                      correo-clasificador -> alibaba-q38-flash; strip_params estampa por
+    #   router_fallback  — las aristas del Router a `alibaba-*` (desde DGX-2205 solo las del
+    #                      clasificador: correo-clasificador -> alibaba-q38-flash y, DGX-2264,
+    #                      correo-clasificador-ds -> alibaba-ds41f1214; strip_params estampa por
     #                      petición los fallbacks sin destinos alibaba-*)
     #   tooling_fallback — TOOLING_FALLBACKS de strip_params (tooling sin residente Ready)
     #   demos_fallback   — KEY_TOOLING_FALLBACKS de strip_params (key `demos`)
@@ -10406,6 +10433,36 @@ data:
 
 
     VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+    # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
+    # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
+    # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
+    # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
+    # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
+    # lo que deja pasar el proxy (`max_parallel_requests` 4 x 2 réplicas; el motor admite 16): la válvula desborda
+    # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
+    VALVE_PROFILES = {
+        "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
+        "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
+                   ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (8,)),
+    }
+    _valve_profile = {"name": "llm-tp"}
+
+
+    def use_valve_profile(state):
+        """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
+        válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+        se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
+        global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
+        perfil = state.get("effective_mode") if isinstance(state, dict) else None
+        if perfil not in VALVE_PROFILES or perfil == _valve_profile["name"]:
+            return
+        _valve_profile["name"] = perfil
+        RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS = VALVE_PROFILES[perfil]
+        _vllm_queue.update(waiting=None, running=None, since=None, read_at=None)
+        _kv_capacity.update(tokens=None, read_at=None)
+        for lecturas in (_vllm_up, _vllm_by_url, _claims_since_read):
+            lecturas.clear()
+        log.warning("session_router: válvula en el perfil %s (%s)", perfil, ",".join(VLLM_METRICS_URLS))
     _vllm_up = {}  # url -> time.monotonic() de su ultima lectura buena de /metrics
     # DGX-974: la ultima lectura de CADA motor, url -> (waiting, running, read_at), y
     # cuantas peticiones nuevas le ha dado ESTE pod desde esa lectura: el reparto de
@@ -13358,7 +13415,7 @@ data:
                 log.warning(
                     "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_vllm=%s -> %s",
                     razon, motivo, sid or "-", inflight, slots,
-                    _vllm_queue["waiting"], OVERFLOW_MODEL,
+                    _vllm_queue["waiting"], data["model"],
                 )
                 return True
 
@@ -13384,7 +13441,7 @@ data:
                     log.warning(
                         "session_router: presupuesto KV (%s) sid=%s est=%s suma_vivas=%s/%s cap=%s n=%s -> %s",
                         "bot" if is_bot else "default", sid, est, int(total), int(limit),
-                        capacity, _kv_sessions["n"], OVERFLOW_MODEL,
+                        capacity, _kv_sessions["n"], data["model"],
                     )
                     return True
 
@@ -16292,7 +16349,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f29461df9725
+        config.k8s.e-dani.com/revision: config-43e7a6206d9a
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17360,7 +17417,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f29461df9725
+        config.k8s.e-dani.com/revision: config-43e7a6206d9a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17694,7 +17751,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f29461df9725
+        config.k8s.e-dani.com/revision: config-43e7a6206d9a
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18086,7 +18143,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f29461df9725
+        config.k8s.e-dani.com/revision: config-43e7a6206d9a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

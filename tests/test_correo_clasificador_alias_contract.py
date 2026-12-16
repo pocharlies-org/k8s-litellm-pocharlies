@@ -165,3 +165,40 @@ def test_las_tablas_del_hook_no_conocen_el_alias(sampling_hook):  # noqa: F811
     pondria el sampling del residente (temperature 0.7) a una peticion que no lleve esquema."""
     assert ALIAS not in sampling_hook.THINKING_TIERS
     assert ALIAS not in sampling_hook.SWAPPABLE_ALIASES
+
+
+# DGX-2264 C9 (16-12-2026, Dani): con llm-ds el hook reescribe el alias a su entrada sobre DeepSeek
+# (CORREO_CLASIFICADOR_MODE_TARGETS; el destino por perfil lo fija test_local_model_alias_contract).
+ALIAS_DS = "correo-clasificador-ds"
+NUBE_DS = "alibaba-ds41f1214"
+
+
+def test_con_llm_ds_es_el_deepseek_de_casa_con_el_mismo_corte():
+    (alias,) = _entradas(ALIAS_DS)
+    residente = next(e for e in _entradas("deepseek-v41-flash"))
+    propios = {"timeout", "stream_timeout", "num_retries"}
+    params = alias["litellm_params"]
+
+    def sin_propios(d):
+        return {k: v for k, v in d.items() if k not in propios}
+
+    assert sin_propios(params) == sin_propios(residente["litellm_params"])
+    assert (params["timeout"], params["stream_timeout"], params["num_retries"]) == (
+        _alias()["litellm_params"]["timeout"], _alias()["litellm_params"]["stream_timeout"], 0)
+    assert alias["model_info"]["id"] == ALIAS_DS
+    assert list(alias["model_info"]["supported_reasoning_efforts"]) == ["none"]
+
+
+def test_con_llm_ds_el_respaldo_es_el_gemelo_deepseek():
+    config = _config()
+    fallbacks = {o: d for arista in config["router_settings"]["fallbacks"] for o, d in arista.items()}
+
+    assert fallbacks[ALIAS_DS] == [NUBE_DS]
+    assert NUBE_DS in {m["model_name"] for m in config["model_list"]}
+
+
+def test_synapse_con_el_alias_ds_no_se_sella(policy_hook):  # noqa: F811
+    request, disabled = _policy(policy_hook, "synapse", {"model": ALIAS_DS})
+
+    assert disabled is False
+    assert "disable_fallbacks" not in request

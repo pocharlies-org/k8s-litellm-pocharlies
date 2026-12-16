@@ -37,6 +37,12 @@ contracts:
       `local-flash-uncensored` desborda igual que `local-flash`, y lo que contesta Alibaba sale
       CENSURADO (no conoce el sello); los nombres directos `-uncensored` y `tooling-uncensored`
       siguen sin salida (Mandato 4b).
+      ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
+      misma tabla del hook (PROFILE_TARGETS): llm-tp -> el mismo nombre, llm-ds ->
+      `correo-clasificador-ds` (DeepSeek, timeout 6, respaldo alibaba-ds41f1214). La válvula de
+      hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
+      con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
+      renombra ni se retira.
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|

@@ -54,6 +54,8 @@ ALIAS_LOCALES = {
     # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
     # el uso.
     "correo-clasificador",
+    # DGX-2264 C9: el clasificador con llm-ds; su `model_info` sale por ancla del DeepSeek. Alias de TEXTO, como arriba.
+    "correo-clasificador-ds",
     # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3, con los dos sellos.
     "qwen4-35b",
     "qwen4-35b-uncensored",

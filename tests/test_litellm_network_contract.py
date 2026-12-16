@@ -88,6 +88,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         #   mismas reglas que sus tres hermanos (el -1017 salio el 15-12, DGX-2249).
         excepciones = {
             "correo-clasificador": 6,
+            # DGX-2264 C9: el mismo clasificador cuando el perfil es llm-ds (el DeepSeek de casa).
+            "correo-clasificador-ds": 6,
             "bge-m3-mac": 60,
             "bge-reranker-mac": 120,
             "stt-turbo-mac": 120,
