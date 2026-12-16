@@ -1,7 +1,7 @@
 """La API key de pago de Anthropic por litellm (INFRA-1223): alias `anthropic-*` tras un gate fail-closed.
 
 `models: []` deja pedir cualquier modelo en 7 de las 10 keys vivas: sin el gate, cualquier key gastaria la key de
-pago (tope de 150 USD/mes en la Console). Va por PREFIJO y nace cerrado, como grok-* y gpt-*.
+pago (saldo prepago de la Console; limite de la org 1.000 USD/mes). Va por PREFIJO y nace cerrado, como grok-* y gpt-*.
 """
 from pathlib import Path
 
