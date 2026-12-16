@@ -58,6 +58,26 @@ spec:
     - secretKey: auth.json
       remoteRef: { key: litellm, property: CHATGPT_SPEEDO_OAUTH_AUTH_JSON }
 ---
+# INFRA-1824 (Dani, 16-12): cuarto perfil, correo@e-dani.com (login dedicado por
+# device flow, sembrado por security en el campo CHATGPT_CORREO_OAUTH_AUTH_JSON).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-chatgpt-correo-oauth
+  namespace: litellm
+  labels: { app: chatgpt-token-keeper }
+spec:
+  refreshInterval: 24h
+  refreshPolicy: OnChange
+  secretStoreRef: { kind: ClusterSecretStore, name: onepassword-connect }
+  target:
+    name: litellm-chatgpt-correo-oauth
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: auth.json
+      remoteRef: { key: litellm, property: CHATGPT_CORREO_OAUTH_AUTH_JSON }
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -206,6 +226,7 @@ data:
     EXTRA_PROFILES = {
         "cloudblue.json": ("CLOUDBLUE_SEED", "devopsai@cloudblue.com"),
         "speedo.json": ("SPEEDO_SEED", "daniel.speedo@cloudblue.com"),
+        "correo.json": ("CORREO_SEED", "correo@e-dani.com"),
     }
 
 
@@ -377,6 +398,7 @@ spec:
               env:
                 - { name: CLOUDBLUE_SEED, value: /cloudblue/auth.json }
                 - { name: SPEEDO_SEED, value: /speedo/auth.json }
+                - { name: CORREO_SEED, value: /correo/auth.json }
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -386,6 +408,7 @@ spec:
                 - { name: seed, mountPath: /seed, readOnly: true }
                 - { name: cloudblue, mountPath: /cloudblue, readOnly: true }
                 - { name: speedo, mountPath: /speedo, readOnly: true }
+                - { name: correo, mountPath: /correo, readOnly: true }
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { memory: 128Mi }
@@ -396,5 +419,7 @@ spec:
               secret: { secretName: litellm-chatgpt-cloudblue-oauth, defaultMode: 0444, optional: true }
             - name: speedo
               secret: { secretName: litellm-chatgpt-speedo-oauth, defaultMode: 0444, optional: true }
+            - name: correo
+              secret: { secretName: litellm-chatgpt-correo-oauth, defaultMode: 0444, optional: true }
             - name: seed
               secret: { secretName: litellm-chatgpt-oauth, defaultMode: 0444 }

@@ -1230,6 +1230,13 @@ data:
       model_info:
         <<: *codex_gpt_6_3_astra
         id: gpt-acct-speedo-6.3-astra
+    - model_name: gpt-6.3-astra
+      litellm_params:
+        model: chatgpt/gpt-6.3-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_3_astra
+        id: gpt-acct-correo-6.3-astra
     - model_name: gpt-6.2-sol
       litellm_params:
         model: chatgpt/gpt-6.2-sol
@@ -1259,6 +1266,13 @@ data:
       model_info:
         <<: *codex_gpt_6_2_sol
         id: gpt-acct-speedo-6.2-sol
+    - model_name: gpt-6.2-sol
+      litellm_params:
+        model: chatgpt/gpt-6.2-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_2_sol
+        id: gpt-acct-correo-6.2-sol
     # DEPRECATED (DGX-2197, 12-12-2026): sustituto gpt-6.3-astra. Sigue sirviendo
     # (alias = contrato) hasta que ningun consumidor lo nombre.
     - model_name: gpt-6.2-astra
@@ -1290,6 +1304,13 @@ data:
       model_info:
         <<: *codex_gpt_6_2_astra
         id: gpt-acct-speedo-6.2-astra
+    - model_name: gpt-6.2-astra
+      litellm_params:
+        model: chatgpt/gpt-6.2-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_2_astra
+        id: gpt-acct-correo-6.2-astra
     - model_name: gpt-6.1-sol
       litellm_params:
         model: chatgpt/gpt-6.1-sol
@@ -1319,6 +1340,13 @@ data:
       model_info:
         <<: *codex_gpt_6_1_sol
         id: gpt-acct-speedo-6.1-sol
+    - model_name: gpt-6.1-sol
+      litellm_params:
+        model: chatgpt/gpt-6.1-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_1_sol
+        id: gpt-acct-correo-6.1-sol
     - model_name: gpt-6.1-terra
       litellm_params:
         model: chatgpt/gpt-6.1-terra
@@ -1348,6 +1376,13 @@ data:
       model_info:
         <<: *codex_gpt_6_1_terra
         id: gpt-acct-speedo-6.1-terra
+    - model_name: gpt-6.1-terra
+      litellm_params:
+        model: chatgpt/gpt-6.1-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_1_terra
+        id: gpt-acct-correo-6.1-terra
     - model_name: gpt-6-luna
       litellm_params:
         model: chatgpt/gpt-6-luna
@@ -1377,6 +1412,13 @@ data:
       model_info:
         <<: *codex_gpt_6_luna
         id: gpt-acct-speedo-6-luna
+    - model_name: gpt-6-luna
+      litellm_params:
+        model: chatgpt/gpt-6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_luna
+        id: gpt-acct-correo-6-luna
     - model_name: gpt-6-astra
       litellm_params:
         model: chatgpt/gpt-6-astra
@@ -1406,6 +1448,13 @@ data:
       model_info:
         <<: *codex_gpt_6_astra
         id: gpt-acct-speedo-6-astra
+    - model_name: gpt-6-astra
+      litellm_params:
+        model: chatgpt/gpt-6-astra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_astra
+        id: gpt-acct-correo-6-astra
     - model_name: gpt-6-sol
       litellm_params:
         model: chatgpt/gpt-6-sol
@@ -1435,6 +1484,13 @@ data:
       model_info:
         <<: *codex_gpt_6_sol
         id: gpt-acct-speedo-6-sol
+    - model_name: gpt-6-sol
+      litellm_params:
+        model: chatgpt/gpt-6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_6_sol
+        id: gpt-acct-correo-6-sol
     - model_name: gpt-5.6-sol
       litellm_params:
         model: chatgpt/gpt-5.6-sol
@@ -1464,6 +1520,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_sol
         id: gpt-acct-speedo-5.6-sol
+    - model_name: gpt-5.6-sol
+      litellm_params:
+        model: chatgpt/gpt-5.6-sol
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_5_6_sol
+        id: gpt-acct-correo-5.6-sol
     - model_name: gpt-5.6-terra
       litellm_params:
         model: chatgpt/gpt-5.6-terra
@@ -1493,6 +1556,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_terra
         id: gpt-acct-speedo-5.6-terra
+    - model_name: gpt-5.6-terra
+      litellm_params:
+        model: chatgpt/gpt-5.6-terra
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_5_6_terra
+        id: gpt-acct-correo-5.6-terra
     - model_name: gpt-5.6-luna
       litellm_params:
         model: chatgpt/gpt-5.6-luna
@@ -1522,6 +1592,13 @@ data:
       model_info:
         <<: *codex_gpt_5_6_luna
         id: gpt-acct-speedo-5.6-luna
+    - model_name: gpt-5.6-luna
+      litellm_params:
+        model: chatgpt/gpt-5.6-luna
+        chatgpt_auth_file: /var/run/chatgpt-oauth/correo.json
+      model_info:
+        <<: *codex_gpt_5_6_luna
+        id: gpt-acct-correo-5.6-luna
     # DGX-1077: imagen por la misma cuenta, para los motores `chatgpt-*` del DGX Studio
     # (key `studio-chatgpt`). Mismo gate `gpt-` y misma regla: solo seleccion manual.
     - model_name: gpt-image-2.6-flare
@@ -12613,9 +12690,10 @@ data:
                                           readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
 
 
-    CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json", "speedo": "speedo.json"}
+    CODEX_FILES = {"personal": "auth.json", "cloudblue": "cloudblue.json", "speedo": "speedo.json",
+                   "correo": "correo.json"}
     CODEX_QUOTA_KEYS = {"personal": "chatgpt:quota", "cloudblue": "chatgpt:quota:cloudblue",
-                        "speedo": "chatgpt:quota:speedo"}
+                        "speedo": "chatgpt:quota:speedo", "correo": "chatgpt:quota:correo"}
     CODEX_STATS = dict.fromkeys(CLAUDE_ACCOUNT_STATS, 0)
     _codex_client = None
 
@@ -12635,7 +12713,7 @@ data:
 
 
     def codex_account(model_id):
-        match = re.fullmatch(r"gpt-acct-(personal|cloudblue|speedo)-[a-z0-9.-]+", str(model_id or ""))
+        match = re.fullmatch(r"gpt-acct-(personal|cloudblue|speedo|correo)-[a-z0-9.-]+", str(model_id or ""))
         return match.group(1) if match else None
 
 
@@ -16354,7 +16432,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-bba1554f6903
+        config.k8s.e-dani.com/revision: config-80e2ca942e90
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17430,7 +17508,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-bba1554f6903
+        config.k8s.e-dani.com/revision: config-80e2ca942e90
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17764,7 +17842,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-bba1554f6903
+        config.k8s.e-dani.com/revision: config-80e2ca942e90
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18158,7 +18236,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-bba1554f6903
+        config.k8s.e-dani.com/revision: config-80e2ca942e90
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
