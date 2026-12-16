@@ -136,7 +136,9 @@ réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no re
 `llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` va al gemelo de Alibaba
 del modelo local (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`), también el de `local-flash-uncensored`, que
 en Alibaba contesta censurado. El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
-envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX-2277). Contrato `dgx.litellm.local-model-alias.v1`.
+envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX-2277), y como vLLM no sirve
+`/v1/responses/input_tokens` (405), los residentes del ns `llm` cuentan con el estimado local del fork
+(`_get_provider_token_counter` envuelto). Contrato `dgx.litellm.local-model-alias.v1`.
 
 **Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
 (`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior
