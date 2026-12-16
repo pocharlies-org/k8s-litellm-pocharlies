@@ -13,7 +13,7 @@ from manifest_docs import hook_gate
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 WANT_FN = {"_anthropic_access_denied"}
 WANT_CONST = {"ANTHROPIC_ALIAS_PREFIX", "ANTHROPIC_ALLOWED_KEY_ALIASES"}
-ALLOWED_KEYS = ("voz-duplex", "nova", "hindsight")  # hindsight: SC-8040, temporal
+ALLOWED_KEYS = ("voz-duplex", "nova", "hindsight")  # hindsight: SC-8040, todo su LLM en Haiku
 
 
 def _docs():

@@ -182,7 +182,7 @@ def test_codex_per_key_weekly_cap_uses_freshest_quota_and_respects_cooldown(pool
 
 
 def test_429_parks_the_account_only_for_the_key_that_got_it(pool):
-    """INFRA-1795: un 429 de Hindsight no deja a Codex sin cuenta; Hindsight 300 s, el resto 30 s."""
+    """INFRA-1795: un 429 de una key aparca la cuenta solo para ella, 30 s; las demas la siguen viendo."""
     module, store = pool
     module._config_cache['config'] = module._sanitize({'codex_accounts': [BOTH[1]]})
     callback = _module(store).proxy_handler_instance
@@ -192,11 +192,8 @@ def test_429_parks_the_account_only_for_the_key_that_got_it(pool):
         asyncio.run(callback.async_log_failure_event(
             {'standard_logging_object': slo, 'exception': SimpleNamespace(status_code=429)}, None, None, None))
 
-    fail('hindsight')
-    assert pick(module, alias='hindsight') == []
-    assert pick(module, alias='orca-atlantic') == ['cloudblue']
-    assert float(store.data['chatgpt:park:cloudblue:hindsight']) - time.time() == pytest.approx(300, abs=5)
     fail('orca-atlantic')
+    assert pick(module, alias='codex-mac') == ['cloudblue']
     assert pick(module, alias='orca-atlantic') == []
     assert float(store.data['chatgpt:park:cloudblue:orca-atlantic']) - time.time() == pytest.approx(30, abs=5)
     # Sin alias en el log, la key `default`: no aparca a nadie con nombre.

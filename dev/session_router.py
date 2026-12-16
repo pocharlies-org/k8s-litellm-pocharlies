@@ -2622,20 +2622,14 @@ def codex_profiles():
 
 CODEX_READING_STALE_SECONDS = 600
 
-# INFRA-1795 (Dani, 15-12): un 429 aparca la cuenta solo para la key que lo recibio; antes un
-# 429 de Hindsight dejaba a Codex sin cuenta. Hindsight 300 s (frena su rafaga), el resto 30 s.
+# INFRA-1795 (Dani, 15-12): un 429 aparca la cuenta solo para la key que lo recibio, 30 s.
 # Valor = epoch hasta; solo lo escribe chatgpt_quota.py y solo lo lee este filtro.
 CODEX_PARK_PREFIX = "chatgpt:park"
-CODEX_PARK_SECONDS = {"hindsight": 300}
-CODEX_PARK_DEFAULT_SECONDS = 30
+CODEX_PARK_SECONDS = 30
 
 
 def codex_park_key(account, alias):
     return f"{CODEX_PARK_PREFIX}:{account}:{alias}"
-
-
-def codex_park_seconds(alias):
-    return CODEX_PARK_SECONDS.get(alias, CODEX_PARK_DEFAULT_SECONDS)
 
 
 def codex_log_alias(kwargs):
