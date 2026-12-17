@@ -901,8 +901,8 @@ data:
     # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
     # al alias temporal del lab de DGX-2104 (`openai/qwen4-lab`, id `qwen4-35b-lab`): mismo nombre, el motor de
     # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos.
-    # DGX-2158 (09-12, Dani): con el motor caido cae al residente LOCAL (`router_settings.fallbacks`), y de ahi por la
-    # arista de siempre del residente a Alibaba. El muestreo lo rehace `async_pre_call_deployment_hook` en el salto.
+    # DGX-2158 (09-12, Dani): con el motor caido cae al residente LOCAL (`router_settings.fallbacks`), sin mas saltos
+    # desde DGX-2205. El muestreo lo rehace `async_pre_call_deployment_hook` en el salto.
     - model_name: qwen4-35b
       litellm_params:
         model: openai/qwen4-35b-a3b
@@ -946,6 +946,7 @@ data:
     # intacta y este paga el prefijo en cada peticion.
     # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
     # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
+    # DGX-2319: sin fallback; con el motor caido da error visible (el sello nunca sale de casa).
     - model_name: qwen4-35b-uncensored
       litellm_params:
         model: openai/qwen4-35b-a3b
@@ -4008,8 +4009,8 @@ data:
       # `refusal:N` es una extension de NUESTRO vLLM y Alibaba no la conoce. Una
       # peticion que caiga aqui sale con el comportamiento base del modelo de
       # Alibaba. Por eso NO se pone fallback en `-uncensored`: ahi el sello es el
-      # proposito de la ruta y perderlo en silencio seria peor que un error. La
-      # unica excepcion (DGX-2158) es a otra ruta abliterada LOCAL que no salta mas.
+      # proposito de la ruta y perderlo en silencio seria peor que un error. Ninguna
+      # variante abliterada tiene arista (DGX-2319: fuera tambien la local de DGX-2158).
       #
       # 12-10-2026 (DGX-841): la arista tambien cubre `Connection refused` con el
       # Service del residente SIN endpoints (Sparks ocupados, rollout): el fallo sale
@@ -4027,9 +4028,9 @@ data:
       # 09-12-2026 (DGX-2158, Dani): Qwen4 de dgx3 cae al residente LOCAL cuando su motor no responde (ventana del
       # lab, pod parado, Service sin endpoints: `Connection error` en segundos, sin esperar al `timeout: 600`). El
       # Router encadena: `async_function_with_fallbacks` vuelve a entrar con el grupo de destino, asi que una
-      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista al residente. La ruta
-      # abliterada cae a su gemelo abliterado LOCAL (sello `refusal:1.0`) y ahi se para: `qwen38-flash-next-
-      # uncensored` no tiene arista, y el sello nunca sale de casa.
+      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista al residente.
+      # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
+      # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
       # 12-12-2026 (DGX-2205, Dani): FUERA la arista `qwen38-flash-next -> alibaba-q38-flash`, la primera
       # de este mapa. Su presupuesto era mas corto que el del propio residente: Alibaba va con `timeout: 60`
@@ -4045,7 +4046,6 @@ data:
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
         - qwen4-35b: ["qwen38-flash-next"]
-        - qwen4-35b-uncensored: ["qwen38-flash-next-uncensored"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
@@ -4650,7 +4650,7 @@ data:
         return False, None
 
     def _apply_uncensored_fallback_policy(data, *names):
-        """Una peticion abliterada NUNCA degrada a una ruta censurada: el sello no viaja a Alibaba.
+        """Una peticion abliterada NUNCA usa fallback (ni a una ruta censurada ni a otra abliterada).
 
         Hoy el mapa `router_settings.fallbacks` ya va por nombre de grupo EXACTO
         (`item.keys()[0] == model_group`, leido en el Router de v1.100.0), asi que
@@ -4663,7 +4663,8 @@ data:
         es una extension de NUESTRO vLLM y Alibaba no la conoce. Una peticion que
         pidio explicitamente «sin rechazo» acabaria contestada por el modelo base
         de Alibaba, sin avisar. Un 500/503 visible es la respuesta correcta; un
-        ablative silenciosamente ignorado es la peor.
+        ablative silenciosamente ignorado es la peor. Desde DGX-2319 ningun
+        abliterado salta ni a otro abliterado local: el motor caido falla visible.
 
         Se SOBRESCRIBE, no `setdefault`: un body del cliente con
         `disable_fallbacks: false` no puede quitar la politica. Mismo mecanismo
@@ -4672,29 +4673,9 @@ data:
         is True: raise e`, antes de mirar el mapa.
         """
         if any(name in UNCENSORED_GATED_ALIASES for name in names if name):
-            # DGX-2158: la unica salida es un gemelo ABLITERADO LOCAL declarado en el mapa del Router
-            # (`qwen4-35b-uncensored` -> `qwen38-flash-next-uncensored`, con su propio sello). Se estampa
-            # como lista POR PETICION de ese unico salto: pisa la del cliente y el gemelo no tiene arista,
-            # asi que la cadena se para ahi. Una key o un cliente que sellan (`disable_fallbacks`) ganan.
-            grupo = data.get("model")
-            gemelos = _uncensored_local_twins(grupo)
-            if gemelos and data.get("disable_fallbacks") is not True:
-                data["fallbacks"] = [{grupo: gemelos}]
-                return False
             data["disable_fallbacks"] = True
             return True
         return data.get("disable_fallbacks") is True
-
-    def _uncensored_local_twins(grupo):
-        """DGX-2158: destinos de `grupo` en `router_settings.fallbacks` que son rutas abliteradas. [] si no hay."""
-        try:
-            from litellm.proxy.proxy_server import llm_router
-            for entry in getattr(llm_router, "fallbacks", None) or ():
-                if isinstance(entry, dict) and grupo in entry:
-                    return [d for d in entry[grupo] if d in UNCENSORED_GATED_ALIASES]
-        except Exception as e:
-            log.debug("_uncensored_local_twins(%s): %s", grupo, e)
-        return []
     # Alias de OpenRouter. Se reconocen por PREFIJO, no por un frozenset literal, y
     # eso es deliberado: el bloque `or-*` del model_list esta pensado para crecer, y
     # CRECE A MANO — aqui mismo, en un commit. No hay panel que lo alimente
@@ -10342,8 +10323,8 @@ data:
     #      fría a una sesión de 150k a mitad de conversación. Nunca vuelve con el
     #      residente no Ready, con default_plan=alibaba o con un plan EXPLÍCITO
     #      del operador (ni pasa por aquí: sale antes por precedencia 3).
-    #   5. default con instant_reject: al llegar a local_slots en vuelo, reescribe
-    #      al instante a alibaba-q38-flash. SOLO sesiones de plan default.
+    #   5. default con instant_reject: al llegar a local_slots + QUEUE_SLOTS en
+    #      vuelo, reescribe al instante a Alibaba. SOLO sesiones de plan default.
     #   El sticky en Valkey se escribe ÚNICAMENTE para sesiones de plan default.
     #   El HASH de sesiones y las claves albind se escriben TAMBIÉN solo para
     #   sesiones de plan default, salvo la anotación de consumo de una plan
@@ -10518,6 +10499,10 @@ data:
     STICKY_KEY_PREFIX = "session-router:sticky:"
     DEFAULT_LOCAL_SLOTS = 8
     LOCAL_SLOTS_CAP = 64
+    # DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 8
+    # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
+    # solo desvía si ya hay 8 esperando.
+    QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "8")))
     PLANES = ("local", "alibaba", "claude")
 
     # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
@@ -13640,8 +13625,10 @@ data:
         # uncensored, plan explícito, sticky ya ligado y re-bind aplican igual.
         #
         # 23-09-2026 (Dani, "sin esperas"): la válvula salta por dos motivos —
-        #   lleno: el presupuesto ÚNICO del residente (todos sus nombres) en local_slots;
-        #   cola:  la cola de vLLM lleva WAIT_TOLERANCE_SECONDS sin vaciarse —
+        #   lleno: el presupuesto ÚNICO del residente (todos sus nombres) en local_slots
+        #          más QUEUE_SLOTS de cola admitida;
+        #   cola:  la cola de vLLM lleva WAIT_TOLERANCE_SECONDS sin vaciarse y ya tiene
+        #          QUEUE_SLOTS esperando —
         # y MUDA LA SESIÓN a Alibaba (sticky, renovado en cada petición). Desviar solo la
         # petición (lo que hizo #134 unas horas) fue un error medido: la sesión saltaba
         # petición a petición entre el local y Alibaba y llegaba FRÍA a los dos (Alibaba
@@ -13665,8 +13652,11 @@ data:
             if pool is not None:
                 slots = min(slots, pool)
             info["slots"] = slots
-            lleno = inflight is not None and inflight >= slots
-            if (lleno or stuck) and _overflow_ok_info(info):
+            queue_slots = QUEUE_SLOTS if slots > 0 else 0
+            waiting = _vllm_queue["waiting"]
+            lleno = inflight is not None and inflight >= slots + queue_slots
+            cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
+            if (lleno or cola) and _overflow_ok_info(info):
                 if config["sticky"] and sid:
                     await _sticky_set(sid, "alibaba")
                     _albind_touch(sid)
@@ -13676,9 +13666,9 @@ data:
                 _rewrite(data, sid, razon)
                 data["metadata"]["_session_routing_trigger"] = motivo
                 log.warning(
-                    "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_vllm=%s -> %s",
-                    razon, motivo, sid or "-", inflight, slots,
-                    _vllm_queue["waiting"], data["model"],
+                    "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_max=%s cola_vllm=%s -> %s",
+                    razon, motivo, sid or "-", inflight, slots, queue_slots,
+                    waiting, data["model"],
                 )
                 return True
 
@@ -16620,7 +16610,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-18ee7604b74b
+        config.k8s.e-dani.com/revision: config-5b4e7773253f
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17696,7 +17686,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-18ee7604b74b
+        config.k8s.e-dani.com/revision: config-5b4e7773253f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18030,7 +18020,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-18ee7604b74b
+        config.k8s.e-dani.com/revision: config-5b4e7773253f
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18424,7 +18414,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-18ee7604b74b
+        config.k8s.e-dani.com/revision: config-5b4e7773253f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

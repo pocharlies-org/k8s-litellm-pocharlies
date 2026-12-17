@@ -187,7 +187,5 @@ def test_el_router_solo_manda_a_la_nube_la_arista_del_clasificador():
         ALIAS: [NUBE],
     }
     assert "tooling" not in graph
-    # DGX-2158: una ruta abliterada solo salta a otra abliterada LOCAL que no salta mas: nunca a la nube,
-    # ni directa ni encadenada.
-    for src in (s for s in graph if s.endswith("-uncensored")):
-        assert all(d.endswith("-uncensored") and d not in graph for d in graph[src]), src
+    # DGX-2319: ninguna ruta abliterada tiene arista (ni local, ni a la nube).
+    assert not any(src.endswith("-uncensored") for src in graph), sorted(graph)
