@@ -63,9 +63,12 @@ def test_rewrite_runs_before_the_gates():
 
 
 # DGX-2254: el destino sigue al perfil del arbitro (llm-tp -> qwen38, llm-ds -> DeepSeek).
-PURE = {"_local_model_target", "_select_ready_tooling_mode", "_ready_tooling_modes", "_component_is_ready"}
+PURE = {"_local_model_target", "_profile_model_target", "_select_ready_tooling_mode",
+        "_ready_tooling_modes", "_component_is_ready", "_publish_resident_context",
+        "_tooling_target_for_compute_mode", "_tooling_uncensored_target"}
 TABLES = {"LOCAL_MODEL_ALIASES", "TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS",
-          "TOOLING_MODE_COMPONENTS", "CORREO_CLASIFICADOR_MODE_TARGETS", "PROFILE_TARGETS"}
+          "TOOLING_MODE_COMPONENTS", "CORREO_CLASIFICADOR_MODE_TARGETS", "PROFILE_TARGETS",
+          "TOOLING_PROFILE_ALIASES", "TOOLING_UNCENSORED_ALIASES"}
 
 
 def _hook_pure(state):
@@ -221,3 +224,38 @@ def test_si_el_fork_cambia_route_count_no_se_toca(monkeypatch):
 
 def test_el_hook_lo_registra_al_importar():
     assert "\ntry:\n    _register_count_route_follows_profile()\n" in _configmap()["litellm_strip_params.py"]
+
+
+@pytest.mark.parametrize("state, window", [(LLM_DS, 1048576), (LLM_TP, 262144), (None, 262144),
+    ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": {}}, 262144)])
+def test_catalogue_context_follows_serving_profile(state, window):
+    patch = _hook_pure(state)["_publish_resident_context"]
+    models = yaml.safe_load(_configmap()["config.yaml"])["model_list"]
+    openai = {"id": "local-flash", "max_input_tokens": 262144, "max_output_tokens": 16384}
+    anthropic = {"type": "model", "id": "local-flash-uncensored", "max_input_tokens": 262144, "max_tokens": 16384}
+    codex = {"slug": "local-flash", "context_window": 262144}
+    tooling = {"id": "tooling", "max_input_tokens": 262144}
+    other = {"id": "alibaba-ds41f1214", "max_input_tokens": 262144}
+    info = {"model_name": "local-flash", "model_info": {}}
+    single = {"data": {"id": "local-flash", "max_input_tokens": 262144}}
+    for payload in ({"data": [openai, other, tooling]}, {"models": [codex]}, anthropic,
+                    {"data": [info]}, single):
+        asyncio.run(patch(payload, models))
+    assert codex["context_window"] == window
+    assert openai.get("max_model_len", 262144) == anthropic.get("max_model_len", 262144) == window
+    assert tooling.get("max_model_len", 262144) == window
+    assert single["data"].get("max_model_len", 262144) == window
+    expected_input = window - 16384 if window > 262144 else 262144
+    assert openai["max_input_tokens"] == anthropic["max_input_tokens"] == expected_input
+    assert info["model_info"].get("max_input_tokens", 262144) == expected_input
+    assert info["model_info"].get("max_model_len", 262144) == window
+    assert openai["max_output_tokens"] == anthropic["max_tokens"] == 16384
+    assert other == {"id": "alibaba-ds41f1214", "max_input_tokens": 262144}
+
+
+def test_deepseek_direct_budget_includes_output_reservation():
+    models = yaml.safe_load(_configmap()["config.yaml"])["model_list"]
+    budgets = {m["model_name"]: m["model_info"] for m in models}
+    for name in ("deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"):
+        assert budgets[name]["max_input_tokens"] == 1032192
+        assert budgets[name]["max_output_tokens"] == 16384
