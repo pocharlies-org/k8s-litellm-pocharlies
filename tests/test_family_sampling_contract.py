@@ -543,7 +543,6 @@ def salto(hook):
 
 
 @pytest.mark.parametrize("origen,destino", [("qwen4-35b", "qwen38-flash-next"),
-                                            ("qwen4-35b-uncensored", "qwen38-flash-next-uncensored"),
                                             ("qwen4-35b", "alibaba-q38-flash")])
 def test_el_salto_de_qwen4_al_residente_lleva_el_perfil_del_residente(salto, origen, destino):
     """DGX-2158: el Router reutiliza los kwargs del pre-call en el fallback. Pensando, Qwen4 manda

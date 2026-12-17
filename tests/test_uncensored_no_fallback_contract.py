@@ -10,8 +10,8 @@ que rechaza, sin avisar. Un fallo visible es la respuesta correcta.
 
 Dos capas, y este contrato cubre las dos:
 
-  1. el mapa `router_settings.fallbacks` — hoy solo tiene `qwen38-flash-next`, y
-     el Router de LiteLLM resuelve por nombre de grupo EXACTO
+  1. el mapa `router_settings.fallbacks` — ningún grupo `-uncensored` tiene
+     entrada, y el Router de LiteLLM resuelve por nombre de grupo EXACTO
      (`item.keys()[0] == model_group`), así que el grupo `-uncensored` no cae a
      ninguna parte;
   2. `_apply_uncensored_fallback_policy`, que estampa `disable_fallbacks` en la
@@ -56,7 +56,7 @@ UNCENSORED_NAMES = (
 # degradar ahí es la intención declarada (mismo modelo, otra GPU).
 CENSURABLES = ("qwen38-flash-next", "tooling")
 
-WANT_FN = {"_apply_uncensored_fallback_policy", "_uncensored_local_twins"}
+WANT_FN = {"_apply_uncensored_fallback_policy"}
 WANT_CONST = {
     "UNCENSORED_GATED_ALIASES",
     "TOOLING_UNCENSORED_ALIASES",
@@ -119,13 +119,10 @@ def test_ningun_grupo_abliterado_tiene_entrada_en_el_mapa(config):
     fallbacks = (config.get("router_settings") or {}).get("fallbacks") or []
     for entry in fallbacks:
         for grupo, destinos in entry.items():
-            # DGX-2158: la unica salida permitida es a otra ruta abliterada LOCAL que no salta mas
-            # (`qwen4-35b-uncensored` -> `qwen38-flash-next-uncensored`, con su propio sello).
-            assert grupo not in UNCENSORED_NAMES or all(
-                d in UNCENSORED_NAMES and not any(d in e for e in fallbacks) for d in destinos), (
-                f"`fallbacks:` da salida a {grupo!r} -> {destinos}. El fallback no "
-                "hereda el `cache_salt`: la petición abliterada acabaría en el "
-                "modelo censurado de Alibaba sin avisar."
+            assert grupo not in UNCENSORED_NAMES, (
+                f"`fallbacks:` da salida a {grupo!r} -> {destinos}. Ninguna ruta "
+                "abliterada usa fallback (DGX-2319): el sello no viaja y un motor "
+                "caído falla visible."
             )
             assert grupo != "*", (
                 "un fallback por defecto (`*`) cubre también los grupos "
@@ -218,42 +215,18 @@ def test_el_stamp_esta_almbrado_en_el_hook(hook):
     assert "_apply_uncensored_fallback_policy" in llamados, sorted(llamados)
 
 
-# ── DGX-2158: el gemelo abliterado LOCAL es la unica salida ───────────────────
-@pytest.fixture
-def mapa(monkeypatch):
-    import sys
-    def poner(fallbacks):
-        proxy_server = types.ModuleType("litellm.proxy.proxy_server")
-        proxy_server.llm_router = types.SimpleNamespace(fallbacks=fallbacks)
-        proxy = types.ModuleType("litellm.proxy")
-        proxy.proxy_server = proxy_server
-        monkeypatch.setitem(sys.modules, "litellm", types.ModuleType("litellm"))
-        monkeypatch.setitem(sys.modules, "litellm.proxy", proxy)
-        monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", proxy_server)
-    return poner
+# ── DGX-2319: ningun abliterado usa fallback ─────────────────────────────────
 
-
-def test_qwen4_abliterado_cae_solo_a_su_gemelo_abliterado_local(hook, config, mapa):
-    mapa(config["router_settings"]["fallbacks"])
+def test_qwen4_abliterado_queda_sellado_sin_fallbacks(hook, config):
     data = {"model": "qwen4-35b-uncensored", "fallbacks": ["alibaba-q38-flash"]}
-    assert hook._apply_uncensored_fallback_policy(data, "qwen4-35b-uncensored", "qwen4-35b-uncensored") is False
-    assert data["fallbacks"] == [{"qwen4-35b-uncensored": ["qwen38-flash-next-uncensored"]}]
-    assert "disable_fallbacks" not in data
-    # El gemelo no tiene salida: se sella como siempre.
+    assert hook._apply_uncensored_fallback_policy(
+        data, "qwen4-35b-uncensored", "qwen4-35b-uncensored"
+    ) is True
+    assert data["disable_fallbacks"] is True
+    # El body del cliente no puede colar una lista de fallbacks.
+    assert data["fallbacks"] == ["alibaba-q38-flash"]
     gemelo = {"model": "qwen38-flash-next-uncensored"}
-    assert hook._apply_uncensored_fallback_policy(gemelo, "qwen38-flash-next-uncensored") is True
+    assert hook._apply_uncensored_fallback_policy(
+        gemelo, "qwen38-flash-next-uncensored"
+    ) is True
     assert gemelo["disable_fallbacks"] is True
-
-
-def test_una_key_sellada_sigue_sellada(hook, config, mapa):
-    mapa(config["router_settings"]["fallbacks"])
-    data = {"model": "qwen4-35b-uncensored", "disable_fallbacks": True}
-    assert hook._apply_uncensored_fallback_policy(data, "qwen4-35b-uncensored") is True
-    assert "fallbacks" not in data
-
-
-def test_un_destino_censurado_en_el_mapa_no_abre_la_ruta(hook, mapa):
-    mapa([{"qwen4-35b-uncensored": ["alibaba-q38-flash"]}])
-    data = {"model": "qwen4-35b-uncensored"}
-    assert hook._apply_uncensored_fallback_policy(data, "qwen4-35b-uncensored") is True
-    assert data["disable_fallbacks"] is True and "fallbacks" not in data
