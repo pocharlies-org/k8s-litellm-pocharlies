@@ -45,7 +45,7 @@
 #     (la petición encola = comportamiento actual).
 #
 # PRECEDENCIA EXPLÍCITA (mandato 6):
-#   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
+#   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
 #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
 #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
 #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -165,16 +165,18 @@ OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-fl
 # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
 # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
 # re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
-# (VALVE_PROFILES). Los `-uncensored` solo llegan aquí por `local-flash-uncensored` (Mandato 4b en _apply).
+# (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
-    f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
-    "deepseek-v41-flash-uncensored": "alibaba-ds41f1214",
 }
-# Los nombres sobre los que este módulo decide: los residentes y el desborde de siempre. Todo lo demás
-# (tooling sin resolver, or-*, claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
-ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {OVERFLOW_MODEL}
+# Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
+# que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
+# claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
+ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
+    f"{RESIDENT_MODEL}-uncensored",
+    "deepseek-v41-flash-uncensored",
+} | {OVERFLOW_MODEL}
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -310,7 +312,7 @@ def _cfg_int(config, key, default):
     value = config.get(key, default)
     return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-# Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+# Mandato 4b: los alias abliterados no caen a Alibaba (ver _apply).
 # Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
 # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
 UNCENSORED_ALIASES = frozenset({
@@ -3118,7 +3120,7 @@ async def apply_company_policy(data, requested_model):
         return False, None
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, local_abstract=None):
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3137,7 +3139,7 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         "decision": "fail-open", "active": False,
     }
     try:
-        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info, local_abstract)
+        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
@@ -3170,7 +3172,7 @@ def _overflow_ok_info(info):
     return cool is False
 
 
-async def _apply(data, requested_model, tracker, resident_ready, info, local_abstract=None):
+async def _apply(data, requested_model, tracker, resident_ready, info):
     model = str(data.get("model") or "")
     if model not in ROUTED_MODELS:
         info["decision"] = "no-routed"
@@ -3180,12 +3182,10 @@ async def _apply(data, requested_model, tracker, resident_ready, info, local_abs
     if data.get("disable_fallbacks") is True:
         info["decision"] = "sellada"
         return False
-    # Mandato 4b: uncensored nunca cae a Alibaba. Por NOMBRE (pedido y
-    # resuelto): el sello se estampa después de este punto.
-    # DGX-2254 (15-12-2026, Dani): salvo lo que llega por `local-flash-uncensored`, que desborda como
-    # `local-flash` al gemelo de su modelo. Alibaba no conoce el sello: esa respuesta sale CENSURADA.
-    if (_is_uncensored(requested_model) or _is_uncensored(model)) \
-            and local_abstract != "local-flash-uncensored":
+    # Mandato 4b: uncensored nunca cae a Alibaba, por nombre pedido o resuelto
+    # (`local-flash-uncensored` llega ya resuelto a su modelo concreto).
+    # Si el residente falla, el 5xx/429 sube visible y el cliente reintenta; Alibaba no conoce el sello.
+    if _is_uncensored(requested_model) or _is_uncensored(model):
         info["decision"] = "uncensored"
         return False
 

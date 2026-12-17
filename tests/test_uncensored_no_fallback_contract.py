@@ -46,8 +46,8 @@ UNCENSORED_NAMES = (
     # `refusal:<L>` es una extension de nuestros motores (vLLM e Infernix), y caer a otro proveedor seria perderlo en silencio.
     # No hay adonde caer de todas formas: en Alibaba no existe este checkpoint.
     "qwen4-35b-uncensored",
-    # DGX-2254: el abliterado del perfil llm-ds. Su unica salida es la de `local-flash-uncensored` en el
-    # session_router (desborde al gemelo de Alibaba, pedido por Dani): ni Router ni nombre directo.
+    # DGX-2254 / DGX-2311: el abliterado del perfil llm-ds. Ni desborde proactivo del session_router
+    # (tambien `local-flash-uncensored`) ni Router ni nombre directo: error visible para que reintente el cliente.
     "deepseek-v41-flash-uncensored",
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
 )
