@@ -79,8 +79,8 @@
 #      fría a una sesión de 150k a mitad de conversación. Nunca vuelve con el
 #      residente no Ready, con default_plan=alibaba o con un plan EXPLÍCITO
 #      del operador (ni pasa por aquí: sale antes por precedencia 3).
-#   5. default con instant_reject: al llegar a local_slots en vuelo, reescribe
-#      al instante a alibaba-q38-flash. SOLO sesiones de plan default.
+#   5. default con instant_reject: al llegar a local_slots + QUEUE_SLOTS en
+#      vuelo, reescribe al instante a Alibaba. SOLO sesiones de plan default.
 #   El sticky en Valkey se escribe ÚNICAMENTE para sesiones de plan default.
 #   El HASH de sesiones y las claves albind se escriben TAMBIÉN solo para
 #   sesiones de plan default, salvo la anotación de consumo de una plan
@@ -255,6 +255,10 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
+# DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 8
+# peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
+# solo desvía si ya hay 8 esperando.
+QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "8")))
 PLANES = ("local", "alibaba", "claude")
 
 # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
@@ -3377,8 +3381,10 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # uncensored, plan explícito, sticky ya ligado y re-bind aplican igual.
     #
     # 23-09-2026 (Dani, "sin esperas"): la válvula salta por dos motivos —
-    #   lleno: el presupuesto ÚNICO del residente (todos sus nombres) en local_slots;
-    #   cola:  la cola de vLLM lleva WAIT_TOLERANCE_SECONDS sin vaciarse —
+    #   lleno: el presupuesto ÚNICO del residente (todos sus nombres) en local_slots
+    #          más QUEUE_SLOTS de cola admitida;
+    #   cola:  la cola de vLLM lleva WAIT_TOLERANCE_SECONDS sin vaciarse y ya tiene
+    #          QUEUE_SLOTS esperando —
     # y MUDA LA SESIÓN a Alibaba (sticky, renovado en cada petición). Desviar solo la
     # petición (lo que hizo #134 unas horas) fue un error medido: la sesión saltaba
     # petición a petición entre el local y Alibaba y llegaba FRÍA a los dos (Alibaba
@@ -3402,8 +3408,11 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         if pool is not None:
             slots = min(slots, pool)
         info["slots"] = slots
-        lleno = inflight is not None and inflight >= slots
-        if (lleno or stuck) and _overflow_ok_info(info):
+        queue_slots = QUEUE_SLOTS if slots > 0 else 0
+        waiting = _vllm_queue["waiting"]
+        lleno = inflight is not None and inflight >= slots + queue_slots
+        cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
+        if (lleno or cola) and _overflow_ok_info(info):
             if config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
@@ -3413,9 +3422,9 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             _rewrite(data, sid, razon)
             data["metadata"]["_session_routing_trigger"] = motivo
             log.warning(
-                "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_vllm=%s -> %s",
-                razon, motivo, sid or "-", inflight, slots,
-                _vllm_queue["waiting"], data["model"],
+                "session_router: %s (%s) sid=%s en_vuelo=%s slots=%s cola_max=%s cola_vllm=%s -> %s",
+                razon, motivo, sid or "-", inflight, slots, queue_slots,
+                waiting, data["model"],
             )
             return True
 

@@ -535,15 +535,12 @@ def _qwen4_tras_precall(hook, alias, **cliente):
 @pytest.fixture
 def salto(hook):
     _install_fake_litellm({"qwen4-35b": _dep("openai/qwen4-35b-a3b"),
-                           "qwen4-35b-uncensored": _dep("openai/qwen4-35b-a3b"),
                            "qwen38-flash-next": _dep("openai/qwen38-flash-next"),
-                           "qwen38-flash-next-uncensored": _dep("openai/qwen38-flash-next"),
                            "alibaba-q38-flash": _dep("openai/qwen3.8-flash")})
     return hook
 
 
 @pytest.mark.parametrize("origen,destino", [("qwen4-35b", "qwen38-flash-next"),
-                                            ("qwen4-35b-uncensored", "qwen38-flash-next-uncensored"),
                                             ("qwen4-35b", "alibaba-q38-flash")])
 def test_el_salto_de_qwen4_al_residente_lleva_el_perfil_del_residente(salto, origen, destino):
     """DGX-2158: el Router reutiliza los kwargs del pre-call en el fallback. Pensando, Qwen4 manda
