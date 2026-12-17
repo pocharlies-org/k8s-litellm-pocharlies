@@ -32,11 +32,11 @@ contracts:
       Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
       llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
-      el presupuesto KV) va al gemelo de Alibaba DEL MODELO local (RESIDENT_TWINS): qwen38 ->
-      alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. CAMBIO DE PROMESA, pedido por Dani:
-      `local-flash-uncensored` desborda igual que `local-flash`, y lo que contesta Alibaba sale
-      CENSURADO (no conoce el sello); los nombres directos `-uncensored` y `tooling-uncensored`
-      siguen sin salida (Mandato 4b).
+      el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
+      qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
+      desborda ni usa fallback de error a Alibaba (DGX-2311, Dani): `local-flash-uncensored`,
+      `deepseek-v41-flash-uncensored` y `tooling-uncensored` conservan `disable_fallbacks=True`,
+      y un error local (5xx/429) sube visible para que el cliente reintente.
       ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
       misma tabla del hook (PROFILE_TARGETS): llm-tp -> el mismo nombre, llm-ds ->
       `correo-clasificador-ds` (DeepSeek, timeout 6, respaldo alibaba-ds41f1214). La válvula de

@@ -133,9 +133,9 @@ un cambio de `session_router.py` rueda también el `plan-gateway`, que lo import
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
 réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
 `local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
-`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` va al gemelo de Alibaba
-del modelo local (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`), también el de `local-flash-uncensored`, que
-en Alibaba contesta censurado. El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
+`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` del modelo local censurado
+va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
+desborda ni cae a fallback de error a Alibaba (DGX-2311): el error local sale visible para que el cliente reintente. El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX-2277), y como vLLM no sirve
 `/v1/responses/input_tokens` (405), los residentes del ns `llm` cuentan con el estimado local del fork
 (`_get_provider_token_counter` envuelto). Contrato `dgx.litellm.local-model-alias.v1`.

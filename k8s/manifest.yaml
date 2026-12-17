@@ -840,8 +840,9 @@ data:
     # DeepSeek-V4.1-Flash-1214 en TP=3 sobre dgx1+dgx2+dgx3 (spark-ds41f; Deployments `llm/ds41f-tp3-rank0..2`,
     # Service `llm/deepseek-v41-flash`, nombre servido `deepseek-v4.1-flash`, `--max-model-len 1048576`).
     # Los clientes lo piden por `local-flash` / `local-flash-uncensored`
-    # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook), y su desborde
-    # va a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS). Con llm-tp el Service no tiene
+    # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook). Solo el
+    # censurado desborda a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS); el
+    # `-uncensored` nunca sale de local (DGX-2311). Con llm-tp el Service no tiene
     # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
     # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
     # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
@@ -9602,7 +9603,6 @@ data:
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
-                    local_abstract=local_abstract,
                 )
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
@@ -10296,7 +10296,7 @@ data:
     #     (la petición encola = comportamiento actual).
     #
     # PRECEDENCIA EXPLÍCITA (mandato 6):
-    #   1. sellado (disable_fallbacks) y uncensored (salvo `local-flash-uncensored`, DGX-2254) -> no-op (mandato 4).
+    #   1. sellado (disable_fallbacks) y uncensored -> no-op (mandato 4).
     #   2. admisión compute-mode -> vive en strip_params (marcador, mandato 3).
     #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
     #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
@@ -10416,16 +10416,18 @@ data:
     # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
     # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
     # re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
-    # (VALVE_PROFILES). Los `-uncensored` solo llegan aquí por `local-flash-uncensored` (Mandato 4b en _apply).
+    # (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
     RESIDENT_TWINS = {
         RESIDENT_MODEL: OVERFLOW_MODEL,
-        f"{RESIDENT_MODEL}-uncensored": OVERFLOW_MODEL,
         "deepseek-v41-flash": "alibaba-ds41f1214",
-        "deepseek-v41-flash-uncensored": "alibaba-ds41f1214",
     }
-    # Los nombres sobre los que este módulo decide: los residentes y el desborde de siempre. Todo lo demás
-    # (tooling sin resolver, or-*, claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
-    ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {OVERFLOW_MODEL}
+    # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
+    # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
+    # claude-*, 27b, alibaba-ds41f1214 pedido por su nombre...) pasa de largo.
+    ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
+        f"{RESIDENT_MODEL}-uncensored",
+        "deepseek-v41-flash-uncensored",
+    } | {OVERFLOW_MODEL}
 
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
@@ -10561,7 +10563,7 @@ data:
         value = config.get(key, default)
         return value if isinstance(value, int) and not isinstance(value, bool) else default
 
-    # Mandato 4b: los alias abliterados no caen a Alibaba, salvo `local-flash-uncensored` (DGX-2254: ver _apply).
+    # Mandato 4b: los alias abliterados no caen a Alibaba (ver _apply).
     # Sello de #101, que se estampa en strip_params DESPUÉS de este punto de inserción — por eso la
     # comprobación por NOMBRE aquí es obligatoria, el sello aún no existe.
     UNCENSORED_ALIASES = frozenset({
@@ -13369,7 +13371,7 @@ data:
             return False, None
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, local_abstract=None):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -13388,7 +13390,7 @@ data:
             "decision": "fail-open", "active": False,
         }
         try:
-            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info, local_abstract)
+            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
@@ -13421,7 +13423,7 @@ data:
         return cool is False
 
 
-    async def _apply(data, requested_model, tracker, resident_ready, info, local_abstract=None):
+    async def _apply(data, requested_model, tracker, resident_ready, info):
         model = str(data.get("model") or "")
         if model not in ROUTED_MODELS:
             info["decision"] = "no-routed"
@@ -13431,12 +13433,10 @@ data:
         if data.get("disable_fallbacks") is True:
             info["decision"] = "sellada"
             return False
-        # Mandato 4b: uncensored nunca cae a Alibaba. Por NOMBRE (pedido y
-        # resuelto): el sello se estampa después de este punto.
-        # DGX-2254 (15-12-2026, Dani): salvo lo que llega por `local-flash-uncensored`, que desborda como
-        # `local-flash` al gemelo de su modelo. Alibaba no conoce el sello: esa respuesta sale CENSURADA.
-        if (_is_uncensored(requested_model) or _is_uncensored(model)) \
-                and local_abstract != "local-flash-uncensored":
+        # Mandato 4b: uncensored nunca cae a Alibaba, por nombre pedido o resuelto
+        # (`local-flash-uncensored` llega ya resuelto a su modelo concreto).
+        # Si el residente falla, el 5xx/429 sube visible y el cliente reintenta; Alibaba no conoce el sello.
+        if _is_uncensored(requested_model) or _is_uncensored(model):
             info["decision"] = "uncensored"
             return False
 
@@ -16608,7 +16608,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-066c9a465a11
+        config.k8s.e-dani.com/revision: config-c4075f615a3d
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17684,7 +17684,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-066c9a465a11
+        config.k8s.e-dani.com/revision: config-c4075f615a3d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18018,7 +18018,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-066c9a465a11
+        config.k8s.e-dani.com/revision: config-c4075f615a3d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18412,7 +18412,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-066c9a465a11
+        config.k8s.e-dani.com/revision: config-c4075f615a3d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

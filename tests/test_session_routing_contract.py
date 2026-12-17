@@ -530,10 +530,9 @@ class _Env:
         mod._albind_clear = lambda sid: self.albind_clears.append(sid)
         mod._albind_get = albind_get
 
-    def run(self, data, requested="tooling", resident_ready=True, local_abstract=None):
+    def run(self, data, requested="tooling", resident_ready=True):
         return asyncio.run(self.mod.apply_session_routing(
             data, requested, tracker=object(), resident_ready=resident_ready,
-            local_abstract=local_abstract,
         ))
 
 
@@ -573,7 +572,7 @@ def test_uncensored_resuelto_pasa_de_largo(router_mod):
     assert data["model"] == RESIDENT + "-uncensored"
 
 
-# ── DGX-2254: cada residente desborda al gemelo de Alibaba de SU modelo ─────────
+# ── DGX-2254: cada residente censurado desborda al gemelo de Alibaba de SU modelo ───
 
 
 @pytest.mark.parametrize("residente, gemelo", [
@@ -596,15 +595,17 @@ def test_el_re_bind_de_deepseek_caido_va_a_su_gemelo(router_mod):
     assert data["model"] == "alibaba-ds41f1214"
 
 
-@pytest.mark.parametrize("residente, gemelo", [
-    (RESIDENT + "-uncensored", OVERFLOW),
-    ("deepseek-v41-flash-uncensored", "alibaba-ds41f1214"),
+@pytest.mark.parametrize("residente", [
+    RESIDENT + "-uncensored",
+    "deepseek-v41-flash-uncensored",
 ])
-def test_local_flash_uncensored_desborda_como_local_flash(router_mod, residente, gemelo):
-    env = _Env(router_mod, _cfg(sticky=True, default_plan="alibaba"))
+def test_uncensored_no_desborda_nunca_a_alibaba(router_mod, residente):
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=0,
+                                default_plan="alibaba"), inflight=99)
     data = _data(model=residente)
-    assert env.run(data, requested=residente, local_abstract="local-flash-uncensored") is True
-    assert data["model"] == gemelo
+    assert env.run(data, requested="local-flash-uncensored") is False
+    assert data["model"] == residente
+    assert env.writes == []
 
 
 def test_el_nombre_directo_abliterado_sigue_sin_salida(router_mod):
