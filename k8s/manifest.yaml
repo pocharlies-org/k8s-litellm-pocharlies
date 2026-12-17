@@ -4028,10 +4028,8 @@ data:
       # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
-      # 09-12-2026 (DGX-2158, Dani): Qwen4 de dgx3 cae al residente LOCAL cuando su motor no responde (ventana del
-      # lab, pod parado, Service sin endpoints: `Connection error` en segundos, sin esperar al `timeout: 600`). El
-      # Router encadena: `async_function_with_fallbacks` vuelve a entrar con el grupo de destino, asi que una
-      # peticion a `qwen4-35b` con el residente saturado sigue por SU arista al residente.
+      # OWU-165: si Qwen4 de dgx3 no responde, intenta Qwen3.8 local y después DeepSeek local.
+      # En llm-ds, los dos Services Qwen quedan sin endpoints y DeepSeek es el residente.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -4048,7 +4046,7 @@ data:
         - correo-clasificador: ["alibaba-q38-flash"]
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
-        - qwen4-35b: ["qwen38-flash-next"]
+        - qwen4-35b: ["qwen38-flash-next", "deepseek-v41-flash"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
