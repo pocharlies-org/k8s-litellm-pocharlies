@@ -50,8 +50,9 @@ SA = "/tmp/watchdog-sta9-sa"
 
 # L1 pregunta a los Services del DEPLOYMENT de cada perfil de computo (fix #56):
 # el Service de POOL `tooling` no publica 8000 (sus endpoints publican 8888) y
-# daba Connection refused con el residente sano. 26-09: queda UNO — `creative`
-# y su 27B salieron del manifiesto (constante abajo, vive para afirmar ausencia).
+# daba Connection refused con el residente sano. 26-09: `creative` y su 27B
+# salieron del manifiesto (constante abajo, vive para afirmar ausencia);
+# DGX-2328: dos residentes, `llm-tp` y `llm-ds`, y se sondea el del perfil activo.
 RESIDENTE_LLM_TP = "qwen38-flash-next.llm.svc.cluster.local"
 RESIDENTE_CREATIVE = "vllm-qwen38-27b-uncensored.llm.svc.cluster.local"
 RESIDENTE_LLM_DS = "deepseek-v41-flash.llm.svc.cluster.local"
@@ -328,10 +329,11 @@ def test_L1_pregunta_al_residente_no_al_catalogo_de_litellm():
     Desde #56 ademas NO es el Service de pool `tooling` (publica 8888, no 8000):
     pregunta al Service del DEPLOYMENT de cada perfil.
 
-    26-09: queda UNO. `creative` y su 27B salieron del manifiesto (perfil
-    retirado el 21-09, Deployment a 0 replicas): sondearlo era preguntar a una
-    fila muerta. Si el perfil volviera, vuelve su linea en RESIDENTES y aqui
-    el `not any` con ella."""
+    26-09: `creative` y su 27B salieron del manifiesto (perfil retirado el
+    21-09, Deployment a 0 replicas): sondearlo era preguntar a una fila
+    muerta. DGX-2328: hay dos residentes (`llm-tp` y `llm-ds`) y con el perfil
+    leido se pregunta solo al activo; aqui el de por defecto es `llm-tp`, y el
+    `not any` sigue guardando contra que vuelva `creative`."""
     _, llamadas = _run(_verde)
     modelos = [u for u in llamadas if "/v1/models" in u]
     assert any(RESIDENTE_LLM_TP in u for u in modelos)

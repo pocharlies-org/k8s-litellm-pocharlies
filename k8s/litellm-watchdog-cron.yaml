@@ -811,8 +811,9 @@ subjects:
     namespace: litellm
 ---
 # 29-09-2026: lectura minima del Deployment del residente (namespace llm) para
-# distinguir rollout de caida. UN get, sobre UN recurso clavado por nombre. Sin
-# esto el watchdog condenaba cada repin del tuning como si fuera una caida.
+# distinguir rollout de caida. UN get, sobre los recursos clavados por nombre
+# (un head por perfil; DGX-2328 anadio el de `llm-ds`). Sin esto el watchdog
+# condenaba cada repin del tuning como si fuera una caida.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
