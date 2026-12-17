@@ -138,9 +138,9 @@ va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
 visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (8) peticiones en cola por encima
 de `local_slots` antes de desbordar. El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
-envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX-2277), y como vLLM no sirve
-`/v1/responses/input_tokens` (405), los residentes del ns `llm` cuentan con el estimado local del fork
-(`_get_provider_token_counter` envuelto). Contrato `dgx.litellm.local-model-alias.v1`.
+implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo
+destino (DGX-2277, DGX-2301), y como vLLM no sirve `/v1/responses/input_tokens` (405), el fork cuenta los
+residentes del ns `llm` con su estimado local. Contrato `dgx.litellm.local-model-alias.v1`.
 
 En `/v1/responses`, vLLM 0.35 (residentes del ns `llm`) rechaza `type: custom` con `format: grammar`
 (`check_custom_tool_format` de `entrypoints/openai/responses/protocol.py`: solo acepta custom tools de
