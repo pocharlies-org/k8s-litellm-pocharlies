@@ -91,6 +91,8 @@ data:
       cooldown_time: 30
       allowed_fails_policy:
         ContentPolicyViolationErrorAllowedFails: 1000000000
+    # CONTRACT: dgx.litellm.model-picker-metadata.v1 — campos aditivos name/ui_group/ui_group_order/ui_order
+    # de model_info, leidos del /model/info por el picker de la extension agent-browser-extension.
     model_list:
     # Los alias locales son ESTATICOS desde el 18-08-2026 (ver la lapida de
     # `litellm-dgx-backend-sync` mas abajo): no se registran ni se retiran en
@@ -16737,7 +16739,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ec79a06a1a65
+        config.k8s.e-dani.com/revision: config-93df8198e822
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17814,7 +17816,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ec79a06a1a65
+        config.k8s.e-dani.com/revision: config-93df8198e822
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18148,7 +18150,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ec79a06a1a65
+        config.k8s.e-dani.com/revision: config-93df8198e822
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18542,7 +18544,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ec79a06a1a65
+        config.k8s.e-dani.com/revision: config-93df8198e822
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

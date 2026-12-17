@@ -2516,3 +2516,18 @@ contracts:
       politica; las peticiones sin alias (master key, sondas) se deniegan igual pero dejan
       de entrar, porque no son una key quedose sin cuentas. Quien compare series antes/despues
       de ese deploy descuenta ~200/dia de peticiones sin identificar.'
+  - id: dgx.litellm.model-picker-metadata.v1
+    # kind schema: campos aditivos de model_info que un consumidor externo
+    # (agent-browser-extension) lee de /model/info para pintar su picker.
+    kind: schema
+    value: ui_group
+    role: publisher
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      2026-12-17: additive model_info fields `name`, `ui_group`, `ui_group_order`
+      and `ui_order` on the chat aliases of `model_list`, read by the
+      agent-browser-extension copilot model picker via /model/info to label,
+      group and order models. Only model_info metadata is added; no routing,
+      litellm_params or pricing changes.
