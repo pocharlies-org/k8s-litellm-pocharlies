@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 23ec0a6a631a9cb1
+        gate.k8s.e-dani.com/render: 023eab8fc86ca9cb
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -68,7 +68,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-a168774bd7c@sha256:890e2752809fabd5fbf4c76c5b0c5422412ed33069c459d7a7341f8cc6aa5e53
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -145,6 +145,8 @@ spec:
               key: LANGFUSE_SECRET_KEY
         - name: LANGFUSE_HOST
           value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
+          value: gzip
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
@@ -182,7 +184,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
+          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
