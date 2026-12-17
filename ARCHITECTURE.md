@@ -140,10 +140,15 @@ envuelve `proxy_server.route_count` del fork para que vaya al mismo destino (DGX
 `/v1/responses/input_tokens` (405), los residentes del ns `llm` cuentan con el estimado local del fork
 (`_get_provider_token_counter` envuelto). Contrato `dgx.litellm.local-model-alias.v1`.
 
-En `/v1/responses`, el hook por deployment adapta `apply_patch` de Codex de gramática Lark a texto cuando
-el destino es el DeepSeek local (DGX-2305). vLLM devuelve `custom_tool_call` con el parche y Codex lo aplica.
-El catálogo sigue anunciando la herramienta nativa. El desborde a Alibaba conserva la gramática original,
-al igual que las demás herramientas, que pueden depender de sus restricciones.
+En `/v1/responses`, vLLM 0.35 (residentes del ns `llm`) rechaza `type: custom` con `format: grammar`
+(`check_custom_tool_format` de `entrypoints/openai/responses/protocol.py`: solo acepta custom tools de
+texto libre). El deployment que lo rechaza lo declara en su `model_info` con
+`supports_custom_tool_grammar: false` (hoy el DeepSeek TP=3: `deepseek-v41-flash`, su `-uncensored` y
+`correo-clasificador-ds`), y el hook por deployment manda TODAS las herramientas custom con gramática de
+esa petición como `format: text` sin mirar el nombre ni la sintaxis (DGX-2318, generaliza el DGX-2305);
+vLLM las devuelve como `custom_tool_call`. Las herramientas `function` no se tocan. El desborde a Alibaba
+y el resto de residentes que admiten gramática (Infernix `qwen4-35b`) conservan la petición original; el
+catálogo sigue anunciando la herramienta nativa, y las herramientas custom sin gramática no cambian.
 
 **Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
 (`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior
