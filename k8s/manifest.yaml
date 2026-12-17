@@ -838,8 +838,8 @@ data:
     # ── `deepseek-v41-flash`: el residente del perfil llm-ds (DGX-2254, 15-12-2026, Dani) ──────────
     #
     # DeepSeek-V4.1-Flash-1214 en TP=3 sobre dgx1+dgx2+dgx3 (spark-ds41f; Deployments `llm/ds41f-tp3-rank0..2`,
-    # Service `llm/deepseek-v41-flash`, nombre servido `deepseek-v4.1-flash`, `--max-num-seqs 8`,
-    # `--max-model-len 262144`). Nadie lo pide por su nombre: llega por `local-flash` / `local-flash-uncensored`
+    # Service `llm/deepseek-v41-flash`, nombre servido `deepseek-v4.1-flash`, `--max-model-len 1048576`).
+    # Los clientes lo piden por `local-flash` / `local-flash-uncensored`
     # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook), y su desborde
     # va a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS). Con llm-tp el Service no tiene
     # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
@@ -860,7 +860,8 @@ data:
         id: deepseek-v41-flash-tp3
         mode: chat
         backend: dgx1+dgx2+dgx3
-        max_input_tokens: 262144
+        # 1048576 en total; se reservan 16384 para generacion.
+        max_input_tokens: 1032192
         max_output_tokens: 16384
         supports_function_calling: true
         supports_vision: true
@@ -4389,7 +4390,10 @@ data:
 
     async def _local_model_target(abstract):
         """Nombre concreto de `abstract` (una clave de PROFILE_TARGETS) en el perfil de ahora."""
-        state = await _compute_mode_state()
+        return _profile_model_target(abstract, await _compute_mode_state())
+
+
+    def _profile_model_target(abstract, state):
         mode, _ = _select_ready_tooling_mode(state)
         if isinstance(state, dict) and mode not in {state.get("desired_mode"), state.get("effective_mode")}:
             mode = state.get("desired_mode")
@@ -6086,6 +6090,7 @@ data:
     # modelos ni conocimiento de OpenCode aqui; futuras capacidades de effort se
     # publican con la misma convencion sin cambiar este hook.
     MODEL_INFO_PATHS = frozenset({"/model/info", "/v1/model/info"})
+    MODEL_LIST_PATHS = frozenset({"/models", "/v1/models"})
 
 
     def _reasoning_effort_capabilities(model_info):
@@ -6128,9 +6133,66 @@ data:
         return payload
 
 
+    async def _publish_resident_context(payload, model_list):
+        # The catalog has already been filtered by the caller's key. Only enrich
+        # returned rows; never inject names or change request routing.
+        catalog = {d["model_name"]: d.get("model_info", {}) for d in model_list or ()
+                   if isinstance(d, dict) and "model_name" in d}
+        def _rows(value):
+            if isinstance(value, dict):
+                if isinstance(value.get("data"), (list, dict)):
+                    return _rows(value["data"])
+                if isinstance(value.get("models"), list):
+                    return [r for r in value["models"] if isinstance(r, dict)]
+                return [value] if any(k in value for k in ("slug", "id", "model_name")) else []
+            return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+        rows = _rows(payload)
+        names = [(row, row.get("slug") or row.get("source_model") or row.get("id") or row.get("model_name"))
+                 for row in rows]
+        aliases = PROFILE_TARGETS.keys() | TOOLING_PROFILE_ALIASES | TOOLING_UNCENSORED_ALIASES
+        state = await _compute_mode_state() if any(name in aliases for _, name in names) else None
+        for row, name in names:
+            target = name
+            if name in aliases:
+                if "llm-ds" not in _ready_tooling_modes(state):
+                    continue
+                if name in PROFILE_TARGETS:
+                    target = _profile_model_target(name, state)
+                elif name in TOOLING_PROFILE_ALIASES:
+                    target, _ = _tooling_target_for_compute_mode(state)
+                else:
+                    target, _ = _tooling_uncensored_target(state)
+            if target not in {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"}:
+                continue
+            info = catalog.get(target, {})
+            input_tokens, output_tokens = info.get("max_input_tokens"), info.get("max_output_tokens")
+            if not input_tokens or not output_tokens:
+                continue
+            total = input_tokens + output_tokens
+            if "slug" in row:
+                row["context_window"] = total
+                if row.get("max_context_window") is not None:
+                    row["max_context_window"] = total
+            elif isinstance(row.get("model_info"), dict):
+                row["model_info"].update({"max_input_tokens": input_tokens,
+                                          "max_output_tokens": output_tokens,
+                                          "max_model_len": total})
+            elif row.get("type") == "model":
+                row["max_input_tokens"] = input_tokens
+                row["max_model_len"] = total
+                row["max_tokens"] = output_tokens
+            else:
+                row["max_input_tokens"] = input_tokens
+                row["max_model_len"] = total
+                row["max_output_tokens"] = output_tokens
+        return payload
+
+
     def _register_model_info_capabilities_middleware():
-        from litellm.proxy.proxy_server import app, llm_router
+        from litellm.proxy import proxy_server
         from starlette.responses import Response
+
+        app = proxy_server.app
 
         # El modulo puede reimportarse si se recarga la configuracion. Una sola
         # capa basta y evita consumir/recrear dos veces el mismo body.
@@ -6142,18 +6204,22 @@ data:
         @app.middleware("http")
         async def _preserve_catalog_reasoning_capabilities(request, call_next):
             response = await call_next(request)
+            path = request.url.path
             if (
-                request.url.path not in MODEL_INFO_PATHS
-                or response.status_code != 200
+                path not in MODEL_INFO_PATHS | MODEL_LIST_PATHS
+                and path.rsplit("/", 1)[0] not in MODEL_LIST_PATHS
+            ) or (
+                response.status_code != 200
                 or "application/json" not in response.headers.get("content-type", "")
             ):
                 return response
             try:
                 body = b"".join([chunk async for chunk in response.body_iterator])
                 payload = json.loads(body)
-                _merge_catalog_reasoning_capabilities(
-                    payload, getattr(llm_router, "model_list", None)
-                )
+                model_list = getattr(proxy_server.llm_router, "model_list", None)
+                if path in MODEL_INFO_PATHS:
+                    _merge_catalog_reasoning_capabilities(payload, model_list)
+                await _publish_resident_context(payload, model_list)
                 encoded = json.dumps(payload, separators=(",", ":")).encode()
                 headers = dict(response.headers)
                 headers.pop("content-length", None)
@@ -16542,7 +16608,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ebd368ea7b10
+        config.k8s.e-dani.com/revision: config-066c9a465a11
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17618,7 +17684,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ebd368ea7b10
+        config.k8s.e-dani.com/revision: config-066c9a465a11
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17952,7 +18018,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ebd368ea7b10
+        config.k8s.e-dani.com/revision: config-066c9a465a11
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18346,7 +18412,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ebd368ea7b10
+        config.k8s.e-dani.com/revision: config-066c9a465a11
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
