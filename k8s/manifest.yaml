@@ -867,6 +867,9 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # DGX-2318: vLLM 0.35 rechaza `type: custom` con `format: grammar`: el hook por
+        # deployment las manda como texto libre a este residente (y solo a este).
+        supports_custom_tool_grammar: false
         supported_reasoning_efforts: [none, low, medium, xhigh]
         reasoning_effort_levels: [none, low, medium, xhigh]
         disable_background_health_check: true
@@ -9192,22 +9195,29 @@ data:
             Router NO vuelve a pasar por ahi en un fallback. Cada llamada a un deployment (saltos
             incluidos) pasa por aqui: si el salto cambia de familia, se rehace el perfil."""
             resampled = _resample_on_fallback_hop(kwargs)
-            if (call_type == "aresponses"
-                    and str(kwargs.get("api_base") or "").rstrip("/")
-                    == "http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1"):
-                # vLLM admite el parche de Codex como texto y devuelve custom_tool_call.
-                # Copiar las tools conserva la gramática original si el Router salta a Alibaba.
+            if call_type == "aresponses":
+                # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
+                # rechaza `type: custom` con `format: grammar` ("only free-form text custom tools are
+                # accepted"). El deployment que no admite gramática lo declara en su model_info
+                # (`supports_custom_tool_grammar: false`): TODAS sus herramientas custom con gramática
+                # pasan a texto libre y vLLM las devuelve como custom_tool_call. Copiar la lista
+                # conserva la gramática original si el Router salta a un destino que sí la admite
+                # (Alibaba) y deja intactas las herramientas `function`.
+                info = kwargs.get("model_info")
                 tools = kwargs.get("tools")
-                if isinstance(tools, list):
+                if (isinstance(info, dict)
+                        and info.get("supports_custom_tool_grammar") is False
+                        and isinstance(tools, list)):
+                    updated = None
                     for index, tool in enumerate(tools):
                         if (isinstance(tool, dict) and tool.get("type") == "custom"
-                                and tool.get("name") == "apply_patch"
                                 and isinstance(tool.get("format"), dict)
-                                and tool["format"].get("type") == "grammar"
-                                and tool["format"].get("syntax") == "lark"):
-                            updated = list(tools)
+                                and tool["format"].get("type") == "grammar"):
+                            if updated is None:
+                                updated = list(tools)
                             updated[index] = {**tool, "format": {"type": "text"}}
-                            return {**kwargs, "tools": updated}
+                    if updated is not None:
+                        return {**kwargs, "tools": updated}
             return kwargs if resampled else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
@@ -16541,7 +16551,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ba363645f3ae
+        config.k8s.e-dani.com/revision: config-dc626d0b57c2
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17617,7 +17627,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ba363645f3ae
+        config.k8s.e-dani.com/revision: config-dc626d0b57c2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17951,7 +17961,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ba363645f3ae
+        config.k8s.e-dani.com/revision: config-dc626d0b57c2
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18345,7 +18355,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ba363645f3ae
+        config.k8s.e-dani.com/revision: config-dc626d0b57c2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
