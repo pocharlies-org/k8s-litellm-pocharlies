@@ -6189,62 +6189,74 @@ data:
         return payload
 
 
-    def _register_model_info_capabilities_middleware():
+    def _register_catalog_context_endpoint_wrappers():
+        import inspect
         from litellm.proxy import proxy_server
         from starlette.responses import Response
 
-        app = proxy_server.app
+        def _catalog_path(path):
+            return path in MODEL_INFO_PATHS | MODEL_LIST_PATHS or (
+                path.rsplit("/", 1)[0] in MODEL_LIST_PATHS
+            )
 
-        # El modulo puede reimportarse si se recarga la configuracion. Una sola
-        # capa basta y evita consumir/recrear dos veces el mismo body.
-        state_key = "catalog_reasoning_capabilities_middleware"
-        if getattr(app.state, state_key, False):
-            return
-        setattr(app.state, state_key, True)
+        # El middleware HTTP ya no se puede registrar al importar el hook: Starlette
+        # rechaza `@app.middleware` cuando la aplicacion ya arranco. Envolvemos las
+        # rutas del catalogo, que siguen siendo el mismo punto de respuesta.
+        for route in getattr(proxy_server.app, "routes", ()):
+            path = getattr(route, "path", "")
+            if not _catalog_path(path):
+                continue
+            dependant = getattr(route, "dependant", None)
+            original = getattr(dependant, "call", None) or getattr(route, "endpoint", None)
+            if original is None or getattr(original, "_publishes_resident_context", False):
+                continue
 
-        @app.middleware("http")
-        async def _preserve_catalog_reasoning_capabilities(request, call_next):
-            response = await call_next(request)
-            path = request.url.path
-            if (
-                path not in MODEL_INFO_PATHS | MODEL_LIST_PATHS
-                and path.rsplit("/", 1)[0] not in MODEL_LIST_PATHS
-            ) or (
-                response.status_code != 200
-                or "application/json" not in response.headers.get("content-type", "")
-            ):
-                return response
-            try:
-                body = b"".join([chunk async for chunk in response.body_iterator])
-                payload = json.loads(body)
-                model_list = getattr(proxy_server.llm_router, "model_list", None)
-                if path in MODEL_INFO_PATHS:
-                    _merge_catalog_reasoning_capabilities(payload, model_list)
-                await _publish_resident_context(payload, model_list)
-                encoded = json.dumps(payload, separators=(",", ":")).encode()
-                headers = dict(response.headers)
-                headers.pop("content-length", None)
-                return Response(
-                    content=encoded,
-                    status_code=response.status_code,
-                    headers=headers,
-                    background=response.background,
-                )
-            except Exception as exc:  # noqa: BLE001
-                # No convertir una respuesta valida en un 500 por metadatos. Si
-                # alguna version futura cambia el response, devolvemos el body
-                # original y dejamos evidencia clara en el log.
-                log.warning("no se pudo completar /model/info: %s", exc)
-                return Response(
-                    content=locals().get("body", b""),
-                    status_code=response.status_code,
-                    headers=dict(response.headers),
-                    background=response.background,
-                )
+            async def _enriched_catalog_response(*args, _original=original, _path=path, **kwargs):
+                result = _original(*args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+                try:
+                    model_list = getattr(proxy_server.llm_router, "model_list", None)
+                    if isinstance(result, Response):
+                        body = getattr(result, "body", None)
+                        if (
+                            body is None
+                            or result.status_code != 200
+                            or "application/json" not in result.headers.get("content-type", "")
+                        ):
+                            return result
+                        payload = json.loads(body)
+                        if _path in MODEL_INFO_PATHS:
+                            _merge_catalog_reasoning_capabilities(payload, model_list)
+                        await _publish_resident_context(payload, model_list)
+                        encoded = json.dumps(payload, separators=(",", ":")).encode()
+                        headers = dict(result.headers)
+                        headers.pop("content-length", None)
+                        return Response(
+                            content=encoded,
+                            status_code=result.status_code,
+                            headers=headers,
+                            background=result.background,
+                        )
+                    if isinstance(result, (dict, list)):
+                        if _path in MODEL_INFO_PATHS:
+                            _merge_catalog_reasoning_capabilities(result, model_list)
+                        await _publish_resident_context(result, model_list)
+                    return result
+                except Exception as exc:  # noqa: BLE001
+                    # No convertir una respuesta valida en un 500 por metadatos. Devolvemos
+                    # la respuesta original y dejamos evidencia clara en el log.
+                    log.warning("no se pudo completar %s: %s", _path, exc)
+                    return result
+
+            _enriched_catalog_response._publishes_resident_context = True
+            if dependant is not None:
+                dependant.call = _enriched_catalog_response
+            route.endpoint = _enriched_catalog_response
 
 
     try:
-        _register_model_info_capabilities_middleware()
+        _register_catalog_context_endpoint_wrappers()
     except Exception as exc:  # noqa: BLE001
         log.warning("no se pudo preservar el catalogo de /model/info: %s", exc)
 
@@ -16608,7 +16620,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c4075f615a3d
+        config.k8s.e-dani.com/revision: config-18ee7604b74b
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17684,7 +17696,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c4075f615a3d
+        config.k8s.e-dani.com/revision: config-18ee7604b74b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18018,7 +18030,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c4075f615a3d
+        config.k8s.e-dani.com/revision: config-18ee7604b74b
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18412,7 +18424,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c4075f615a3d
+        config.k8s.e-dani.com/revision: config-18ee7604b74b
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

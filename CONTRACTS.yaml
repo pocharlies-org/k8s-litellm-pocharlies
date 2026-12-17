@@ -48,6 +48,8 @@ contracts:
       mismo destino que su chat (`_local_model_target`) y pasa por la misma puerta de keys abliterada.
       ADDITIVE (DGX-2306): el catalogo de modelos anuncia la ventana de DeepSeek (1048576 total)
       para estos alias con llm-ds listo; Qwen y las reglas de autorizacion y desborde no cambian.
+      El enriquecimiento envuelve las rutas HTTP del catalogo porque el middleware ya no se
+      puede registrar al importar el hook.
   - id: dgx.claude.class-header.v1
     # kind 'schema' y no 'http-header': el checker (k8s-gitops-pocharlies
     # scripts/check-contracts.py) solo admite allowlist|cloudevent|http-route|
