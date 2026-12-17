@@ -43,9 +43,10 @@ contracts:
       hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
       con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
       renombra ni se retira.
-      ADDITIVE (DGX-2277, 16-12-2026, Dani): el CONTEO de tokens de los dos nombres
-      (`/v1/messages/count_tokens` y demás conteos del fork, que rutan con `route_count`) va al
-      mismo destino que su chat (`_local_model_target`) y pasa por la misma puerta de keys abliterada.
+      ADDITIVE (DGX-2277, 16-12-2026; DGX-2301, 17-12-2026, Dani): el CONTEO de tokens de los dos
+      nombres (`/v1/messages/count_tokens` y demás conteos del fork) va al mismo destino que su chat
+      (`_local_model_target`) y pasa por la misma puerta de keys abliterada: el fork llama al
+      `async_token_count_model_hook` del hook antes de resolver el alias fijo del Router.
       ADDITIVE (DGX-2306): el catalogo de modelos anuncia la ventana de DeepSeek (1048576 total)
       para estos alias con llm-ds listo; Qwen y las reglas de autorizacion y desborde no cambian.
       El enriquecimiento envuelve las rutas HTTP del catalogo porque el middleware ya no se
