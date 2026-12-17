@@ -894,12 +894,14 @@ data:
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 50
-    # El abliterado de llm-ds: el mismo motor con el sello `refusal:1.0` (sin medir si DeepSeek lo honra, ver
-    # TOOLING_UNCENSORED_MODE_TARGETS en el hook). Va por la puerta de keys de los `-uncensored`.
+    # El abliterado de llm-ds: el mismo motor con el sello `refusal:0.65`. Medido en vivo el 17-12 (DGX-2334,
+    # StrongREJECT 60 + disparadores ES, motor con GLP 1214): rechazo 58/60 a λ 0; 22/60 a 0.45; 15/60 a 0.65;
+    # 25/60 a 1.0; 19/60 a 1.25; disparadores 10/10 -> 0/10 y benignos/controles 0 rechazos en todos. 0.65 es el
+    # alpha_default del vector GLP. Va por la puerta de keys de los `-uncensored`.
     - model_name: deepseek-v41-flash-uncensored
       litellm_params:
         <<: *ds41f_resident_params
-        extra_body: { cache_salt: "refusal:1.0" }
+        extra_body: { cache_salt: "refusal:0.65" }
       model_info:
         name: Deepseek V41 Flash Uncensored
         ui_group: Local · gratis
@@ -4540,9 +4542,9 @@ data:
         # un alias mentiroso, y la diferencia importa: quien pida el alias recibe
         # el residente del perfil, que es lo que `tooling-uncensored` siempre fue.
         "llm-tp": "qwen38-flash-next-uncensored",
-        # DGX-2254: sin medir si el motor de DeepSeek (spark-ds41f) lleva la capa rank-1; si no la lleva, el sello
-        # no hace nada y responde como el censurado. El nombre aparte existe por la puerta de keys
-        # (UNCENSORED_GATED_ALIASES va por nombre). shortcut: medir el sello cuando llm-ds sirva de forma estable.
+        # DGX-2334 (17-12): el motor de DeepSeek (spark-ds41f) ya honra el sello: GLP 1214 con λ por cache_salt
+        # (medido: refusal 58/60 -> 15/60 a λ 0.65). El nombre aparte existe por la puerta de keys
+        # (UNCENSORED_GATED_ALIASES va por nombre).
         "llm-ds": "deepseek-v41-flash-uncensored",
     }
     # OWU-50 (21-09): los dos perfiles abliterados de chat entran AQUI y no en un
@@ -16739,7 +16741,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-93df8198e822
+        config.k8s.e-dani.com/revision: config-478b7973f2f9
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17816,7 +17818,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-93df8198e822
+        config.k8s.e-dani.com/revision: config-478b7973f2f9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18150,7 +18152,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-93df8198e822
+        config.k8s.e-dani.com/revision: config-478b7973f2f9
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18544,7 +18546,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-93df8198e822
+        config.k8s.e-dani.com/revision: config-478b7973f2f9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

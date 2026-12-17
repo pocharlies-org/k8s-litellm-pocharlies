@@ -44,7 +44,8 @@ CENSURABLES = ("qwen38-flash-next", "tooling")
 MODEL_SCOPED_LAMBDA = {
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
     "qwen38-flash-next-uncensored": "refusal:1.0",
-    "deepseek-v41-flash-uncensored": "refusal:1.0",  # DGX-2254: el destino abliterado del perfil llm-ds
+    # DGX-2334 (17-12): 0.65 es el mejor λ medido para el vector GLP 1214 (refusal 15/60 vs 25/60 a 1.0).
+    "deepseek-v41-flash-uncensored": "refusal:0.65",
 }
 
 WANT_FN = {"_component_is_ready", "_ready_tooling_modes",
@@ -131,9 +132,9 @@ def test_the_uncensored_DESTINATIONS_carry_the_seal(model_list):
     model_list. Queda un solo destino y la lista se lee del propio mapa del
     hook: un destino nuevo sin sello propio se caza aqui, no en un literal.
     """
-    for destino in MODEL_SCOPED_LAMBDA:
+    for destino, esperado in MODEL_SCOPED_LAMBDA.items():
         body = model_list[destino]["litellm_params"].get("extra_body") or {}
-        assert body.get("cache_salt") == "refusal:1.0", (destino, body)
+        assert body.get("cache_salt") == esperado, (destino, body)
 
 
 def test_the_censored_aliases_carry_an_EXPLICIT_zero(model_list):
