@@ -3,9 +3,9 @@
 model_list, `fallbacks`, `num_retries` y retry policy salen del manifiesto. Solo se cambia el destino de cada
 deployment: Qwen4 apunta a un puerto cerrado (motor caido: `Connection refused`, como un Service sin endpoints) o
 contesta con `mock_response` (motor en pie); el residente contesta o lanza el `RateLimitError` de su semaforo lleno;
-Alibaba contesta. Los criterios:
+DeepSeek local y Alibaba contestan. Los criterios:
   1. Qwen4 caido -> solo `qwen4-35b` cae al residente local; `qwen4-35b-uncensored` falla visible sin salto.
-  2. Qwen4 caido y residente saturado -> los dos fallan en casa; nunca Alibaba.
+  2. Qwen4 caido y Qwen3.8 saturado -> DeepSeek local para la ruta normal; la abliterada falla visible.
   3. Qwen4 en pie -> responde Qwen4, sin salto.
 Y que el salto censurado llega al `async_pre_call_deployment_hook` con el grupo de origen y el de destino, que es lo
 que lee `_resample_on_fallback_hop` para rehacer el muestreo.
@@ -22,7 +22,7 @@ from litellm import Router
 from litellm.integrations.custom_logger import CustomLogger
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-GRUPOS = ("qwen4-35b", "qwen4-35b-uncensored", "qwen38-flash-next", "alibaba-q38-flash")
+GRUPOS = ("qwen4-35b", "qwen4-35b-uncensored", "qwen38-flash-next", "deepseek-v41-flash", "alibaba-q38-flash")
 CAIDO = "http://127.0.0.1:9/v1"  # nadie escucha: Connection refused, como un Service sin endpoints
 
 
@@ -62,6 +62,8 @@ def _router(qwen4_en_pie, residente_saturado):
                 lp["api_base"] = CAIDO
         elif m["model_name"].startswith("qwen38"):
             lp["mock_response"] = "litellm.RateLimitError" if residente_saturado else "residente"
+        elif m["model_name"] == "deepseek-v41-flash":
+            lp["mock_response"] = "deepseek"
         else:
             lp["mock_response"] = "alibaba"
         model_list.append(m)
@@ -113,14 +115,19 @@ async def main():
     assert all(d == "qwen4-35b-uncensored" for _, d in saltos.vistos), saltos.vistos
     print(f"criterio 1: qwen4-35b-uncensored falla visible sin salto ({texto})")
 
-    # 2. Qwen4 caido y residente saturado: los dos fallan en casa, nunca Alibaba.
+    # 2. Qwen4 y Qwen3.8 fallan: la ruta normal prueba DeepSeek y se queda en casa.
     saltos.vistos.clear()
     router = _router(qwen4_en_pie=False, residente_saturado=True)
-    for alias in ("qwen4-35b", "qwen4-35b-uncensored"):
-        texto, _ = await _pide(router, alias)
-        assert texto.startswith("ERROR"), (alias, texto)
-        assert (alias, "alibaba-q38-flash") not in saltos.vistos, saltos.vistos
-        print(f"criterio 2: {alias} con el gemelo saturado falla en casa, sin Alibaba ({texto})")
+    texto, _ = await _pide(router, "qwen4-35b")
+    assert texto == "deepseek", texto
+    saltos_locales = [destino for origen, destino in saltos.vistos if origen == "qwen4-35b"]
+    assert saltos_locales.index("qwen38-flash-next") < saltos_locales.index("deepseek-v41-flash"), saltos.vistos
+    assert "alibaba-q38-flash" not in saltos_locales, saltos.vistos
+    saltos.vistos.clear()
+    texto, _ = await _pide(router, "qwen4-35b-uncensored")
+    assert texto.startswith("ERROR"), texto
+    assert all(d == "qwen4-35b-uncensored" for _, d in saltos.vistos), saltos.vistos
+    print("criterio 2: DeepSeek es el segundo fallback local; el abliterado no salta")
     print("qwen4_fallback_chain: OK")
 
 

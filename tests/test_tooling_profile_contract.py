@@ -203,10 +203,9 @@ def test_proxy_fallbacks_never_leave_local_models():
         "whisper-1": ["stt-turbo-mac"],
         "stt-vivo": ["stt-turbo-mac"],
         "stt-parakeet": ["stt-turbo-mac"],
-        # DGX-2158 (09-12-2026, Dani): Qwen4 de dgx3 cae al residente LOCAL. Destino en casa; desde
-        # DGX-2205 ya no encadena a Alibaba: la arista del residente fuera, y el Router para aqui.
+        # OWU-165: Qwen4 prueba primero Qwen3.8 local y después DeepSeek local.
         # DGX-2319 (17-12-2026, Dani): su gemelo abliterado sin arista; ningun abliterado usa fallback.
-        "qwen4-35b": ["qwen38-flash-next"],
+        "qwen4-35b": ["qwen38-flash-next", "deepseek-v41-flash"],
     }
     assert graph == PERMITIDAS, (
         "el grafo de fallbacks solo admite las aristas aprobadas (20-09-2026, "
