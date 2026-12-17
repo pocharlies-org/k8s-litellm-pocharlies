@@ -1628,7 +1628,10 @@ contracts:
       exitoso). El modelo se le anade a `models` via /key/update (vive en la
       Postgres de LiteLLM) y el alias a la env LITELLM_UNCENSORED_ALLOWED_KEYS.
       Retirar el alias de la puerta deja el job diario otra vez sin run
-      exitoso.
+      exitoso. 2026-12-17 (DGX-2328): el CronJob pide `local-flash-uncensored`
+      (ya en `models` de la clave), el alias que sigue al modo de los Sparks;
+      con llm-ds qwen38-flash-next-uncensored no existe y el job caia con
+      «Connection error».
   - id: dgx.litellm.virtual-key.claude-cloudblue.v1
     # kind allowlist: la superficie es la key virtual por key_alias, listada en
     # la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS).

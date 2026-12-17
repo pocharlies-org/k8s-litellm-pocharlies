@@ -54,6 +54,7 @@ SA = "/tmp/watchdog-sta9-sa"
 # y su 27B salieron del manifiesto (constante abajo, vive para afirmar ausencia).
 RESIDENTE_LLM_TP = "qwen38-flash-next.llm.svc.cluster.local"
 RESIDENTE_CREATIVE = "vllm-qwen38-27b-uncensored.llm.svc.cluster.local"
+RESIDENTE_LLM_DS = "deepseek-v41-flash.llm.svc.cluster.local"
 
 
 def _watchdog_script():
@@ -128,7 +129,7 @@ def _avisos():
 
 
 def _run(handler, estado_previo="ok", cuerpos=None,
-         deploy=(1, 1)):
+         deploy=(1, 1), perfil=("llm-tp", "ready")):
     """Ejecuta el script del CronJob con urllib parcheado -> (exit_code, urls).
 
     `handler(url)` devuelve un `_Resp`, una excepcion (se lanza) o None (error de
@@ -144,6 +145,9 @@ def _run(handler, estado_previo="ok", cuerpos=None,
     Recreate en curso de caida). El default (1, 1) = residente disponible: sin
     rollout, L1 muerto vuelve a ser `caido` como siempre — los tests viejos no
     cambian de semantica.
+
+    `perfil=(effective_mode, phase)` es el estado del arbitro que lee el
+    watchdog (DGX-2328); None = sin Role (403), y entonces prueba todos.
     """
     src = _watchdog_script().replace(
         "/var/run/secrets/kubernetes.io/serviceaccount", SA)
@@ -165,6 +169,11 @@ def _run(handler, estado_previo="ok", cuerpos=None,
             if crudo is not None:
                 cuerpos.append((url, crudo.decode() if isinstance(crudo, bytes) else crudo))
         if "kubernetes.default.svc" in url:
+            if "gpu-arbiter-state" in url:
+                if perfil is None:
+                    raise _http_error(url, 403, b'{"error": "forbidden"}')
+                return _Resp({"data": {"compute_mode": json.dumps(
+                    {"effective_mode": perfil[0], "phase": perfil[1]})}})
             if "/deployments/" in url:
                 if deploy is None:      # Role no aplicado: 403 de verdad
                     raise _http_error(url, 403, b'{"error": "forbidden"}')
@@ -603,7 +612,7 @@ def test_el_yaml_declara_rbac_minimo_para_esa_lectura():
     (regla,) = role["rules"]
     assert regla["apiGroups"] == ["apps"] and regla["resources"] == ["deployments"]
     assert regla["verbs"] == ["get"], "solo lectura, nunca mutar el residente"
-    assert regla["resourceNames"] == ["qwen38-flash-next-head"], (
+    assert regla["resourceNames"] == ["qwen38-flash-next-head", "ds41f-tp3-rank0"], (
         "clavado al residente: no es un get de deployments del namespace")
 
 
@@ -649,3 +658,46 @@ def test_la_rama_de_error_del_watchdog_sale_con_uno():
         f"el error del watchdog sale con {valor!r}: tiene que salir con la constante "
         "SIN_CLASE, no con un literal. Dos literales de exit code en el mismo script "
         "es exactamente como se pierde el contrato.")
+
+
+# ── DGX-2328: el residente del perfil ACTIVO ─────────────────────────────────────
+
+def _deepseek(url):
+    """llm-ds sano: DeepSeek publica su modelo, qwen38 esta a 0 y el catalogo lo enruta."""
+    if RESIDENTE_LLM_DS in url:
+        return _Resp({"data": [{"id": "deepseek-v4.1-flash"}]})
+    if RESIDENTE_LLM_TP in url:
+        return None
+    if "litellm.litellm.svc" in url and "/v1/models" in url:
+        return _Resp({"data": [{"id": "deepseek-v41-flash"}, {"id": "qwen38-flash-next"}]})
+    return _verde(url)
+
+
+def test_con_llm_ds_prueba_deepseek_y_no_qwen38():
+    """16-12: con llm-ds el qwen38 esta a 0 a proposito y el Job salia rojo cada 10 min."""
+    exito, llamadas = _run(_deepseek, perfil=("llm-ds", "ready"))
+    assert exito == 0
+    assert not any(RESIDENTE_LLM_TP in u and "/v1/models" in u for u in llamadas), (
+        "L1 sondeo el residente del otro perfil")
+
+
+def test_con_llm_ds_deepseek_caido_es_caido_aunque_qwen38_conteste():
+    def handler(url):
+        if RESIDENTE_LLM_DS in url:
+            return None
+        return _verde(url)
+    assert _run(handler, perfil=("llm-ds", "ready"))[0] == 1
+
+
+def test_un_cambio_de_perfil_en_curso_es_cargando_no_caido():
+    def handler(url):
+        return None if RESIDENTE_LLM_DS in url else _deepseek(url)
+    cuerpos = []
+    exito, _ = _run(handler, perfil=("llm-ds", "switching"), cuerpos=cuerpos)
+    assert exito == 0 and _estado_escrito(cuerpos)["clase"] == "cargando"
+
+
+def test_sin_leer_el_perfil_prueba_todos_y_condena_solo_si_ninguno_contesta():
+    assert _run(_deepseek, perfil=None)[0] == 0
+    assert _run(lambda u: None if (RESIDENTE_LLM_DS in u or RESIDENTE_LLM_TP in u) else _verde(u),
+                perfil=None)[0] == 1
