@@ -1297,6 +1297,8 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      OWU-165 (2026-12-17), aditivo: la key `open-webui-v3` puede usar los GPT de texto
+      del catálogo de Open WebUI y OpenChat. La allowlist propia de la key limita los modelos.
       SC-8040 (2026-12-16): la key `hindsight` sale de LITELLM_CHATGPT_ALLOWED_KEYS (todo su LLM va a
       Haiku por la key de pago) y el aparcado de cuenta por 429 queda en 30 s para todas las keys.
       Aditivo 2026-12-13: los alias de texto se duplican por perfil (auth.json y cloudblue.json).

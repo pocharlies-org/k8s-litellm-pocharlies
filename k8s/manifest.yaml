@@ -16832,7 +16832,8 @@ spec:
             # prueba Codex sobre gpt-6.2-sol contra el canario y produccion antes de cada cambio
             # de imagen.
             # CONTRACT: dgx.litellm.virtual-key.gate-imagen.v1
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen" }
+            # OWU-165: el chat concede los modelos seleccionables por la allowlist de su key.
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, saldo prepago; limite de la org
             # 1.000 USD/mes en la Console). Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             # `hindsight` (SC-8040): todo su LLM pide `anthropic-haiku-5-5-sin-thinking`.
@@ -18149,7 +18150,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
+          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova,hindsight
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
