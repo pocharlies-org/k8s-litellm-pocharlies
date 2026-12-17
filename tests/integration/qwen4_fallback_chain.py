@@ -22,8 +22,7 @@ from litellm import Router
 from litellm.integrations.custom_logger import CustomLogger
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-GRUPOS = ("qwen4-35b", "qwen4-35b-uncensored", "qwen38-flash-next", "qwen38-flash-next-uncensored",
-          "alibaba-q38-flash")
+GRUPOS = ("qwen4-35b", "qwen4-35b-uncensored", "qwen38-flash-next", "alibaba-q38-flash")
 CAIDO = "http://127.0.0.1:9/v1"  # nadie escucha: Connection refused, como un Service sin endpoints
 
 
@@ -73,8 +72,7 @@ def _router(qwen4_en_pie, residente_saturado):
 
 
 # Lo que estampa `_apply_uncensored_fallback_policy`: disable_fallbacks en toda ruta abliterada.
-SIN_FALLBACK = {"qwen4-35b-uncensored": {"disable_fallbacks": True},
-                "qwen38-flash-next-uncensored": {"disable_fallbacks": True}}
+SIN_FALLBACK = {"qwen4-35b-uncensored": {"disable_fallbacks": True}}
 
 
 async def _pide(router, alias):
@@ -110,7 +108,9 @@ async def main():
     saltos.vistos.clear()
     texto, _ = await _pide(router, "qwen4-35b-uncensored")
     assert texto.startswith("ERROR"), texto
-    assert not saltos.vistos, saltos.vistos
+    # Sin fallback el hook ve el deployment una vez con origen == destino; ningun salto.
+    assert all(o in (None, d) for o, d in saltos.vistos), saltos.vistos
+    assert all(d == "qwen4-35b-uncensored" for _, d in saltos.vistos), saltos.vistos
     print(f"criterio 1: qwen4-35b-uncensored falla visible sin salto ({texto})")
 
     # 2. Qwen4 caido y residente saturado: los dos fallan en casa, nunca Alibaba.

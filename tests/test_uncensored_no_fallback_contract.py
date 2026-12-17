@@ -217,7 +217,7 @@ def test_el_stamp_esta_almbrado_en_el_hook(hook):
 
 # ── DGX-2319: ningun abliterado usa fallback ─────────────────────────────────
 
-def test_qwen4_abliterado_queda_sellado_sin_fallbacks(hook, config):
+def test_qwen4_abliterado_queda_sellado_sin_fallbacks(hook):
     data = {"model": "qwen4-35b-uncensored", "fallbacks": ["alibaba-q38-flash"]}
     assert hook._apply_uncensored_fallback_policy(
         data, "qwen4-35b-uncensored", "qwen4-35b-uncensored"

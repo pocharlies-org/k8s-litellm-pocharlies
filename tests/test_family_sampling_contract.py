@@ -535,9 +535,7 @@ def _qwen4_tras_precall(hook, alias, **cliente):
 @pytest.fixture
 def salto(hook):
     _install_fake_litellm({"qwen4-35b": _dep("openai/qwen4-35b-a3b"),
-                           "qwen4-35b-uncensored": _dep("openai/qwen4-35b-a3b"),
                            "qwen38-flash-next": _dep("openai/qwen38-flash-next"),
-                           "qwen38-flash-next-uncensored": _dep("openai/qwen38-flash-next"),
                            "alibaba-q38-flash": _dep("openai/qwen3.8-flash")})
     return hook
 
