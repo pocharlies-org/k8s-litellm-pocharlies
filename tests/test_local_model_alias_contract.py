@@ -7,6 +7,7 @@ uncensored.
 """
 import ast
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -65,10 +66,13 @@ def test_rewrite_runs_before_the_gates():
 # DGX-2254: el destino sigue al perfil del arbitro (llm-tp -> qwen38, llm-ds -> DeepSeek).
 PURE = {"_local_model_target", "_profile_model_target", "_select_ready_tooling_mode",
         "_ready_tooling_modes", "_component_is_ready", "_publish_resident_context",
-        "_tooling_target_for_compute_mode", "_tooling_uncensored_target"}
+        "_tooling_target_for_compute_mode", "_tooling_uncensored_target",
+        "_reasoning_effort_capabilities", "_merge_catalog_reasoning_capabilities",
+        "_register_catalog_context_endpoint_wrappers"}
 TABLES = {"LOCAL_MODEL_ALIASES", "TOOLING_MODE_TARGETS", "TOOLING_UNCENSORED_MODE_TARGETS",
           "TOOLING_MODE_COMPONENTS", "CORREO_CLASIFICADOR_MODE_TARGETS", "PROFILE_TARGETS",
-          "TOOLING_PROFILE_ALIASES", "TOOLING_UNCENSORED_ALIASES"}
+          "TOOLING_PROFILE_ALIASES", "TOOLING_UNCENSORED_ALIASES",
+          "MODEL_INFO_PATHS", "MODEL_LIST_PATHS"}
 
 
 def _hook_pure(state):
@@ -259,3 +263,79 @@ def test_deepseek_direct_budget_includes_output_reservation():
     for name in ("deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"):
         assert budgets[name]["max_input_tokens"] == 1032192
         assert budgets[name]["max_output_tokens"] == 16384
+
+class _FakeResponse:
+    def __init__(self, content, status_code=200, headers=None, background=None):
+        self.body = content if isinstance(content, bytes) else json.dumps(content).encode()
+        self.status_code = status_code
+        self.headers = headers or {
+            "content-type": "application/json",
+            "content-length": str(len(self.body)),
+        }
+        self.background = background
+
+
+class _FakeRoute:
+    def __init__(self, path, endpoint):
+        self.path = path
+        self.endpoint = endpoint
+        self.dependant = types.SimpleNamespace(call=endpoint)
+
+
+def test_el_catalogo_envuelve_rutas_y_no_se_envuelve_dos_veces(monkeypatch):
+    ns = _hook_pure(LLM_DS)
+    ns["json"] = json
+    ns["log"] = logging.getLogger(__name__)
+    models = yaml.safe_load(_configmap()["config.yaml"])["model_list"]
+
+    async def _models_endpoint():
+        return _FakeResponse({"data": [
+            {"id": "local-flash", "max_input_tokens": 262144, "max_output_tokens": 16384},
+        ]})
+
+    async def _info_endpoint():
+        return {"data": [{"model_name": "local-flash", "model_info": {}}]}
+
+    async def _other_endpoint():
+        return {"unchanged": "local-flash"}
+
+    routes = [
+        _FakeRoute("/v1/models", _models_endpoint),
+        _FakeRoute("/model/info", _info_endpoint),
+        _FakeRoute("/otra", _other_endpoint),
+    ]
+    proxy_server = types.ModuleType("litellm.proxy.proxy_server")
+    proxy_server.app = types.SimpleNamespace(routes=routes)
+    proxy_server.llm_router = types.SimpleNamespace(model_list=models)
+    proxy = types.ModuleType("litellm.proxy")
+    proxy.proxy_server = proxy_server
+    starlette_responses = types.ModuleType("starlette.responses")
+    starlette_responses.Response = _FakeResponse
+    starlette = types.ModuleType("starlette")
+    starlette.responses = starlette_responses
+    for name, module in {
+        "litellm": types.ModuleType("litellm"),
+        "litellm.proxy": proxy,
+        "litellm.proxy.proxy_server": proxy_server,
+        "starlette": starlette,
+        "starlette.responses": starlette_responses,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+    ns["_register_catalog_context_endpoint_wrappers"]()
+    first = routes[0].dependant.call
+    ns["_register_catalog_context_endpoint_wrappers"]()
+    assert routes[0].dependant.call is first
+    assert routes[2].dependant.call is _other_endpoint
+
+    response = asyncio.run(routes[0].dependant.call())
+    row = json.loads(response.body)["data"][0]
+    assert row["max_input_tokens"] == 1032192
+    assert row["max_output_tokens"] == 16384
+    assert row["max_model_len"] == 1048576
+    assert "content-length" not in response.headers
+
+    info = asyncio.run(routes[1].dependant.call())
+    info_row = info["data"][0]
+    assert info_row["model_info"]["max_model_len"] == 1048576
+    assert info_row["model_info"]["max_input_tokens"] == 1032192
