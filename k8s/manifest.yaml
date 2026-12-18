@@ -222,8 +222,10 @@ data:
     # reintento (num_retries 0) y sin sondeo de fondo, porque cada sondeo seria una
     # inferencia de pago. El puente no guarda secreto: reenvia el Authorization que
     # pone este LiteLLM (CLOUDBLUE_LITELLM_KEY, item `litellm` de 1Password) y solo deja
-    # pasar GET /health/liveliness, GET /v1/models y POST /v1/chat/completions; el
-    # resto (p. ej. /key/*) es 403 del propio puente.
+    # pasar GET /health/liveliness, GET /v1/models, POST /v1/chat/completions y POST
+    # /v1/responses; el resto (p. ej. /key/*) es 403 del propio puente, salvo la ruta
+    # de conteo POST /v1/responses/input_tokens, que es 405 para que este LiteLLM
+    # estime el conteo en local (DGX-2301, DGX-2340).
     #
     # GASTO Y TOPES viven en la pasarela de CloudBlue (key daniel-openrouter, 5 USD/dia,
     # DO-32862), no aqui: coste 0 en este model_info para no contarlo dos veces.
@@ -16741,7 +16743,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-478b7973f2f9
+        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17818,7 +17820,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-478b7973f2f9
+        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18152,7 +18154,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-478b7973f2f9
+        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18546,7 +18548,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-478b7973f2f9
+        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
