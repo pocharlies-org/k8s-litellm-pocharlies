@@ -243,6 +243,24 @@ def test_keeper_shape():
             "verbs": ["get", "patch"]} in rules
 
 
+def test_keeper_talks_to_openai_from_the_litellm_egress(monkeypatch):
+    """INFRA-1800: el keeper sale por squid-ovh (IP de casa) a OpenAI y directo a la API de Kubernetes."""
+    import urllib.request
+    pod = next(d for d in _docs(KEEPER) if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    env = {e["name"]: e["value"] for e in pod["containers"][0]["env"] if "value" in e}
+    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("HTTPS_PROXY", "NO_PROXY"):
+        monkeypatch.setenv(name, env[name])
+    assert urllib.request.getproxies()["https"] == "http://squid-ovh.litellm.svc.cluster.local:3128"
+    assert urllib.request.proxy_bypass_environment("kubernetes.default.svc")
+    for host in ("auth.openai.com", "chatgpt.com"):
+        assert not urllib.request.proxy_bypass_environment(host)
+    # Antes de tocar OpenAI, el pod espera a que la NetworkPolicy de squid-ovh lo admita.
+    wait = pod["initContainers"][0]["command"][-1]
+    assert '("squid-ovh.litellm.svc.cluster.local", 3128)' in wait and "sys.exit(1)" in wait
+
+
 # ── keeper, ejecutado ───────────────────────────────────────────────────────
 
 def _jwt(exp):

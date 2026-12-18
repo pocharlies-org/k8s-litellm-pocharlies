@@ -391,6 +391,34 @@ spec:
             runAsUser: 65534
             runAsGroup: 65534
             seccompProfile: { type: RuntimeDefault }
+          # INFRA-1800: la NetworkPolicy de squid-ovh tarda ~12 s en admitir la IP de un pod nuevo
+          # (medido 18-12: Connection refused hasta t+12 s). El keeper no reintenta (backoffLimit 0),
+          # así que un refresh en esa ventana fallaría sin llegar a OpenAI y el token no se renovaría.
+          # Se espera aquí a que squid acepte la conexión; nada sale hacia OpenAI hasta entonces.
+          initContainers:
+            - name: espera-squid
+              image: python:3.12-slim
+              command:
+                - python3
+                - -I
+                - -c
+                - |
+                  import socket, sys, time
+                  for _ in range(45):
+                      try:
+                          socket.create_connection(("squid-ovh.litellm.svc.cluster.local", 3128), 3).close()
+                          sys.exit(0)
+                      except OSError:
+                          time.sleep(2)
+                  print("squid-ovh no acepta conexiones: no se toca OpenAI", file=sys.stderr)
+                  sys.exit(1)
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { memory: 64Mi }
           containers:
             - name: keeper
               image: python:3.12-slim
@@ -399,6 +427,12 @@ spec:
                 - { name: CLOUDBLUE_SEED, value: /cloudblue/auth.json }
                 - { name: SPEEDO_SEED, value: /speedo/auth.json }
                 - { name: CORREO_SEED, value: /correo/auth.json }
+                # INFRA-1800 (Dani 18-12): OpenAI tiene que ver los tokens desde la misma IP que
+                # LiteLLM. Sin proxy, el keeper en sauvage validaba y renovaba con 57.129.17.172.
+                # squid-ovh sale por casa-egress (IP de casa) y, si casa cae, por atlantic (INFRA-1746).
+                # urllib lee estas variables; la API de Kubernetes (.svc) va directa.
+                - { name: HTTPS_PROXY, value: "http://squid-ovh.litellm.svc.cluster.local:3128" }
+                - { name: NO_PROXY, value: "kubernetes.default.svc,.svc,.cluster.local,localhost,127.0.0.1" }
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
