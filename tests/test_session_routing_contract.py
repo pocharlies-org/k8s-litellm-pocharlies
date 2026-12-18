@@ -741,7 +741,7 @@ def test_sticky_alibaba_en_cooldown_se_revincula_a_local(router_mod):
 
 def test_valvula_sin_sticky_reescribe_al_instante(router_mod):
     env = _Env(router_mod, _cfg(sticky=False, instant_reject=True, local_slots=2),
-               inflight=10)
+               inflight=14)
     data = _data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -757,30 +757,31 @@ def test_valvula_por_debajo_de_slots_no_actua(router_mod):
 
 
 def test_valvula_admite_cola_de_hasta_queue_slots(router_mod):
-    """DGX-2319: entre local_slots y local_slots+QUEUE_SLOTS la peticion encola en el residente."""
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=8)
+    """DGX-2319/DGX-2344: entre local_slots y local_slots+12 la peticion encola en el residente."""
+    for inflight in (8, 19):
+        env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=inflight)
+        data = _data()
+        assert env.run(data) is False and data["model"] == RESIDENT
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=20)
     data = _data()
-    assert env.run(data) is False and data["model"] == RESIDENT
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=15)
-    data = _data()
-    assert env.run(data) is False and data["model"] == RESIDENT
+    assert env.run(data) is True and data["model"] == OVERFLOW
 
 
 def test_cola_atascada_solo_desvia_si_ya_hay_queue_slots_esperando(router_mod):
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=7)
+               inflight=3, stuck=True, bound="local", waiting=11)
     data = _company_data()
     assert env.run(data) is False and data["model"] == RESIDENT
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=8)
+               inflight=3, stuck=True, bound="local", waiting=12)
     data = _company_data()
     assert env.run(data) is True and data["model"] == OVERFLOW
 
 
 def test_local_slots_cero_no_admite_cola(router_mod):
-    """local_slots=0 sigue siendo apagado: no se encolan 8 peticiones por detras."""
+    """local_slots=0 sigue siendo apagado: no se encolan 12 peticiones por detras."""
     env = _Env(router_mod, _cfg(instant_reject=True, local_slots=0), inflight=1)
     data = _data()
     assert env.run(data) is True and data["model"] == OVERFLOW
@@ -796,18 +797,18 @@ def test_valvula_no_muda_una_conversacion_con_contexto(router_mod, stuck, inflig
     turnos = [{"role": "user", "content": "hola"}]
     con_contexto = turnos + [{"role": "assistant", "content": "dime"}, {"role": "user", "content": "sigue"}]
     for messages, desborda in ((con_contexto, False), (turnos, True)):
-        env = _Env(router_mod, cfg, inflight=inflight, stuck=stuck, waiting=8 if stuck else None)
+        env = _Env(router_mod, cfg, inflight=inflight, stuck=stuck, waiting=12 if stuck else None)
         data = _data(messages=messages, metadata={"headers": headers})
         assert env.run(data) is desborda, (messages, company, stuck)
         assert data["model"] == (OVERFLOW if desborda else RESIDENT)
         assert env.writes == [(SID, "alibaba" if desborda else "local")]
 
 
-@pytest.mark.parametrize("vivos, umbral", [((0, 1), 23), ((0,), 18), ((1,), 13)])
+@pytest.mark.parametrize("vivos, umbral", [((0, 1), 27), ((0,), 22), ((1,), 17)])
 def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
     """DGX-897: con el panel de techo a 24, Alibaba entra a la suma de los `--max-num-seqs`
     de los servidores que contestan: DGX-1291 (25-10) 15 con los dos (10+5), 10 solo el
-    TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h). DGX-2319 suma 8 de cola admitida."""
+    TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h). DGX-2319 suma cola admitida (12 desde DGX-2344)."""
     up = [router_mod.VLLM_METRICS_URLS[i] for i in vivos]
     for inflight, desborda in ((umbral - 1, False), (umbral, True)):
         env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=inflight, up=up)
@@ -815,10 +816,10 @@ def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
 
 
 def test_el_panel_es_techo_y_sin_lectura_manda_solo(router_mod):
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=10), inflight=18,
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=10), inflight=22,
                up=router_mod.VLLM_METRICS_URLS)
     assert env.run(_data()) is True  # 10 < 24: manda el panel
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=31)
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=35)
     assert env.run(_data()) is False  # sondeo sin dato: el panel, como antes
 
 
@@ -853,7 +854,7 @@ def test_modelos_ajenos_pasan_de_largo(router_mod):
 
 def test_sin_sid_no_hay_sticky_pero_la_valvula_actua(router_mod):
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=1),
-               inflight=9)
+               inflight=13)
     data = {"model": RESIDENT, "metadata": {}}
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -921,7 +922,7 @@ def test_c1_company_con_alibaba_activado_desborda_aunque_instant_reject_este_apa
     SU interruptor y no por instant_reject (que sigue siendo el del resto)."""
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=2,
                                 company={"claude": True, "alibaba": True},
-                                overflow_exempt=NADIE_EXENTO), inflight=10)
+                                overflow_exempt=NADIE_EXENTO), inflight=14)
     data = _company_data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -932,7 +933,7 @@ def test_c1_company_con_alibaba_activado_desborda_aunque_instant_reject_este_apa
 def test_c1_company_sin_campo_company_es_activado(router_mod):
     """Config sin el campo `company` (dashboard viejo): el interruptor cuenta como activado."""
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=2,
-                                overflow_exempt=NADIE_EXENTO), inflight=10)
+                                overflow_exempt=NADIE_EXENTO), inflight=14)
     data = _company_data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -1395,7 +1396,7 @@ def test_cola_de_vllm_atascada_muda_la_sesion(router_mod):
     dos lados (medido el 23-09: 22 % de acierto en Alibaba)."""
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=8)
+               inflight=3, stuck=True, bound="local", waiting=12)
     data = _company_data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -1413,7 +1414,7 @@ def test_cola_sin_dato_fresco_no_desvia(router_mod):
 
 def test_lleno_marca_el_motivo(router_mod):
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=4),
-               inflight=12, bound="local")
+               inflight=16, bound="local")
     data = _data()
     assert env.run(data) is True
     assert data["metadata"]["_session_routing_trigger"] == "lleno"
@@ -1572,14 +1573,14 @@ def test_llave_de_afinidad_forma_rara_es_none(fresh_mod):
 
 
 def test_sin_sid_el_desborde_vincula_por_la_llave_de_afinidad(router_mod):
-    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=2), inflight=10)
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=2), inflight=14)
     data = _conv()
     assert env.run(data) is True
     assert len(env.writes) == 1 and env.writes[0][0].startswith("pfx-") and env.writes[0][1] == "alibaba"
 
 
 def test_con_sid_manda_el_sid(router_mod):
-    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=2), inflight=10)
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=2), inflight=14)
     data = _conv(); data["litellm_trace_id"] = SID
     env.run(data)
     assert env.writes == [(SID, "alibaba")]

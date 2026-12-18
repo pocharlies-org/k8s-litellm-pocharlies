@@ -255,10 +255,10 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
-# DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 8
-# peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
-# solo desvía si ya hay 8 esperando.
-QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "8")))
+# DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 12
+# peticiones en cola (DGX-2344) antes de desbordar a Alibaba; la cola de vLLM
+# atascada solo desvía si ya hay 12 esperando.
+QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "12")))
 PLANES = ("local", "alibaba", "claude")
 
 # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
