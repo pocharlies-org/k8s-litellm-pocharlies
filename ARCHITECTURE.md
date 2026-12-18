@@ -136,7 +136,7 @@ réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no re
 `llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` del modelo local censurado
 va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
-visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (8) peticiones en cola por encima
+visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (12) peticiones en cola por encima
 de `local_slots` antes de desbordar. El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo
 destino (DGX-2277, DGX-2301), y como vLLM no sirve `/v1/responses/input_tokens` (405), el fork cuenta los

@@ -39,7 +39,7 @@ contracts:
       y un error local (5xx/429) sube visible para que el cliente reintente.
       DGX-2319 (17-12-2026, Dani): ninguna variante abliterada usa fallback alguno, tampoco
       local entre abliterados (`qwen4-35b-uncensored -> qwen38-flash-next-uncensored` fuera);
-      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 8) peticiones en cola
+      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 12 desde DGX-2344) peticiones en cola
       por encima de local_slots antes de desbordar, y la cola de vLLM solo desvía con ese
       número esperando.
       ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la

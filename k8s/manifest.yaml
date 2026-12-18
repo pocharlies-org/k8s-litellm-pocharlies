@@ -10632,10 +10632,10 @@ data:
     STICKY_KEY_PREFIX = "session-router:sticky:"
     DEFAULT_LOCAL_SLOTS = 8
     LOCAL_SLOTS_CAP = 64
-    # DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 8
-    # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
-    # solo desvía si ya hay 8 esperando.
-    QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "8")))
+    # DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 12
+    # peticiones en cola (DGX-2344) antes de desbordar a Alibaba; la cola de vLLM
+    # atascada solo desvía si ya hay 12 esperando.
+    QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "12")))
     PLANES = ("local", "alibaba", "claude")
 
     # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
@@ -16743,7 +16743,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
+        config.k8s.e-dani.com/revision: config-ba5fbe139059
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17820,7 +17820,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
+        config.k8s.e-dani.com/revision: config-ba5fbe139059
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18154,7 +18154,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
+        config.k8s.e-dani.com/revision: config-ba5fbe139059
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18548,7 +18548,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-80ce6f3dfdb9
+        config.k8s.e-dani.com/revision: config-ba5fbe139059
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
