@@ -1297,6 +1297,8 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      OWU-165 (2026-12-17), aditivo: la key `open-webui-v3` puede usar los GPT de texto
+      del catálogo de Open WebUI y OpenChat. La allowlist propia de la key limita los modelos.
       SC-8040 (2026-12-16): la key `hindsight` sale de LITELLM_CHATGPT_ALLOWED_KEYS (todo su LLM va a
       Haiku por la key de pago) y el aparcado de cuenta por 429 queda en 30 s para todas las keys.
       Aditivo 2026-12-13: los alias de texto se duplican por perfil (auth.json y cloudblue.json).
@@ -1626,7 +1628,10 @@ contracts:
       exitoso). El modelo se le anade a `models` via /key/update (vive en la
       Postgres de LiteLLM) y el alias a la env LITELLM_UNCENSORED_ALLOWED_KEYS.
       Retirar el alias de la puerta deja el job diario otra vez sin run
-      exitoso.
+      exitoso. 2026-12-17 (DGX-2328): el CronJob pide `local-flash-uncensored`
+      (ya en `models` de la clave), el alias que sigue al modo de los Sparks;
+      con llm-ds qwen38-flash-next-uncensored no existe y el job caia con
+      «Connection error».
   - id: dgx.litellm.virtual-key.claude-cloudblue.v1
     # kind allowlist: la superficie es la key virtual por key_alias, listada en
     # la puerta uncensored del hook (LITELLM_UNCENSORED_ALLOWED_KEYS).
@@ -2514,3 +2519,18 @@ contracts:
       politica; las peticiones sin alias (master key, sondas) se deniegan igual pero dejan
       de entrar, porque no son una key quedose sin cuentas. Quien compare series antes/despues
       de ese deploy descuenta ~200/dia de peticiones sin identificar.'
+  - id: dgx.litellm.model-picker-metadata.v1
+    # kind schema: campos aditivos de model_info que un consumidor externo
+    # (agent-browser-extension) lee de /model/info para pintar su picker.
+    kind: schema
+    value: ui_group
+    role: publisher
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      2026-12-17: additive model_info fields `name`, `ui_group`, `ui_group_order`
+      and `ui_order` on the chat aliases of `model_list`, read by the
+      agent-browser-extension copilot model picker via /model/info to label,
+      group and order models. Only model_info metadata is added; no routing,
+      litellm_params or pricing changes.

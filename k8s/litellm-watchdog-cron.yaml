@@ -197,30 +197,29 @@ spec:
                   # Se comprueba el Service del DEPLOYMENT, que es el que LiteLLM
                   # usa para despachar y el que si publica 8000.
                   #
-                  # Los dos perfiles de computo son exclusivos: uno de los dos
-                  # esta siempre a 0 replicas. Se prueban los DOS y condena solo
-                  # si NINGUNO contesta.
-                  # 26-09-2026: fuera `creative` -> `vllm-qwen38-27b-uncensored`.
-                  # El perfil esta retirado desde el 21-09, el Deployment vive a
-                  # 0 replicas y el hook ya no enruta ahi (ver TOOLING_MODE_TARGETS
-                  # en el manifiesto): sondearlo era ruido. Si el perfil volviera,
-                  # vuelve esta linea con el.
+                  # DGX-2328 (17-12-2026): un residente POR PERFIL de computo, y se
+                  # prueba el del perfil ACTIVO (`effective_mode` de
+                  # comfyui/gpu-arbiter-state). Con `llm-ds` el qwen38 esta a 0 a
+                  # proposito y sondear solo qwen38 daba `caido` cada 10 min desde
+                  # el 16-12. Si el estado del arbitro no se lee, se prueban TODOS
+                  # y solo condena que NINGUNO conteste (el criterio de antes).
+                  # Por residente: el Service del Deployment, el modelo que TIENE
+                  # que publicar (un vLLM arriba con el peso mal montado publica una
+                  # lista rara: el modelo esperado demuestra que esta OPERATIVO), su
+                  # alias en el catalogo de LiteLLM (L2) y el Deployment que se mira
+                  # si no contesta (Recreate en curso o caida; el Role del namespace
+                  # llm los clava por nombre). Medidos: `--served-model-name
+                  # qwen38-flash-next` (29-09) y `deepseek-v4.1-flash` (17-12).
+                  # 26-09-2026: fuera `creative` -> `vllm-qwen38-27b-uncensored`
+                  # (perfil retirado el 21-09; si volviera, vuelve su linea).
                   RESIDENTES = {
-                      "llm-tp":
-                          "http://qwen38-flash-next.llm.svc.cluster.local:8000",
+                      "llm-tp": ("http://qwen38-flash-next.llm.svc.cluster.local:8000",
+                                 "qwen38-flash-next", "qwen38-flash-next",
+                                 "qwen38-flash-next-head"),
+                      "llm-ds": ("http://deepseek-v41-flash.llm.svc.cluster.local:8000",
+                                 "deepseek-v4.1-flash", "deepseek-v41-flash",
+                                 "ds41f-tp3-rank0"),
                   }
-                  # El modelo que el residente TIENE que publicar (medido
-                  # 29-09: `--served-model-name qwen38-flash-next`). L1 no se
-                  # conforma con "contesta y publica algo": un vLLM arriba con
-                  # el peso mal montado puede publicar una lista rara, y el
-                  # modelo esperado es lo que demuestra que esta OPERATIVO.
-                  MODELO_RESIDENTE = "qwen38-flash-next"
-
-                  # Donde vive el Deployment del residente: si L1 no contesta,
-                  # hay que saber si es una caida o un Recreate en curso (ver el
-                  # bloque de arriba). Solo hace falta GET, y solo a ESTE
-                  # Deployment — el Role del namespace llm lo clava por nombre.
-                  DEPLOY_RESIDENTE = ("llm", "qwen38-flash-next-head")
                   # Ventana de credibilidad: la fija el startupProbe del head
                   # (failureThreshold 120 x periodSeconds 30 = 1 h). Fuera de
                   # ella, "esta cargando" deja de ser creible.
@@ -283,6 +282,16 @@ spec:
                                              "data": {"estado": json.dumps(e)}})
                       except Exception as exc:
                           print("[litellm-watchdog] crear estado:", str(exc)[:110])
+
+                  def perfil_activo():
+                      """(effective_mode, cambio de perfil en curso) del arbitro; (None, False) si no se lee."""
+                      try:
+                          d = k8s("GET", "/api/v1/namespaces/comfyui/configmaps/gpu-arbiter-state")
+                          cm = json.loads((d.get("data") or {}).get("compute_mode") or "{}")
+                          return cm.get("effective_mode"), cm.get("phase") == "switching"
+                      except Exception as exc:
+                          print("[litellm-watchdog] perfil activo:", str(exc)[:110])
+                          return None, False
 
                   # --- comprobaciones ------------------------------------------------
                   def pide(path, payload=None, timeout=45, base=BASE, auth=True):
@@ -355,7 +364,10 @@ spec:
                           capa = "L1 residente"
                           vivos = []
                           errores = []
-                          for nombre, base in RESIDENTES.items():
+                          perfil, cambiando = perfil_activo()
+                          probar = ({perfil: RESIDENTES[perfil]}
+                                    if perfil in RESIDENTES else RESIDENTES)
+                          for nombre, (base, _, _, _) in probar.items():
                               try:
                                   d, _ = pide("/v1/models", timeout=15,
                                               base=base, auth=False)
@@ -379,23 +391,26 @@ spec:
                                   errores.append(
                                       "%s: %s" % (nombre, str(exc)[:110]))
                           if not vivos:
-                              # Ningun perfil contesta. Los dos perfiles son
-                              # exclusivos, pero los DOS a 0 replicas SI es un
-                              # fallo: no hay quien sirva.
+                              # No contesta el residente del perfil (o, sin
+                              # perfil leido, ninguno): no hay quien sirva.
                               #
                               # Antes de condenar, mirar el Deployment: con el
                               # residente en Recreate el Service se queda sin
                               # endpoints y esto es el estado NORMAL de la
-                              # ventana de carga, no una caida (29-09-2026).
+                              # ventana de carga, no una caida (29-09-2026). Un
+                              # cambio de perfil en curso (phase switching) es la
+                              # misma ventana de carga (DGX-2328).
+                              rollout = cambiando
                               try:
-                                  dep = k8s("GET",
-                                            "/apis/apps/v1/namespaces/%s"
-                                            "/deployments/%s" % DEPLOY_RESIDENTE)
-                                  deseadas = int((dep.get("spec") or {}).get(
-                                      "replicas", 1) or 1)
-                                  disponibles = int((dep.get("status") or {}).get(
-                                      "availableReplicas", 0) or 0)
-                                  rollout = disponibles < deseadas
+                                  for _, _, _, nombre_dep in probar.values():
+                                      dep = k8s("GET",
+                                                "/apis/apps/v1/namespaces/llm"
+                                                "/deployments/%s" % nombre_dep)
+                                      deseadas = int((dep.get("spec") or {}).get(
+                                          "replicas", 1) or 1)
+                                      disponibles = int((dep.get("status") or {}).get(
+                                          "availableReplicas", 0) or 0)
+                                      rollout = rollout or disponibles < deseadas
                               except Exception as exc:
                                   # Sin esta lectura no se puede afirmar que es
                                   # un rollout: se condena como antes.
@@ -407,19 +422,18 @@ spec:
                           else:
                               publicados = [i for _, ids in vivos for i in ids]
                               modelos = len(publicados)
+                              esperado = RESIDENTES[vivos[0][0]][1]
                               if modelos == 0:
                                   fallos.append(
                                       "residente %s publica CERO modelos"
                                       % vivos[0][0])
-                              elif MODELO_RESIDENTE not in publicados:
+                              elif not any(RESIDENTES[n][1] in ids for n, ids in vivos):
                                   # Arriba pero no OPERATIVO: el motor contesta
                                   # y publica otra cosa. Sin el modelo esperado,
                                   # todo lo que enruta a ese alias va a fallar.
-                                  # Medido 29-09: el residente publica
-                                  # `qwen38-flash-next` (--served-model-name).
                                   fallos.append(
                                       "residente %s NO publica %r (publica: %s)"
-                                      % (vivos[0][0], MODELO_RESIDENTE,
+                                      % (vivos[0][0], esperado,
                                          ", ".join(publicados)[:120]))
 
                       # ── L2. ¿LiteLLM sirve el catalogo con la key? 0 tokens ─────────
@@ -445,10 +459,11 @@ spec:
                               d, latencia = pide("/v1/models", timeout=30)
                               en_catalogo = {str(m.get("id") or "")
                                              for m in (d.get("data") or [])}
-                              if MODELO_RESIDENTE not in en_catalogo:
+                              alias = RESIDENTES[vivos[0][0]][2]
+                              if alias not in en_catalogo:
                                   fallos.append(
                                       "catalogo: LiteLLM no enruta %r (%d modelos)"
-                                      % (MODELO_RESIDENTE, len(en_catalogo)))
+                                      % (alias, len(en_catalogo)))
                           except urllib.error.HTTPError as exc:
                               fallos.append("catalogo: HTTP %d %s"
                                             % (exc.code,
@@ -796,8 +811,9 @@ subjects:
     namespace: litellm
 ---
 # 29-09-2026: lectura minima del Deployment del residente (namespace llm) para
-# distinguir rollout de caida. UN get, sobre UN recurso clavado por nombre. Sin
-# esto el watchdog condenaba cada repin del tuning como si fuera una caida.
+# distinguir rollout de caida. UN get, sobre los recursos clavados por nombre
+# (un head por perfil; DGX-2328 anadio el de `llm-ds`). Sin esto el watchdog
+# condenaba cada repin del tuning como si fuera una caida.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -807,7 +823,7 @@ metadata:
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    resourceNames: ["qwen38-flash-next-head"]
+    resourceNames: ["qwen38-flash-next-head", "ds41f-tp3-rank0"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -820,6 +836,35 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: litellm-watchdog-residente
+subjects:
+  - kind: ServiceAccount
+    name: litellm-watchdog
+    namespace: litellm
+---
+# DGX-2328: el perfil de computo activo (que residente se prueba). Solo GET, y solo
+# este ConfigMap: lo escribe el arbitro del dashboard, nadie mas.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: litellm-watchdog-perfil
+  namespace: comfyui
+  labels: { app: litellm-watchdog }
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["gpu-arbiter-state"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: litellm-watchdog-perfil
+  namespace: comfyui
+  labels: { app: litellm-watchdog }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: litellm-watchdog-perfil
 subjects:
   - kind: ServiceAccount
     name: litellm-watchdog
