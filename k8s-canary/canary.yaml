@@ -192,7 +192,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
