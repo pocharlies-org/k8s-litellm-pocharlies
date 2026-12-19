@@ -201,14 +201,17 @@ data:
     # ── DGX-1826 (25-11-2026, Dani): modelos de la pasarela LiteLLM de CloudBlue ──
     #
     # Los cuatro alias de la virtual key `daniel-openrouter` de la pasarela de
-    # CloudBlue (https://litellm.com.int.zone, DO-32862), publicados aqui para que el
-    # Paseo de mac-cb (key `claude-cloudblue`, proveedor «Claude · cuenta del plugin»)
-    # los liste y los use por este LiteLLM. Al otro lado los tres primeros van hoy a
-    # openrouter/deepseek/deepseek-v4.1-flash-1017 (el alias `deepseek-v4.1-flash-1017`
-    # se retiro el 15-12, DGX-2249). El cuarto, `deepseek-v4.1-flash-1214`
-    # (DO-33428, 15-12-2026, litellm-gateway PR #65), va a
-    # openrouter/deepseek/deepseek-v4.1-flash-1214: ZDR fp8, con tope de despliegue de
-    # 18 USD/dia en la pasarela.
+    # CloudBlue (https://litellm.com.int.zone, DO-32862), publicados aqui para el Claude
+    # Code de mac-cb: la key `claude-cloudblue` los tiene en su lista de modelos.
+    # A que modelo va cada alias lo decide la pasarela (litellm-gateway de CloudBlue,
+    # fuera de este repo) y cambia sin aviso. El 19-12-2026 (DGX-2355):
+    #   deepseek-v4-flash-0731      -> flash-openrouter                    -> openrouter/deepseek/deepseek-v4.1-flash-1214
+    #   deepseek-v4-flash-0731-loc  -> flash-loc-openrouter                -> openrouter/deepseek/deepseek-v4.1-flash-1017
+    #   deepseek-v4.1-flash         -> deepseek-v4.1-flash-openrouter      -> openrouter/deepseek/deepseek-v4.1-flash-1214
+    #   deepseek-v4.1-flash-1214    -> deepseek-v4.1-flash-1214-openrouter -> openrouter/deepseek/deepseek-v4.1-flash-1214
+    # (el 1214 es ZDR fp8, DO-33428, litellm-gateway PR #65). Para verlo hoy: la
+    # respuesta de la pasarela por el puente trae el deployment en `x-litellm-model-id`
+    # y el modelo en `x-litellm-model-name`.
     #
     # CAMINO: este pod -> tailnet -> 100.125.62.10:8720 (mac-cb; su tailscaled corre en
     # userspace-networking y entrega la conexion al 127.0.0.1:8720 del Mac) -> puente
@@ -227,13 +230,16 @@ data:
     # de conteo POST /v1/responses/input_tokens, que es 405 para que este LiteLLM
     # estime el conteo en local (DGX-2301, DGX-2340).
     #
-    # GASTO Y TOPES viven en la pasarela de CloudBlue (key daniel-openrouter, 5 USD/dia,
-    # DO-32862), no aqui: coste 0 en este model_info para no contarlo dos veces.
+    # GASTO Y TOPES viven en la pasarela de CloudBlue, no aqui: coste 0 en este model_info
+    # para no contarlo dos veces. La key daniel-openrouter tiene un tope de 50 USD
+    # (`x-litellm-key-max-budget`, 19-12-2026) y cada deployment el suyo diario (18 USD/dia
+    # el del 1214, DO-33428). Pasado el de un deployment, la pasarela responde 429
+    # «crossed budget» hasta el dia siguiente (`flash-openrouter`, 18-12-2026).
     # Nombres de MODELO, no de capacidad: ningun conjunto del hook (CAPABILITY_CHAINS,
     # SWAPPABLE_ALIASES, THINKING_TIERS, RESIDENT_FAMILY) los nombra, asi que no se
     # reescriben ni se desvian; y no chocan con los `alibaba-dsv4*` (otro nombre).
-    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v2 — renombrar un alias rompe el
-    # Paseo de mac-cb (~/.paseo/config.json): moverlo en el mismo cambio.
+    # CONTRACT: dgx.litellm.model-alias.cloudblue-gateway.v2 — renombrar un alias rompe la
+    # key `claude-cloudblue` (su lista de modelos en LiteLLM): actualizarla en el mismo cambio.
     - model_name: deepseek-v4-flash-0731
       litellm_params:
         model: openai/deepseek-v4-flash-0731
@@ -16752,7 +16758,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41b281af2435
+        config.k8s.e-dani.com/revision: config-9d21e743f064
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17828,7 +17834,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41b281af2435
+        config.k8s.e-dani.com/revision: config-9d21e743f064
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18162,7 +18168,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41b281af2435
+        config.k8s.e-dani.com/revision: config-9d21e743f064
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18556,7 +18562,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41b281af2435
+        config.k8s.e-dani.com/revision: config-9d21e743f064
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

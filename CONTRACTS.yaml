@@ -2444,6 +2444,10 @@ contracts:
       MIGRATE 2026-12-16 (SC-8113): el consumidor Paseo de mac-cb ya no existe (Paseo
       desinstalado de mac-cb); se queda la key claude-cloudblue como consumidor nominal. Los
       alias y su forma no cambian.
+      MIGRATE 2026-12-19 (DGX-2355): el comentario del manifest (y su `# CONTRACT:`) deja de
+      nombrar el Paseo de mac-cb: renombrar un alias se mueve en la lista de modelos de la
+      key claude-cloudblue. Lleva el mapa alias -> deployment -> modelo de la pasarela del
+      19-12, que lo decide CloudBlue y no este repo. Los alias y su forma no cambian.
   - id: dgx.litellm.openrouter-account-upstream.v1
     kind: http-route
     value: /admin/openrouter-account
