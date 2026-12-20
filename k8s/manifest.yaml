@@ -16779,7 +16779,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17855,7 +17855,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18189,7 +18189,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18583,7 +18583,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
