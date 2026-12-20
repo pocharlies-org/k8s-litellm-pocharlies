@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 023eab8fc86ca9cb
+        gate.k8s.e-dani.com/render: 3e8ffc140dd4629b
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -68,7 +68,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -184,7 +184,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
