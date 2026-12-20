@@ -8242,6 +8242,29 @@ data:
             return True
         return False
 
+    # ── Retry-After del rechazo por max_parallel_requests (DGX-2372, 20-12-2026) ──
+    #
+    # Con el semaforo lleno LiteLLM levanta RateLimitError 429 SIN cabeceras.
+    # Codex 0.177 no reintenta un 429 sin `Retry-After` (RetryPolicy::ServerDirected
+    # sin consejo del servidor muere en el acto); OpenCode reintenta con su propio
+    # techo. Solo lleva cabecera el 429 de cola (rate_limit_type
+    # concurrent_requests): una cuota agotada o un cooldown no se arreglan repitiendo.
+    CONCURRENT_REQUESTS_RETRY_AFTER_SECONDS = "15"
+
+    def _apply_concurrent_retry_after(exc):
+        """Pone Retry-After en el 429 de cola por max_parallel_requests; nunca lanza."""
+        try:
+            if getattr(exc, "rate_limit_type", None) != "concurrent_requests":
+                return False
+            headers = dict(getattr(exc, "headers", None) or {})
+            if any(k.lower() == "retry-after" for k in headers):
+                return False
+            headers["Retry-After"] = CONCURRENT_REQUESTS_RETRY_AFTER_SECONDS
+            exc.headers = headers
+            return True
+        except Exception:
+            return False
+
     def _is_structured_output(data):
         """La peticion exige una forma de salida (json_schema / json_object)."""
         rf = data.get("response_format")
@@ -10244,6 +10267,7 @@ data:
                 # Jamas rompe el flujo de error: si algo falla aqui, el cliente se
                 # queda con lo que habria dado sin este hook (el viejo mensaje).
                 log.debug("error-body reconstruct error: %s", e)
+            _apply_concurrent_retry_after(original_exception)
             return None
 
         async def async_post_call_success_deployment_hook(
@@ -16758,7 +16782,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9d21e743f064
+        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17834,7 +17858,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9d21e743f064
+        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18168,7 +18192,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9d21e743f064
+        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18562,7 +18586,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9d21e743f064
+        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
