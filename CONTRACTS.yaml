@@ -328,6 +328,11 @@ contracts:
       sesion nueva puede recibir 429 en vez de hacer cola detras de las 4/3 por pod.
       Clave y valor del pin sin cambios.
 
+      DGX-2381 (2026-12-20): el parche del fork (pocharlies-org/litellm#20) devuelve el semaforo
+      a ENCOLA FIFO: el excedente espera en una cola asyncio cancelable en vez de recibir 429.
+      El pin lo recoge en el mismo dia; tests/integration/semaphore_queue_contract.py declara
+      ENCOLA de nuevo. Clave y valor del pin sin cambios.
+
       DGX-1147 (2026-10-20, Dani): la familia residente NUNCA aparca en el Router
       (`cooldown_time: 0` y `allowed_fails_policy` a 1e9 en cada tipo de excepcion, ancla
       `&resident_never_cools`: cuatro `-tpN`, `correo-clasificador` y los perfiles
