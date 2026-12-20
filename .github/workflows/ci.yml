@@ -78,7 +78,7 @@ jobs:
       - name: Router real + Valkey real, dos pods
         run: tests/integration/run_alibaba_account_affinity.sh
       # SC-2917: contrato de caracterizacion del tope max_parallel_requests — fija la semantica
-      # DECLARADA por imagen (hoy RECHAZA, regresion SC-2917; ENCOLA era con v1.100.0, DGX-874).
+      # DECLARADA por imagen (hoy ENCOLA: parche del fork DGX-2381; RECHAZA con v1.105.1-codex era la regresion SC-2917).
       # Rojo si un bump cambia la semantica sin declararla o pinea una imagen sin medir.
       - name: Semaforo del tope de peticiones (integration)
         run: tests/integration/run_semaphore_queue_contract.sh

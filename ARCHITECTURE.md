@@ -109,7 +109,7 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 | `plan-gateway` (`plan_gateway.py`, ASGI puro sobre uvicorn + httpx de la imagen del proxy) | DGX-621 | media del Token Plan (imagen, vídeo, voz): LiteLLM no soporta ahí el vídeo asíncrono ni TTS/ASR nativos del plan Team, y `pass_through_endpoints` no reparte ni reintenta ni registra por cuenta. **Excepción razonada** a «proxies a medida»: allowlist de 4 rutas, ~300 líneas, sin estado | un proxy general, un mapa de tareas en Valkey, una fórmula de elección propia |
 | Python 3.12 | CI (`.github/requirements/litellm-contracts.txt`, dependencias bloqueadas) | suite de contratos | — |
 | `dev/session_router.py` | repo | enrutador de sesión/afinidad (hook del proxy) | lógica en el cliente |
-| `orca_limits.py` (inline en `litellm-config`) | SC-7587 | topes de concurrencia de Orca con concesiones en Valkey | `max_parallel_requests` (por pod y por deployment, rechaza) |
+| `orca_limits.py` (inline en `litellm-config`) | SC-7587 | topes de concurrencia de Orca con concesiones en Valkey | `max_parallel_requests` (por pod y por deployment, encola FIFO) |
 
 ## 4. Componentes compartidos
 
@@ -152,15 +152,16 @@ vLLM las devuelve como `custom_tool_call`. Las herramientas `function` no se toc
 y el resto de residentes que admiten gramática (Infernix `qwen4-35b`) conservan la petición original; el
 catálogo sigue anunciando la herramienta nativa, y las herramientas custom sin gramática no cambian.
 
-**Semántica del tope `max_parallel_requests` (SC-2917, medido 23-10-2026):** con la imagen pineada hoy
-(`v1.105.1-codex-e1cfa8cbd5`) el excedente sobre el tope **rechaza con 429 en el acto**; con el pin anterior
-(`ghcr.io/berriai/litellm:v1.100.0`) **encolaba FIFO** (DGX-874, en vivo el 20-09). El cambio vino con el bump
-DGX-1035 (17-10): `MaxParallelRequestsLimit.acquire` levanta `RateLimitError` y no hay control que restaure la
-espera ni en v1.105.1 ni en el main de upstream. Los topes 4/3 por pod de Dani presuponen ENCOLAR; hoy
-RECHAZA y así está **declarado** en `tests/integration/semaphore_queue_contract.py` — contrato de
-caracterización que mide con el Router real de la imagen pineada en cada PR y deja el CI rojo si un bump
-cambia la semántica sin declararla (una sola semántica declarada, no una tabla por tag: DGX-1779). El parche del fork que restaura la espera (historia
-de SC-2917, dictamen del arquitecto 23-10) cambiará la declaración a ENCOLA en su propio PR.
+**Semántica del tope `max_parallel_requests` (SC-2917 + DGX-2381):** el excedente sobre el tope
+**encola FIFO** y espera hueco, como con `ghcr.io/berriai/litellm:v1.100.0` (DGX-874, en vivo el 20-09) y
+como presuponen los topes 4/3 por pod del residente. Entre el bump DGX-1035 (17-10) y el parche del fork
+(DGX-2381, PR `pocharlies-org/litellm#20`, 20-12-2026) `MaxParallelRequestsLimit.acquire` levantaba
+`RateLimitError` (429 en el acto, regresión SC-2917 que tumbó al clasificador el 23-10); el fork ahora
+devuelve al llamador a una cola `asyncio` FIFO y cancelable (`litellm/router_utils/client_initalization_utils.py`,
+llamada con `await` desde `litellm/router_rust/invoke/slots.py`). Está **declarado** ENCOLA en
+`tests/integration/semaphore_queue_contract.py` — contrato de caracterización que mide con el Router real de la
+imagen pineada en cada PR y deja el CI rojo si un bump cambia la semántica sin declararla (una sola semántica
+declarada, no una tabla por tag: DGX-1779).
 
 ## 6. Tests y validaciones
 

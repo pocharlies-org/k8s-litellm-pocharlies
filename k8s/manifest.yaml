@@ -431,11 +431,11 @@ data:
     # 2026-08-20: max_parallel_requests 6 -> 32 en los dos alias directos de
     # DeepSeek, y 4 -> 32 en el pool de capacidad de mas abajo. ESTE era el 429.
     #
-    # max_parallel_requests NO ENCOLA. Cuando el contador en vuelo de la
-    # deployment pasa del tope, LiteLLM levanta RateLimitError (HTTP 429) en el
-    # acto. (SC-2917, medido 23-10: vuelve a ser verdad en la imagen pineada
-    # v1.105.1-codex; encolaba con v1.100.0 — ver el bloque del residente y
-    # tests/integration/semaphore_queue_contract.py. Lo que los topes presuponen es ENCOLAR.)
+    # max_parallel_requests ENCOLA desde el parche del fork (DGX-2381
+    # litellm#20): el excedente sobre el tope espera hueco FIFO. Era lo que los
+    # topes presuponen; entre el bump DGX-1035 y el parche levantaba 429 en el
+    # acto (SC-2917, medido 23-10 en v1.105.1-codex; v1.100.0 encolaba —
+    # ver el bloque del residente y tests/integration/semaphore_queue_contract.py).
     # vLLM si encola: mas alla de MAX_NUM_SEQS las peticiones esperan en su
     # waiting queue, no se rechazan. Poner el tope del proxy a la altura de los
     # slots de EJECUCION del motor convertia "espera dos segundos" en "429 too
@@ -489,16 +489,13 @@ data:
     #
     # Semantica VERIFICADA en vivo (20-09, tras desplegar #98, sobre el pin de
     # entonces — ghcr v1.100.0): el `max_parallel_requests` NO rechaza — ENCOLA.
-    # OJO (SC-2917, medido 23-10-2026): en la imagen pineada HOY
-    # (v1.105.1-codex-e1cfa8cbd5, bump DGX-1035 del 17-10) esto NO es cierto:
-    # `MaxParallelRequestsLimit.acquire` levanta 429 en el acto ("already has
-    # ... requests in flight" — el rechazo que tumbo al clasificador el 23-10).
-    # Medido con el Router real de cada imagen en
-    # tests/integration/semaphore_queue_contract.py: v1.100.0 ENCOLA,
-    # v1.105.1-codex RECHAZA. El contrato de caracterizacion fija la semantica
-    # declarada por imagen (hoy RECHAZA, regresion SC-2917); el parche del fork
-    # que restaura la espera la cambiara a ENCOLA. Lo de abajo describe la
-    # semantica QUE SE QUIERE (y la que tenia v1.100.0). Este LiteLLM lo implementaba
+    # Entre el bump DGX-1035 (17-10) y el parche del fork (DGX-2381,
+    # litellm#20) `MaxParallelRequestsLimit.acquire` levantaba 429 en el acto
+    # ("already has ... requests in flight" — el rechazo que tumbo al
+    # clasificador el 23-10, SC-2917). El parche devuelve la cola FIFO; el
+    # contrato tests/integration/semaphore_queue_contract.py declara ENCOLA y
+    # mide el Router real de cada imagen pineada. Lo de abajo describe la
+    # semantica que hay y que los topes presuponen. Este LiteLLM lo implementaba
     # como un semaphore asyncio por deployment y por POD (router.py:
     # `_get_client(client_type="max_parallel_requests")` + `async with`), y sin
     # Redis el tope es 8 por replica: 16 efectivos entre las dos. El hook del
@@ -545,9 +542,9 @@ data:
         # 4 por pod son 8 por entrada. Antes, 16 por entrada y nunca se llenaba, así que un cliente podía
         # acaparar el residente (16 ranuras). Lo que pase ESPERA aquí (encola, no rechaza; su espera no cuenta
         # para `timeout`) y es FIFO: la prioridad por key solo la ordena la cola del vLLM. ROLLBACK: 8.
-        # SC-2917 (23-10): con la imagen pineada actual (v1.105.1-codex) el excedente NO espera: 429 en el
-        # acto (medido en tests/integration/semaphore_queue_contract.py, que lo fija como semantica
-        # declarada). ENCOLAR es lo que este tope presupone; el parche del fork (SC-2917) lo restaura.
+        # SC-2917 (23-10): desde el bump DGX-1035 el excedente no esperaba (429 en el acto); el parche
+        # del fork (DGX-2381, litellm#20) restaura la cola FIFO, que es lo que este tope presupone y lo
+        # que declara tests/integration/semaphore_queue_contract.py.
         # 14-10-2026 (DGX-897, Dani): 4 -> 8 por pod = 16 entre las dos réplicas, el `--max-num-seqs` del TP=2.
         # 18-10-2026 (DGX-955h, Dani): 8 -> 4 por pod = 8, el `--max-num-seqs` del TP=2 tras medir la
         # saturación de prefill (x2,8 de 8 a 16 secuencias). Los gemelos TP=1 lo pisan a 3 (5, su
@@ -16782,7 +16779,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16839,7 +16836,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -17858,7 +17855,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17885,7 +17882,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
           command:
             - python
             - -m
@@ -18192,7 +18189,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18266,7 +18263,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -18586,7 +18583,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18635,7 +18632,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
         command:
         - python
         - -m
