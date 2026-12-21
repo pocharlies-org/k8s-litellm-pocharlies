@@ -204,10 +204,11 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
+      (litellm-valkey, db de REDIS_URL); valor "k2" | "k3" (sufijo del
       model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
-      = user_api_key_hash (sha256).
+      aditivo; "k1", info@e-dani.com, retirada el 21-12-2026, DGX-2398 — los
+      pines viejos con "k1" mudan solos al no tener deployment sano); SET NX =
+      gana el primero. <api-key-hash> = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
       STICKY_TTL_ALIBABA_SECONDS (1 h) y keepalive (`EXPIRE`) en cada acierto: el
@@ -442,7 +443,7 @@ contracts:
       metadata["session_id"] que las indexa (pisando el id inestable que
       manda el cliente) y monta la Valkey sobre el DualCache del Router
       (ensure_affinity_redis), sin lo cual el pin vive solo por pod.
-      Valkey litellm-valkey db 0; valor {"model_id": "<grupo>-k1|<grupo>-k2"}
+      Valkey litellm-valkey db 0; valor {"model_id": "<grupo>-k2|<grupo>-k3"}
       — ids explicitos y estables del manifiesto, vigentes por
       test_alibaba_extra_keys_affinity_contract; TTL =
       deployment_affinity_ttl_seconds (3600 s de inactividad, renovado en
@@ -450,8 +451,8 @@ contracts:
       (inertes): el hook los sube a order 1 en memoria SOLO si
       DASHSCOPE_API_KEY_2 existe (ensure_alibaba_accounts_active); sin la key
       el hook RETIRA los -k2 del Router y no estampa sid (la afinidad corre
-      antes que el filtro de order: un pin nacido en un cooldown del -k1
-      atrapaba la sesion en un -k2 sin key, 401 en bucle). Si el hook no
+      antes que el filtro de order: un pin nacido en un cooldown de una cuenta
+      atrapaba la sesion en la otra sin key, 401 en bucle). Si el hook no
       carga, el order: 2 del YAML es la inercia.
       La Valkey (litellm-valkey) lleva la MISMA afinidad que el proxy: el
       claim se paga en cada peticion y el RTT del overlay entre nodos es
@@ -461,7 +462,7 @@ contracts:
       hoy solo ubuntu) y nace una celda OVH con su propia Valkey
       (`litellm-valkey-ovh`, misma afinidad que `litellm-ovh`); la clave no se
       comparte entre celdas. Valor, Service y puerto no cambian. El minimo de
-      orders se calcula solo entre declarados, por eso el -k1 declara 1.
+      orders se calcula solo entre declarados.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config
@@ -2113,6 +2114,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-21 (DGX-2398): retirada la cuenta 1 (info@e-dani.com) — sus doce
+      `-k1` y su ExternalSecret/env `DASHSCOPE_API_KEY` salen del manifiesto;
+      los doce grupos quedan con `-k2` y `-k3` y los tres precios no cambian.
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -2314,8 +2318,8 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
-      2026-11-27, DGX-1912, aditivo). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k2|k3` (k2 la cuenta por defecto; k3 desde
+      2026-11-27, DGX-1912, aditivo; k1 retirada el 21-12-2026, DGX-2398). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
       desconocido, 400), sin ella prueba las cuentas disponibles en el orden del sorteo y devuelve

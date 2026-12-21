@@ -136,7 +136,7 @@ async def phase_move(pod):
         _, ok = await _call(router, "alibaba-q38-max", MOVE_SID, MOVE_KEY, pod, out)
         assert not ok, "el 429 provocado tenia que fallar"
         moved, ok = await _call(router, "alibaba-q38-max", MOVE_SID, MOVE_KEY, pod, out)
-        other = _acct(moved)  # con tres cuentas, la que sortee preferred_account entre las sanas
+        other = _acct(moved)  # con dos cuentas, la otra es la unica sana
         assert ok and other and other != home, f"no se mudo: {moved}"
         # La cuenta vieja se recupera (fin del cooldown, respuesta sana otra vez).
         broken["litellm_params"]["mock_response"] = "ok"
@@ -196,7 +196,7 @@ def phase_check():
     assert groups == esperado, f"grupos observados {sorted(groups ^ esperado)}"
     assert len(pods) >= 2
     # Una cuenta por sufijo `-kN` declarado en el manifiesto: reparto parejo,
-    # 0,2 deja margen al hash para el pool actual de tres cuentas.
+    # 0,2 deja margen al hash para el pool actual de dos cuentas.
     cuentas = {str(m["model_info"]["id"]).rpartition("-")[2] for m in model_list
                if str(m["model_name"]).startswith("alibaba-")}
     assert len(accounts) == len(cuentas), f"cuentas observadas {sorted(accounts)} de {sorted(cuentas)}"
