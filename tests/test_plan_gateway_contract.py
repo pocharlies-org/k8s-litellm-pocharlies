@@ -206,7 +206,6 @@ def gw(tmp_path, monkeypatch):
             monkeypatch.delenv(k)
     monkeypatch.setenv("DASHSCOPE_API_KEY_2", "sk-k2")
     monkeypatch.setenv("DASHSCOPE_API_KEY_3", "sk-k3")
-    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     monkeypatch.setenv("PLAN_GATEWAY_TOKEN_STUDIO", "tok-studio")
     monkeypatch.setenv("PLAN_GATEWAY_TOKEN_OMNIVOICE", "tok-omni")
     mod = _cargar(tmp_path, monkeypatch)

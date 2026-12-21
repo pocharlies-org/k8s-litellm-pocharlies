@@ -448,18 +448,18 @@ def test_externalsecret_y_env_optional(docs):
     assert es["spec"]["data"] == [
         {"secretKey": "DASHSCOPE_API_KEY_2",
          "remoteRef": {"key": "alibaba-model-studio-2/password"}}], \
-        "recurso propio y aislado: un campo que falte no puede romper la key 1"
+        "recurso propio y aislado: un campo que falte no puede romper las demas keys"
     dep = next(d for d in docs if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
     envs = {e["name"]: e for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
     ref = envs["DASHSCOPE_API_KEY_2"]["valueFrom"]["secretKeyRef"]
     assert ref == {"name": "litellm-alibaba-2", "key": "DASHSCOPE_API_KEY_2", "optional": True}, \
-        "sin Secret el env no existe y el -k2 queda inerte/401, nunca toca la key 1"
+        "sin Secret el env no existe y el -k2 queda inerte/401, nunca toca la otra key"
     es3 = next(d for d in docs
                if d.get("kind") == "ExternalSecret"
                and d["metadata"]["name"] == "litellm-alibaba-3")
     assert es3["spec"]["secretStoreRef"]["name"] == "onepassword-connect"
     assert [x["secretKey"] for x in es3["spec"]["data"]] == ["DASHSCOPE_API_KEY_3"], \
-        "recurso propio y aislado: un campo que falte no puede romper las keys 1 y 2"
+        "recurso propio y aislado: un campo que falte no puede romper la key 2"
     ref3 = envs["DASHSCOPE_API_KEY_3"]["valueFrom"]["secretKeyRef"]
     assert ref3 == {"name": "litellm-alibaba-3", "key": "DASHSCOPE_API_KEY_3", "optional": True}
     assert "DASHSCOPE_API_KEY" not in envs, "la cuenta 1 (info@e-dani.com) ya no tiene env"

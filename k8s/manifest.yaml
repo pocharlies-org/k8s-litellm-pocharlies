@@ -12747,7 +12747,7 @@ data:
     #
     # Espejo de `alibaba_account_filter` con estado PROPIO: otra familia de claves,
     # otros pesos y otro TTL. No se cruzan nunca — la misma sid puede vivir en la
-    # cuenta k1 de Alibaba y en el backend tp2 del residente, y los dos pines se
+    # una cuenta de Alibaba y en el backend tp2 del residente, y los dos pines se
     # leen y se escriben por separado:
     #   - clave   `resident_backend_pin:v1:<api-key-hash>:<sid>` -> "tpN"
     #   - pesos   `SESSION_ROUTER_RESIDENT_WEIGHTS` (env), NO `alibaba_account_weights`
@@ -16104,14 +16104,14 @@ spec:
       remoteRef: { key: litellm/XAI_OAUTH_AUTH_JSON }
 ---
 ## Cuenta 2 del Token Plan de Alibaba Model Studio (me@e-dani.com, 26-09-2026).
-## Cada grupo `alibaba-*` tiene DOS deployments: este Secret alimenta el segundo
-## (`DASHSCOPE_API_KEY_2`). El reparto NO es round-robin: es afinidad por cuenta
+## Cada grupo `alibaba-*` tiene DOS deployments (`-k2` y `-k3`): este Secret
+## alimenta el `-k2` (`DASHSCOPE_API_KEY_2`). El reparto NO es round-robin: es afinidad por cuenta
 ## y sesion (session_router.alibaba_account_filter), porque el cache de contexto de
 ## Model Studio es POR CUENTA y partir una conversacion entre cuentas pagaria el
 ## prefijo entero en cada salto.
 ##
-## PRECIOS: los `-k2` heredan por espejo el prorrateo del pack de la cuenta 1
-## (dgx.litellm.alibaba-pack-pricing.v1). Si el plan de la cuenta 2 se paga
+## PRECIOS: los `-k2` heredan por espejo el prorrateo del pack original (cuenta 1,
+## retirada el 21-12-2026, DGX-2398) (dgx.litellm.alibaba-pack-pricing.v1). Si el plan de la cuenta 2 se paga
 ## distinto, revisar los tres campos de precio de los doce `-k2`.
 ##
 ## RECURSO PROPIO, no una entrada mas en `litellm-secrets`: un campo que falte en

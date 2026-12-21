@@ -2783,7 +2783,7 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
 #
 # Espejo de `alibaba_account_filter` con estado PROPIO: otra familia de claves,
 # otros pesos y otro TTL. No se cruzan nunca — la misma sid puede vivir en la
-# cuenta k1 de Alibaba y en el backend tp2 del residente, y los dos pines se
+# una cuenta de Alibaba y en el backend tp2 del residente, y los dos pines se
 # leen y se escriben por separado:
 #   - clave   `resident_backend_pin:v1:<api-key-hash>:<sid>` -> "tpN"
 #   - pesos   `SESSION_ROUTER_RESIDENT_WEIGHTS` (env), NO `alibaba_account_weights`
