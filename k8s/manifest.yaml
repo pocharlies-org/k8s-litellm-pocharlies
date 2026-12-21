@@ -6974,6 +6974,25 @@ data:
                            else [{"type": "text", "text": nota}] + content)
         return True
 
+    # ── Párrafo de identidad del modelo de Claude Code (21-12-2026, DGX-2395) ────
+    # Claude Code mete a ~800 tokens del principio del system «This iteration of Claude
+    # is Claude Fable 5, …» en unas sesiones del residente sí y en otras no (medido el
+    # 21-12: 109 con él, 25 sin él, también en la misma mesa). Parte en dos el prefijo
+    # común: una sesión del grupo pequeño reusaba 512 tokens donde la otra reusa ~8k de
+    # system+tools. Para un modelo que no es Claude el párrafo además es falso. Se quita
+    # solo hacia modelos que no son de Anthropic; a Claude le llega intacto.
+    MODEL_IDENTITY_RE = re.compile(r"\n\nThis iteration of Claude is [^\n]*")
+
+    def _strip_model_identity(data):
+        """Quita el párrafo de identidad de Claude del system. True si quitó algo."""
+        quitado = False
+        for obj, key in _system_texts(data):
+            limpio = MODEL_IDENTITY_RE.sub("", obj[key])
+            if limpio != obj[key]:
+                obj[key] = limpio
+                quitado = True
+        return quitado
+
     def _key_tooling_fallbacks(user_api_key_dict):
         """Destinos extra de `tooling` que tiene ESTA key (vacío para casi todas)."""
         return tuple(KEY_TOOLING_FALLBACKS.get(_resolve_key_label(user_api_key_dict), ()))
@@ -9465,6 +9484,9 @@ data:
             local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
             if local_abstract:
                 requested_model = data["model"] = await _local_model_target(local_abstract)
+            # El párrafo de identidad de Claude parte el prefijo común del residente (DGX-2395).
+            if not str(requested_model).startswith(("claude-", "anthropic")):
+                _strip_model_identity(data)
             _default_thinking_off(data, _resolve_key_label(user_api_key_dict))
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
@@ -16786,7 +16808,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
+        config.k8s.e-dani.com/revision: config-5e0bdd88b086
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17862,7 +17884,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
+        config.k8s.e-dani.com/revision: config-5e0bdd88b086
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18196,7 +18218,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
+        config.k8s.e-dani.com/revision: config-5e0bdd88b086
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18590,7 +18612,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
+        config.k8s.e-dani.com/revision: config-5e0bdd88b086
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

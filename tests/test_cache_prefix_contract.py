@@ -227,3 +227,44 @@ def test_el_hook_mueve_la_ruta_tras_quitar_la_facturacion():
     i = src.index("    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):")
     cuerpo = src[i:i + 800]
     assert cuerpo.index("_strip_billing_header(data)") < cuerpo.index("_move_memory_dir(data)")
+
+
+# ── DGX-2395: el párrafo de identidad de Claude parte el prefijo común ───────
+IDENTITY = {"_strip_model_identity", "_system_texts", "MODEL_IDENTITY_RE"}
+PARRAFO = ("\n\nThis iteration of Claude is Claude Fable 5, the first model in Anthropic's new Claude 5 "
+           "family. If the person asks, Claude can direct them to https://www.anthropic.com/news.")
+
+
+def test_con_y_sin_parrafo_de_identidad_queda_el_mismo_system():
+    import re as re_mod
+    m = _load(IDENTITY, {"re": re_mod})
+    base = "You are an interactive agent.\n\nRespect privacy."
+    con = {"system": [{"type": "text", "text": "You are a Claude agent"},
+                      {"type": "text", "text": base.replace("\n\nRespect", PARRAFO + "\n\nRespect")}]}
+    sin = {"system": [{"type": "text", "text": "You are a Claude agent"}, {"type": "text", "text": base}]}
+    assert m._strip_model_identity(con) is True
+    assert m._strip_model_identity(sin) is False
+    assert con == sin
+
+
+def test_identidad_en_formato_openai_y_sin_tocar_lo_demas():
+    import copy
+    import re as re_mod
+    m = _load(IDENTITY, {"re": re_mod})
+    data = {"messages": [{"role": "system", "content": "sistema" + PARRAFO + "\n\nresto"},
+                         {"role": "user", "content": "This iteration of Claude is lo que dice el usuario"}]}
+    assert m._strip_model_identity(data) is True
+    assert data["messages"][0]["content"] == "sistema\n\nresto"
+    assert data["messages"][1]["content"] == "This iteration of Claude is lo que dice el usuario"
+    intacta = {"system": "sin parrafo", "messages": []}
+    antes = copy.deepcopy(intacta)
+    assert m._strip_model_identity(intacta) is False and intacta == antes
+
+
+def test_el_hook_solo_quita_la_identidad_hacia_modelos_que_no_son_claude():
+    src = _hook_source()
+    i = src.index("    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):")
+    cuerpo = src[i:i + 1600]
+    resolucion = cuerpo.index("await _local_model_target(local_abstract)")
+    guarda = cuerpo.index('if not str(requested_model).startswith(("claude-", "anthropic")):')
+    assert resolucion < guarda < cuerpo.index("_strip_model_identity(data)")
