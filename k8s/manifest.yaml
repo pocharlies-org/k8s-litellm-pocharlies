@@ -891,6 +891,13 @@ data:
           # DGX-2318: vLLM 0.35 rechaza `type: custom` con `format: grammar`: el hook por
           # deployment las manda como texto libre a este residente (y solo a este).
           supports_custom_tool_grammar: false
+          # DGX-2390: Claude Code mete cada herramienta que carga ToolSearch en `tools` (con
+          # `defer_loading: true`) y la plantilla de DeepSeek pinta `tools` en el system, al
+          # principio: el turno tras un ToolSearch fallaba la caché el 83 % (medido 20-12,
+          # solo ~512 tokens reusados). `emulate` (deferred_tool_emulation.py de LiteLLM) deja
+          # fuera las diferidas, pone una `CallLoadedTool` fija al final y el esquema de cada
+          # cargada en su `tool_result`: `tools` no cambia en toda la sesión.
+          deferred_tools: emulate
           supported_reasoning_efforts: [none, low, medium, xhigh]
           reasoning_effort_levels: [none, low, medium, xhigh]
           disable_background_health_check: true
@@ -16779,7 +16786,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
+        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17855,7 +17862,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
+        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18189,7 +18196,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
+        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18583,7 +18590,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e4fe97aeaee2
+        config.k8s.e-dani.com/revision: config-f1bf43b79a6c
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
