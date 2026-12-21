@@ -123,8 +123,7 @@ def test_tokens_por_consumidor_en_forma_connect():
            _doc("Deployment", "plan-gateway")["spec"]["template"]["spec"]["containers"][0]["env"]}
     for name in got:
         assert env[name]["valueFrom"]["secretKeyRef"]["name"] == "plan-gateway-tokens"
-    # las tres keys del plan: los mismos Secrets que el proxy
-    assert env["DASHSCOPE_API_KEY"]["valueFrom"]["secretKeyRef"]["name"] == "litellm-alibaba"
+    # las dos keys del plan: los mismos Secrets que el proxy
     assert env["DASHSCOPE_API_KEY_2"]["valueFrom"]["secretKeyRef"]["name"] == "litellm-alibaba-2"
     assert env["DASHSCOPE_API_KEY_3"]["valueFrom"]["secretKeyRef"]["name"] == "litellm-alibaba-3"
 
@@ -205,17 +204,17 @@ def gw(tmp_path, monkeypatch):
     for k in list(__import__("os").environ):
         if k.startswith("PLAN_GATEWAY_TOKEN_"):
             monkeypatch.delenv(k)
-    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-k1")
     monkeypatch.setenv("DASHSCOPE_API_KEY_2", "sk-k2")
-    monkeypatch.delenv("DASHSCOPE_API_KEY_3", raising=False)
+    monkeypatch.setenv("DASHSCOPE_API_KEY_3", "sk-k3")
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     monkeypatch.setenv("PLAN_GATEWAY_TOKEN_STUDIO", "tok-studio")
     monkeypatch.setenv("PLAN_GATEWAY_TOKEN_OMNIVOICE", "tok-omni")
     mod = _cargar(tmp_path, monkeypatch)
-    mod.draw_first = "k1"
+    mod.draw_first = "k2"
     mod.real_draw = mod.session_router.draw_account
 
     async def draw(accounts):
-        assert sorted(accounts) == ["k1", "k2"]
+        assert sorted(accounts) == ["k2", "k3"]
         return mod.draw_first
 
     monkeypatch.setattr(mod.session_router, "draw_account", draw)
@@ -290,12 +289,12 @@ def test_cada_consumidor_su_token_y_el_caller_es_su_nombre(gw, capsys):
 def test_headers_se_reponen_se_descartan_y_pasan(gw):
     up = Upstream(lambda r, n: reply_json(200, {}))
     call(gw, up, "POST", VIDEO, content=b'{"model":"happyhorse-1.1-t2v"}', headers={
-        **STUDIO, "X-Plan-Account": "k2", "X-DashScope-Async": "enable", "X-DashScope-SSE": "disable",
+        **STUDIO, "X-Plan-Account": "k3", "X-DashScope-Async": "enable", "X-DashScope-SSE": "disable",
         "Content-Type": "application/json", "Connection": "x-secreto", "X-Secreto": "no", "Keep-Alive": "1",
         "TE": "trailers",
     })
     [req] = up.seen
-    assert req.headers["authorization"] == "Bearer sk-k1"      # repuesta con la key de la cuenta
+    assert req.headers["authorization"] == "Bearer sk-k2"      # repuesta con la key de la cuenta
     assert "x-plan-account" not in req.headers                  # en un POST se descarta
     assert req.headers["x-dashscope-async"] == "enable" and req.headers["x-dashscope-sse"] == "disable"
     assert req.headers["content-type"] == "application/json"
@@ -347,11 +346,11 @@ def test_c4_429_un_reintento_a_la_otra_cuenta(gw, capsys):
                   else reply_json(200, {"output": "ok"}))
     r = call(gw, up, "POST", MEDIA, content=b'{"model":"wan2.7-image"}')
     assert r.status_code == 200 and r.json() == {"output": "ok"}
-    assert r.headers["x-plan-account"] == "k2"
-    assert up.accounts == ["k1", "k2"]
+    assert r.headers["x-plan-account"] == "k3"
+    assert up.accounts == ["k2", "k3"]
     rows = ledger(capsys)
     assert [(x["attempt"], x["account"], x["status"], x["quota_error"]) for x in rows] == [
-        (1, "k1", 429, True), (2, "k2", 200, False)]
+        (1, "k2", 429, True), (2, "k3", 200, False)]
 
 
 def test_c4_200_con_cuota_agotada_en_el_body_tambien_reintenta(gw, capsys):
@@ -359,21 +358,21 @@ def test_c4_200_con_cuota_agotada_en_el_body_tambien_reintenta(gw, capsys):
     for cuerpo in cuerpos:
         up = Upstream(lambda r, n, c=cuerpo: reply_json(200, c) if n == 1 else reply_json(200, {"ok": 1}))
         r = call(gw, up, "POST", TTS)
-        assert r.json() == {"ok": 1} and r.headers["x-plan-account"] == "k2" and up.accounts == ["k1", "k2"]
+        assert r.json() == {"ok": 1} and r.headers["x-plan-account"] == "k3" and up.accounts == ["k2", "k3"]
     assert [x["quota_error"] for x in ledger(capsys)] == [True, False, True, False]
 
 
 def test_c4_el_sorteo_manda_la_primera_cuenta(gw):
-    gw.draw_first = "k2"
+    gw.draw_first = "k3"
     up = Upstream(lambda r, n: reply_json(429, {}) if n == 1 else reply_json(200, {}))
-    assert call(gw, up, "POST", MEDIA).headers["x-plan-account"] == "k1"
-    assert up.accounts == ["k2", "k1"]
+    assert call(gw, up, "POST", MEDIA).headers["x-plan-account"] == "k2"
+    assert up.accounts == ["k3", "k2"]
 
 
 def test_c4_error_de_conexion_antes_de_enviar_reintenta(gw, capsys):
     up = Upstream(lambda r, n: httpx.ConnectError("sin ruta") if n == 1 else reply_json(200, {"ok": 1}))
     r = call(gw, up, "POST", VIDEO)
-    assert r.status_code == 200 and r.headers["x-plan-account"] == "k2" and up.accounts == ["k1", "k2"]
+    assert r.status_code == 200 and r.headers["x-plan-account"] == "k3" and up.accounts == ["k2", "k3"]
     rows = ledger(capsys)
     assert rows[0]["status"] is None and rows[0]["error"] == "ConnectError" and rows[1]["status"] == 200
 
@@ -381,8 +380,8 @@ def test_c4_error_de_conexion_antes_de_enviar_reintenta(gw, capsys):
 def test_c4_read_timeout_en_post_no_reintenta(gw, capsys):
     up = Upstream(lambda r, n: httpx.ReadTimeout("lento"))
     r = call(gw, up, "POST", VIDEO)
-    assert r.status_code == 504 and r.headers["x-plan-account"] == "k1"
-    assert up.accounts == ["k1"], "la tarea pudo crearse y cobrarse: nunca un segundo POST"
+    assert r.status_code == 504 and r.headers["x-plan-account"] == "k2"
+    assert up.accounts == ["k2"], "la tarea pudo crearse y cobrarse: nunca un segundo POST"
     assert len(ledger(capsys)) == 1
 
 
@@ -392,25 +391,25 @@ def test_c4_fallan_las_dos_se_devuelve_la_ultima_respuesta_tal_cual(gw):
                   else reply_json(429, ultimo, headers={"x-extra": "2"}))
     r = call(gw, up, "POST", MEDIA)
     assert r.status_code == 429 and r.json() == ultimo and r.headers["x-extra"] == "2"
-    assert r.headers["x-plan-account"] == "k2" and up.accounts == ["k1", "k2"]
+    assert r.headers["x-plan-account"] == "k3" and up.accounts == ["k2", "k3"]
 
 
 def test_c4_si_la_segunda_ni_responde_sale_la_ultima_respuesta_real(gw):
     up = Upstream(lambda r, n: reply_json(429, {"code": "Throttling"}) if n == 1 else httpx.ConnectError("x"))
     r = call(gw, up, "POST", MEDIA)
-    assert r.status_code == 429 and r.json() == {"code": "Throttling"} and r.headers["x-plan-account"] == "k1"
+    assert r.status_code == 429 and r.json() == {"code": "Throttling"} and r.headers["x-plan-account"] == "k2"
 
 
 def test_c4_dos_conexiones_caidas_502_visible(gw):
     up = Upstream(lambda r, n: httpx.ConnectError("x"))
     r = call(gw, up, "POST", MEDIA)
-    assert r.status_code == 502 and r.json() == {"error": "upstream_unreachable"} and up.accounts == ["k1", "k2"]
+    assert r.status_code == 502 and r.json() == {"error": "upstream_unreachable"} and up.accounts == ["k2", "k3"]
 
 
 def test_c4_un_5xx_o_un_400_normal_no_se_reintenta(gw):
     for status in (400, 500, 503):
         up = Upstream(lambda r, n, s=status: reply_json(s, {"code": "InvalidParameter"}))
-        assert call(gw, up, "POST", MEDIA).status_code == status and up.accounts == ["k1"]
+        assert call(gw, up, "POST", MEDIA).status_code == status and up.accounts == ["k2"]
 
 
 def test_c4_respuesta_no_json_va_en_streaming_sin_bufferizar_ni_reintentar(gw):
@@ -418,20 +417,20 @@ def test_c4_respuesta_no_json_va_en_streaming_sin_bufferizar_ni_reintentar(gw):
     up = Upstream(lambda r, n: reply(200, ctype="audio/wav", chunks=wav, headers={"x-request-id": "q"}))
     r = call(gw, up, "POST", TTS)
     assert r.content == b"".join(wav) and r.headers["content-type"] == "audio/wav"
-    assert r.headers["x-request-id"] == "q" and r.headers["x-plan-account"] == "k1" and up.accounts == ["k1"]
+    assert r.headers["x-request-id"] == "q" and r.headers["x-plan-account"] == "k2" and up.accounts == ["k2"]
 
 
 def test_c4_una_cuenta_sin_key_no_se_sortea_ni_se_reintenta_en_ella(gw, monkeypatch):
-    monkeypatch.delenv("DASHSCOPE_API_KEY_2")
+    monkeypatch.delenv("DASHSCOPE_API_KEY_3")
 
     async def draw(accounts):
-        assert accounts == ["k1"]
-        return "k1"
+        assert accounts == ["k2"]
+        return "k2"
 
     monkeypatch.setattr(gw.session_router, "draw_account", draw)
     up = Upstream(lambda r, n: reply_json(429, {}))
-    assert call(gw, up, "POST", MEDIA).status_code == 429 and up.accounts == ["k1"]
-    monkeypatch.delenv("DASHSCOPE_API_KEY")
+    assert call(gw, up, "POST", MEDIA).status_code == 429 and up.accounts == ["k2"]
+    monkeypatch.delenv("DASHSCOPE_API_KEY_2")
     assert call(gw, up, "POST", MEDIA).status_code == 503
 
 
@@ -440,12 +439,12 @@ def test_el_sorteo_real_de_session_router_reparte_por_los_pesos(gw, monkeypatch)
     monkeypatch.setattr(gw.session_router, "draw_account", gw.real_draw)
 
     async def pesos():
-        return {"k1": 0.0, "k2": 1.0}
+        return {"k2": 0.0, "k3": 1.0}
 
     monkeypatch.setattr(gw.session_router, "_account_weights", pesos)
     up = Upstream(lambda r, n: reply_json(200, {}))
     for _ in range(12):
-        assert call(gw, up, "POST", MEDIA).headers["x-plan-account"] == "k2"
+        assert call(gw, up, "POST", MEDIA).headers["x-plan-account"] == "k3"
 
 
 # --------------------------------------------------------------------------- tareas sin estado
@@ -453,30 +452,30 @@ def test_el_sorteo_real_de_session_router_reparte_por_los_pesos(gw, monkeypatch)
 
 def test_tarea_con_cabecera_va_a_esa_cuenta_y_solo_a_esa(gw):
     up = Upstream(lambda r, n: reply_json(404, {"code": "InvalidParameter"}) if n == 1 else reply_json(200, {}))
-    r = call(gw, up, "GET", "/api/v1/tasks/abc-123", headers={**STUDIO, "X-Plan-Account": "k2"})
-    assert up.accounts == ["k2"] and r.status_code == 404 and r.headers["x-plan-account"] == "k2"
+    r = call(gw, up, "GET", "/api/v1/tasks/abc-123", headers={**STUDIO, "X-Plan-Account": "k3"})
+    assert up.accounts == ["k3"] and r.status_code == 404 and r.headers["x-plan-account"] == "k3"
     assert str(up.seen[0].url) == gw.UPSTREAM_BASE + "/api/v1/tasks/abc-123"
     assert call(gw, up, "GET", "/api/v1/tasks/abc", headers={**STUDIO, "X-Plan-Account": "k9"}).status_code == 400
 
 
 def test_tarea_sin_cabecera_prueba_las_dos_y_devuelve_la_que_la_conoce(gw, capsys):
-    gw.draw_first = "k2"
+    gw.draw_first = "k3"
     up = Upstream(lambda r, n: reply_json(404, {"code": "InvalidParameter", "message": "task not found"})
                   if n == 1 else reply_json(200, {"output": {"task_status": "RUNNING"}}))
     r = call(gw, up, "GET", "/api/v1/tasks/abc")
-    assert r.status_code == 200 and r.headers["x-plan-account"] == "k1"
-    assert up.accounts == ["k2", "k1"]          # orden del sorteo
+    assert r.status_code == 200 and r.headers["x-plan-account"] == "k2"
+    assert up.accounts == ["k3", "k2"]          # orden del sorteo
     assert [x["attempt"] for x in ledger(capsys)] == [1, 2]
     up = Upstream(lambda r, n: reply_json(200, {"ok": 1}))
-    assert call(gw, up, "GET", "/api/v1/tasks/abc").headers["x-plan-account"] == "k2" and up.accounts == ["k2"]
+    assert call(gw, up, "GET", "/api/v1/tasks/abc").headers["x-plan-account"] == "k3" and up.accounts == ["k3"]
     # el 404 de «tarea desconocida» puede no ser JSON: tambien prueba la otra cuenta
     up = Upstream(lambda r, n: reply(404, b"not found", ctype="text/plain") if n == 1 else reply_json(200, {}))
     r = call(gw, up, "GET", "/api/v1/tasks/abc")
-    assert r.status_code == 200 and up.accounts == ["k2", "k1"]
+    assert r.status_code == 200 and up.accounts == ["k3", "k2"]
     # ...y si la segunda ni responde, sale la respuesta real de la primera (bufferizada)
     up = Upstream(lambda r, n: reply(404, b"not found", ctype="text/plain") if n == 1 else httpx.ConnectError("x"))
     r = call(gw, up, "GET", "/api/v1/tasks/abc")
-    assert r.status_code == 404 and r.content == b"not found" and r.headers["x-plan-account"] == "k2"
+    assert r.status_code == 404 and r.content == b"not found" and r.headers["x-plan-account"] == "k3"
 
 
 # --------------------------------------------------------------------------- C5 ledger
@@ -494,8 +493,8 @@ def test_c5_ledger_una_linea_json_por_intento_con_todos_los_campos(gw, capsys):
                              "status", "quota_error", "ms"]
         assert row["caller"] == "studio" and row["method"] == "POST" and row["path"] == VIDEO
         assert row["model"] == "happyhorse-1.1-t2v" and isinstance(row["ms"], int)
-    assert [r["attempt"] for r in rows] == [1, 2] and [r["account"] for r in rows] == ["k1", "k2"]
-    assert "sk-k1" not in out and "tok-studio" not in out
+    assert [r["attempt"] for r in rows] == [1, 2] and [r["account"] for r in rows] == ["k2", "k3"]
+    assert "sk-k2" not in out and "tok-studio" not in out
 
 
 # --------------------------------------------------------------------------- lifespan

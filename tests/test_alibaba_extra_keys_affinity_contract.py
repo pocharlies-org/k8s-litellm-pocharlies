@@ -9,10 +9,11 @@ alimenta el `session_id` propio (el del cliente no es estable).
 
 Que vigila este contrato:
 
-  1. Forma: cada grupo `alibaba-*` tiene exactamente TRES deployments; el `-k2`
-     usa DASHSCOPE_API_KEY_2 y el `-k3` DASHSCOPE_API_KEY_3, y los dos llevan
-     `order: 2` (inertes hasta la activacion: failover puro, no reparto); ids
-     estables `<grupo>-k1/-k2/-k3`; los flags de capacidad y los precios del
+  1. Forma: cada grupo `alibaba-*` tiene exactamente DOS deployments (la cuenta 1,
+     info@e-dani.com, se retiro el 21-12-2026, DGX-2398); el `-k2` usa
+     DASHSCOPE_API_KEY_2 y el `-k3` DASHSCOPE_API_KEY_3, y los dos llevan
+     `order: 2`; ids estables `<grupo>-k2/-k3`; los flags de capacidad y los
+     precios del
      pack van ESPEJADOS (un twin desincronizado es el riesgo del patron).
   2. router_settings: el session_affinity NATIVO por grupo esta retirado
      (28-09-2026); la afinidad es por cuenta — ver
@@ -121,40 +122,37 @@ RECETA_OFICIAL_QWEN38 = ["none", "low", "medium", "xhigh"]
 
 @pytest.mark.parametrize("grupo", ["alibaba-q38-max", "alibaba-q38-flash"])
 def test_el_menu_de_effort_de_los_qwen38_es_la_receta_oficial(deployments_by_group, grupo):
-    """Ni un nivel mas: la escalera anunciada es la que honra el proveedor (k1, k2 y k3)."""
+    """Ni un nivel mas: la escalera anunciada es la que honra el proveedor (k2 y k3)."""
     for k, dep in enumerate(deployments_by_group[grupo]):
         assert (dep.get("model_info") or {}).get("supported_reasoning_efforts") == \
             RECETA_OFICIAL_QWEN38, f"{grupo}-k{k + 1}"
 
 
-def test_tres_deployments_por_grupo_y_espejo_exacto(deployments_by_group):
+def test_dos_deployments_por_grupo_y_espejo_exacto(deployments_by_group):
     for g in GROUPS:
         deps = deployments_by_group[g]
-        assert len(deps) == 3, f"{g}: se esperan 3 deployments (cuentas 1, 2 y 3), hay {len(deps)}"
-        k1, *extra = deps
+        assert len(deps) == 2, f"{g}: se esperan 2 deployments (cuentas 2 y 3), hay {len(deps)}"
+        k2, *extra = deps
         for kn in extra:
             for p in MIRRORED_LITELLM_PARAMS:
-                assert k1["litellm_params"].get(p) == kn["litellm_params"].get(p), (g, p)
+                assert k2["litellm_params"].get(p) == kn["litellm_params"].get(p), (g, p)
             for f in MIRRORED_MODEL_INFO:
-                assert k1["model_info"].get(f) == kn["model_info"].get(f), (g, f)
+                assert k2["model_info"].get(f) == kn["model_info"].get(f), (g, f)
 
 
 def test_cada_cuenta_su_key(deployments_by_group):
     for g in GROUPS:
-        k1, k2, k3 = deployments_by_group[g]
-        assert k1["litellm_params"]["api_key"] == "os.environ/DASHSCOPE_API_KEY", g
+        k2, k3 = deployments_by_group[g]
         assert k2["litellm_params"]["api_key"] == "os.environ/DASHSCOPE_API_KEY_2", g
         assert k3["litellm_params"]["api_key"] == "os.environ/DASHSCOPE_API_KEY_3", g
 
 
-def test_k2_inerte_hasta_activacion_order2(deployments_by_group):
-    """`order: 2` = failover puro — PERO el minimo se calcula SOLO entre los
-    orders DECLARADOS (medido en la v1.100.0 pineada: sin order en el k1 el
-    unico order del grupo era el 2 y el reparto se iba 20/20 al -k2). Por eso
-    el -k1 declara `order: 1` explicitamente."""
+def test_k2_y_k3_nacen_order2(deployments_by_group):
+    """`order: 2` en las dos cuentas que quedan: el minimo se calcula SOLO
+    entre los orders DECLARADOS, asi que 2 y 2 entran al reparto; el hook lo
+    sube a 1 en memoria cuando la key existe."""
     for g in GROUPS:
-        k1, k2, k3 = deployments_by_group[g]
-        assert k1["litellm_params"].get("order") == 1, f"{g}: k1 DEBE declarar order: 1 (el minimo solo mira orders declarados)"
+        k2, k3 = deployments_by_group[g]
         assert k2["litellm_params"].get("order") == 2, f"{g}: k2 debe nacer con order: 2"
         assert k3["litellm_params"].get("order") == 2, f"{g}: k3 debe nacer con order: 2"
 
@@ -165,9 +163,9 @@ def test_ids_de_deployments_estables_y_unicos(deployments_by_group):
     vistos = set()
     for g in GROUPS:
         deps = deployments_by_group[g]
-        assert [d["model_info"]["id"] for d in deps] == [f"{g}-k1", f"{g}-k2", f"{g}-k3"], g
+        assert [d["model_info"]["id"] for d in deps] == [f"{g}-k2", f"{g}-k3"], g
         vistos |= {d["model_info"]["id"] for d in deps}
-    assert len(vistos) == 3 * len(GROUPS)
+    assert len(vistos) == 2 * len(GROUPS)
 
 
 @pytest.mark.parametrize("n", [2, 3])
@@ -211,8 +209,8 @@ def _cuenta2_por_defecto(monkeypatch):
 
 
 def test_con_una_sola_cuenta_no_estampa_ni_pinea(router_mod, monkeypatch):
-    """Sin keys extra no hay sid: el filtro de afinidad corre ANTES que el de order
-    y un pin nacido en un cooldown del -k1 atrapaba la sesion en un -kN."""
+    """Sin keys de cuenta no hay sid: el filtro de afinidad corre ANTES que el de
+    order y un pin nacido en un cooldown atrapaba la sesion en un -kN."""
     monkeypatch.delenv("DASHSCOPE_API_KEY_2", raising=False)
     monkeypatch.delenv("DASHSCOPE_API_KEY_3", raising=False)
     router_mod.ensure_affinity_redis = lambda: None
@@ -223,7 +221,7 @@ def test_con_una_sola_cuenta_no_estampa_ni_pinea(router_mod, monkeypatch):
 
 
 def test_con_solo_la_cuenta3_tambien_estampa(router_mod, monkeypatch):
-    """k1 + k3 sin k2 siguen siendo dos cuentas: la sesion necesita su pin."""
+    """Con la key de la cuenta 3 presente el hook estampa el sid."""
     monkeypatch.delenv("DASHSCOPE_API_KEY_2", raising=False)
     monkeypatch.setenv("DASHSCOPE_API_KEY_3", "sk-tercera-cuenta")
     router_mod.ensure_affinity_redis = lambda: None
@@ -310,9 +308,6 @@ class _RouterFalso:
     def __init__(self):
         self.model_list = [
             {"model_name": "alibaba-q36-flash",
-             "litellm_params": {"model": "openai/qwen3.6-flash", "order": 1},
-             "model_info": {"id": "alibaba-q36-flash-k1"}},
-            {"model_name": "alibaba-q36-flash",
              "litellm_params": {"model": "openai/qwen3.6-flash", "order": 2},
              "model_info": {"id": "alibaba-q36-flash-k2"}},
             {"model_name": "alibaba-q36-flash",
@@ -348,7 +343,7 @@ def test_sin_keys_los_kn_se_retiran_del_router(router_mod, monkeypatch):
     router_mod._alibaba_accounts_checked = False
     router_mod.ensure_alibaba_accounts_active()
     ids = [d["model_info"]["id"] for d in router.model_list]
-    assert ids == ["alibaba-q36-flash-k1"], "sin key, un -kN no puede quedar cargado (trampa de afinidad -> 401)"
+    assert ids == [], "sin key, un -kN no puede quedar cargado (trampa de afinidad -> 401)"
 
 
 def test_cada_cuenta_se_activa_solo_con_su_key(router_mod, monkeypatch):
@@ -359,8 +354,8 @@ def test_cada_cuenta_se_activa_solo_con_su_key(router_mod, monkeypatch):
     router_mod._alibaba_accounts_checked = False
     router_mod.ensure_alibaba_accounts_active()
     ids = [d["model_info"]["id"] for d in router.model_list]
-    assert ids == ["alibaba-q36-flash-k1", "alibaba-q36-flash-k2"], "sin key 3, el -k3 se retira y el -k2 se queda"
-    assert router.model_list[1]["litellm_params"]["order"] == 1, "con key, el -k2 entra al reparto"
+    assert ids == ["alibaba-q36-flash-k2"], "sin key 3, el -k3 se retira y el -k2 se queda"
+    assert router.model_list[0]["litellm_params"]["order"] == 1, "con key, el -k2 entra al reparto"
 
 
 def test_con_las_dos_keys_el_hook_activa_k2_y_k3(router_mod, monkeypatch):
@@ -370,12 +365,12 @@ def test_con_las_dos_keys_el_hook_activa_k2_y_k3(router_mod, monkeypatch):
     monkeypatch.setenv("DASHSCOPE_API_KEY_3", "sk-tercera-cuenta")
     router_mod._alibaba_accounts_checked = False
     router_mod.ensure_alibaba_accounts_active()
-    assert [d["litellm_params"]["order"] for d in router.model_list] == [1, 1, 1], \
-        "con key, -k2 y -k3 entran al reparto y el -k1 no se toca"
+    assert [d["litellm_params"]["order"] for d in router.model_list] == [1, 1], \
+        "con key, -k2 y -k3 entran al reparto"
     # una-sola-vez: una segunda llamada no vuelve a iterar (ni a loggear)
-    router.model_list[2]["litellm_params"]["order"] = 99
+    router.model_list[1]["litellm_params"]["order"] = 99
     router_mod.ensure_alibaba_accounts_active()
-    assert router.model_list[2]["litellm_params"]["order"] == 99, "la guarda de una-sola-vez no re-ejecuta"
+    assert router.model_list[1]["litellm_params"]["order"] == 99, "la guarda de una-sola-vez no re-ejecuta"
 
 
 def test_tier_afinidad_anclado_al_mismo_nodo_que_litellm(docs):
@@ -440,9 +435,13 @@ def test_strip_llama_el_stamp_fuera_del_gate_routed(strip_src):
 
 def test_externalsecret_y_env_optional(docs):
     """28-09-2026: item 1Password `alibaba-model-studio-2` sembrado (cuenta 2,
-    me@e-dani.com) y gate DGX-444 retirado. El ES es recurso propio y aislado,
-    y el env del Deployment sigue `optional: true` (si el Secret faltara el pod
-    arranca y el `-k2` queda inerte, nunca toca la key 1)."""
+    me@e-dani.com). El ES es recurso propio y aislado, y el env del Deployment
+    sigue `optional: true`: si el Secret faltara el pod arranca y el `-k2`
+    queda inerte. La cuenta 1 (info@e-dani.com) se retiro el 21-12-2026
+    (DGX-2398): ni su ExternalSecret ni su env existen."""
+    assert not [d for d in docs if d.get("kind") == "ExternalSecret"
+                and d["metadata"]["name"] == "litellm-alibaba"], \
+        "la cuenta 1 (info@e-dani.com) ya no tiene ExternalSecret"
     es = next(d for d in docs
               if d.get("kind") == "ExternalSecret"
               and d["metadata"]["name"] == "litellm-alibaba-2")
@@ -463,3 +462,4 @@ def test_externalsecret_y_env_optional(docs):
         "recurso propio y aislado: un campo que falte no puede romper las keys 1 y 2"
     ref3 = envs["DASHSCOPE_API_KEY_3"]["valueFrom"]["secretKeyRef"]
     assert ref3 == {"name": "litellm-alibaba-3", "key": "DASHSCOPE_API_KEY_3", "optional": True}
+    assert "DASHSCOPE_API_KEY" not in envs, "la cuenta 1 (info@e-dani.com) ya no tiene env"

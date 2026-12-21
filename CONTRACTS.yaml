@@ -204,10 +204,11 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
+      (litellm-valkey, db de REDIS_URL); valor "k2" | "k3" (sufijo del
       model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
-      = user_api_key_hash (sha256).
+      aditivo; "k1", info@e-dani.com, retirada el 21-12-2026, DGX-2398 — los
+      pines viejos con "k1" mudan solos al no tener deployment sano); SET NX =
+      gana el primero. <api-key-hash> = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
       STICKY_TTL_ALIBABA_SECONDS (1 h) y keepalive (`EXPIRE`) en cada acierto: el
@@ -2113,6 +2114,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-21 (DGX-2398): retirada la cuenta 1 (info@e-dani.com) — sus doce
+      `-k1` y su ExternalSecret/env `DASHSCOPE_API_KEY` salen del manifiesto;
+      los doce grupos quedan con `-k2` y `-k3` y los tres precios no cambian.
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la

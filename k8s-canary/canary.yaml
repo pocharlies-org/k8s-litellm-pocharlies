@@ -165,12 +165,6 @@ spec:
             secretKeyRef:
               name: litellm-secrets
               key: CLOUDBLUE_LITELLM_KEY
-        - name: DASHSCOPE_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba
-              key: DASHSCOPE_API_KEY
-              optional: true
         - name: DASHSCOPE_API_KEY_2
           valueFrom:
             secretKeyRef:

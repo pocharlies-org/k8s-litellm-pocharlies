@@ -23,7 +23,7 @@ work = pathlib.Path(tempfile.mkdtemp())
 (work / "session_router.py").write_text(cm["litellm-config"]["session_router.py"])
 sys.path.insert(0, str(work))
 os.environ["PLAN_GATEWAY_TOKEN_STUDIO"] = "tok"
-os.environ["DASHSCOPE_API_KEY"] = "sk"
+os.environ["DASHSCOPE_API_KEY_2"] = "sk"
 
 import plan_gateway  # noqa: E402
 
