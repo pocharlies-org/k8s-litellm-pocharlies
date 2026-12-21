@@ -2150,3 +2150,20 @@ def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
 def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
     bloque = strip_src[strip_src.index("_sr_state = await _compute_mode_state()"):]
     assert bloque.index("session_router.use_valve_profile(_sr_state)") < bloque.index("apply_session_routing(")
+
+
+def test_codex_se_liga_por_su_ventana_y_trae_contexto(router_mod):
+    # DGX-2403: Codex (Responses) no manda id de sesión y LiteLLM le inventa un litellm_trace_id por petición;
+    # su conversación va en x-codex-window-id y su contexto en `input`, no en `messages`.
+    data = {"litellm_trace_id": "aleatorio-por-peticion",
+            "proxy_server_request": {"headers": {"x-codex-window-id": "01a288c4-b41b-7123-b5de-4a5ada72cc35:3"}},
+            "input": [{"type": "message", "role": "user", "content": "hola"},
+                      {"type": "function_call", "name": "shell", "arguments": "{}"},
+                      {"type": "function_call_output", "output": "ok"}]}
+    assert router_mod._session_id(data) == "01a288c4-b41b-7123-b5de-4a5ada72cc35"
+    assert router_mod._has_context(data)
+    assert not router_mod._has_context({"input": [{"type": "message", "role": "user", "content": "hola"}]})
+    assert not router_mod._has_context({"input": "texto suelto"})
+    # Lo de siempre no cambia: sin la cabecera manda el trace id, y messages con asistente es contexto.
+    assert router_mod._session_id({"litellm_trace_id": SID}) == SID
+    assert router_mod._has_context({"messages": [{"role": "user"}, {"role": "assistant"}]})
