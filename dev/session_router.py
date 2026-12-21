@@ -666,7 +666,14 @@ def _session_id(data):
     litellm_pre_call_utils usa para litellm_trace_id (x-claude-code-session-id
     nativo del CLI 2.1.x, x-litellm-session-id, metadata.user_id
     `_session_<uuid>`). Verificado en el pod: add_litellm_data_to_request corre
-    ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe."""
+    ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe.
+    Codex (Responses) no manda ninguna de esas y LiteLLM le inventa un
+    litellm_trace_id por petición (DGX-2403: 1.369 turnos, 1.369 sids); su
+    conversación va en `x-codex-window-id` (`<id>:<ventana de compactación>`)."""
+    headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+    window = headers.get("x-codex-window-id")
+    if window:
+        return str(window).split(":", 1)[0]
     sid = data.get("litellm_trace_id")
     if sid:
         return str(sid)
@@ -1609,8 +1616,13 @@ def _group_in_cooldown(model_name):
 
 
 def _has_context(data):
-    """True si la conversación ya trae un turno del asistente: no es su primera petición."""
-    return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
+    """True si la conversación ya trae un turno del asistente: no es su primera petición.
+    Responses (Codex) lo trae en `input`: mensajes del asistente o llamadas a herramientas."""
+    items = list(data.get("messages") or ())
+    if isinstance(data.get("input"), list):
+        items += data["input"]
+    return any(isinstance(m, dict) and (m.get("role") == "assistant" or m.get("type") == "function_call")
+               for m in items)
 
 
 # Plan «claude» de una sesion (DGX-1099): antes lo aplicaba el claude-router del x86
