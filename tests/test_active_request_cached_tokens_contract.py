@@ -28,6 +28,30 @@ def test_cached_from_response_lee_el_uso_de_cada_proveedor():
     assert cached({}) is None
 
 
+def _message_start(usage):
+    evento = json.dumps({"type": "message_start", "message": {"usage": usage}})
+    return f"event: message_start\ndata: {evento}\n\nevent: ping\ndata: {{\"type\": \"ping\"}}\n\n".encode()
+
+
+def test_message_start_da_la_cache_de_claude_al_primer_trozo():
+    """DGX-2414: `input_tokens` de Anthropic no cuenta la caché; el total es la suma de los tres."""
+    leer = _tracker_module()["message_start_usage"]
+    assert leer(_message_start({"input_tokens": 3, "cache_creation_input_tokens": 997,
+                                "cache_read_input_tokens": 9_000, "output_tokens": 1})) == (10_000, 9_000)
+    assert leer(_message_start({"input_tokens": 500, "cache_read_input_tokens": 0})) == (500, 0)
+
+
+def test_message_start_sin_cifra_no_es_un_cero():
+    leer = _tracker_module()["message_start_usage"]
+    # el adaptador de LiteLLM (Alibaba, CloudBlue) lo emite con todo a 0
+    assert leer(_message_start({"input_tokens": 0, "cache_read_input_tokens": 0})) is None
+    assert leer(_message_start({"input_tokens": 500})) is None
+    assert leer(b"event: message_start\ndata: {\"type\": \"message_start\", \"mess") is None
+    texto = json.dumps({"type": "content_block_delta", "delta": {"text": '"message_start"'}})
+    assert leer(f"data: {texto}\n\n".encode()) is None
+    assert leer({"type": "message_start"}) is None
+
+
 def test_el_tracker_guarda_los_cached_tokens_y_un_fallback_los_borra():
     mod = _tracker_module()
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -57,5 +81,6 @@ def test_el_sidecar_sirve_los_cached_tokens(monkeypatch):
 
 def test_el_hook_pasa_los_cached_tokens_en_los_dos_caminos():
     hook = _config_data()["litellm_strip_params.py"]
-    assert "    cached_from_response,\n)" in hook
+    assert "    cached_from_response,\n    message_start_usage,\n)" in hook
+    assert hook.count("message_start_usage(chunk)") == 1
     assert hook.count("cached_tokens=cached_from_response(") == 2
