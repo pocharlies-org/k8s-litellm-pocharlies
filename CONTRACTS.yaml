@@ -39,7 +39,7 @@ contracts:
       y un error local (5xx/429) sube visible para que el cliente reintente.
       DGX-2319 (17-12-2026, Dani): ninguna variante abliterada usa fallback alguno, tampoco
       local entre abliterados (`qwen4-35b-uncensored -> qwen38-flash-next-uncensored` fuera);
-      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 12 desde DGX-2344) peticiones en cola
+      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 4 desde DGX-2418) peticiones en cola
       por encima de local_slots antes de desbordar, y la cola de vLLM solo desvía con ese
       número esperando.
       ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
@@ -107,9 +107,9 @@ contracts:
       only effect is to get the company's overflow policy. Absent or any
       other value keeps the instant_reject behavior; any read error is
       fail-open.
-      DGX-1066 (2026-10-18, Dani): both valves (company overflow and
-      instant_reject) only move a conversation with no prior assistant
-      turn; one that already has context queues on the resident.
+      DGX-2418 (2026-12-22, Dani; repeals DGX-1066): both valves (company
+      overflow and instant_reject) also move a conversation that already has
+      context, and a moved session returns only when the resident has a free slot.
       Since 2026-09-23 the value "company" also gates the company Alibaba
       switch (field company.alibaba of dgx.model-routing.config.v1): when it
       is false, company requests are sealed with disable_fallbacks and an
