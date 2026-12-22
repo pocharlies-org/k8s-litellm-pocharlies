@@ -1843,6 +1843,29 @@ contracts:
       se desvíe a Alibaba por carga; GPT y Opus explícitos siguen funcionando porque
       `disable_fallbacks` solo apaga los desvíos automáticos. El valor de la key vive solo en el
       Mac, nunca en git. Guardado por tests/test_nova_opensky_no_fallback_contract.py.
+  - id: dgx.litellm.virtual-key.nova.v1
+    # kind allowlist: allowlist `models` de la key virtual `nova` (vive en la Postgres de LiteLLM, se cambia por
+    # POST /key/update) mas su entrada en LITELLM_CHATGPT_ALLOWED_KEYS y su sello en NO_FALLBACK_KEY_ALIASES.
+    kind: allowlist
+    value: nova
+    anchor: "nova: -30"
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      NOVA-4 (22-12-2026, Dani): la key `nova` (prioridad -30, INFRA-1251) puede pedir los cuatro GPT de
+      la suscripcion ChatGPT de la casa: `gpt-6-luna` (Luna), `gpt-6.2-sol` (Sol), `gpt-6.1-terra` (Terra) y
+      `gpt-6.3-astra` (Astra); `gpt-6.2-astra` queda retirandose. Nova los pide por `llm` en el perfil,
+      POST /sesiones y nueva_sesion (k8s-nova-pocharlies/nova/cerebros.py); `chatgpt` alli apunta a Luna y se
+      mantiene, y Luna es el rapido de `auto` (`NOVA_MODELO_RAPIDO`). La allowlist `models` de la key vive
+      solo en la Postgres de LiteLLM, no en este fichero: Luna ya estaba (DGX-1779), y Sol, Terra y Astra se
+      anaden con POST /key/update enviando la UNION (existente + los tres; /key/update reemplaza la lista),
+      lo lleva SRE en el item 2600 de Plataforma. La puerta por prefijo `_chatgpt_access_denied`
+      (LITELLM_CHATGPT_ALLOWED_KEYS) ya incluye `nova` desde DGX-1779, asi que no cambia. `nova` esta en
+      NO_FALLBACK_KEY_ALIASES desde NOVA-3 (22-12-2026) y sus alias STT van exentos en
+      KEY_DIRECT_FALLBACK_MODELS. Con memoria o herramientas (C1, INFRA-1248) y en CloudBlue (`sin-alibaba`,
+      NOVA-8) Nova solo pide `local-flash`: el GPT elegido no sale de casa.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
