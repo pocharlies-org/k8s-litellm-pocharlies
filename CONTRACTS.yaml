@@ -539,6 +539,9 @@ contracts:
     note: >-
       DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
       `claude-cloudblue`). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
+      NOVA-4 (22-12-2026): la key `nova` queda fijada en código a la cuenta `personal` para los GPT de texto
+      (`CODEX_CUENTAS_FIJAS` en session_router.py), aunque no tenga política propia o su política o la global
+      nombren cuentas de empresa; sin `personal` disponible o sobre su salto devuelve [] y no salta de cuenta.
       Aditivo 2026-12-13: `codex_accounts` es la lista ordenada de perfiles admitidos para texto
       con `{id, salto_5h, salto_7d}`. Si el panel anterior no da el campo: personal. Lista vacía: ninguno.
       2026-09-30 (DGX-454, C7 de DGX-451). Misma ruta y mismos campos que
@@ -1870,7 +1873,10 @@ contracts:
       (LITELLM_CHATGPT_ALLOWED_KEYS) ya incluye `nova` desde DGX-1779, asi que no cambia. `nova` esta en
       NO_FALLBACK_KEY_ALIASES desde NOVA-3 (22-12-2026) y sus alias STT van exentos en
       KEY_DIRECT_FALLBACK_MODELS. Con memoria o herramientas (C1, INFRA-1248) y en CloudBlue (`sin-alibaba`,
-      NOVA-8) Nova solo pide `local-flash`: el GPT elegido no sale de casa.
+      NOVA-8) Nova solo pide `local-flash`: el GPT elegido no sale de casa. En el router
+      (`CODEX_CUENTAS_FIJAS` de session_router.py), la key `nova` usa los GPT de texto solo con la cuenta
+      `personal` diga lo que diga `codex_accounts` o `codex_accounts_by_key`; si `personal` no está disponible o
+      pasa su salto devuelve [] sin saltar a otra cuenta. La voz (`gpt-live-*`) e imagen siguen exentas.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado

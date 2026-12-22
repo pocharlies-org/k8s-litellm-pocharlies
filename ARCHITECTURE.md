@@ -44,7 +44,9 @@ mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin
 se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
-si ninguna es apta o falla la lectura de Valkey no se elige ninguna.
+si ninguna es apta o falla la lectura de Valkey no se elige ninguna. La key `nova` queda fijada en código a
+`personal` para los GPT de texto (`CODEX_CUENTAS_FIJAS`), diga lo que diga `codex_accounts` o `codex_accounts_by_key`;
+si `personal` no está disponible o pasa su salto, se queda sin cuenta y no salta a CloudBlue, speedo ni correo.
 Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795): `hindsight` 300 s,
 el resto 30 s; las lecturas de cuota siguen siendo de la cuenta y comunes a todas las keys.
 Un salto por petición fuera del pool (la key `hindsight` de `gpt-6-luna` a `anthropic-haiku-5-5`) necesita
