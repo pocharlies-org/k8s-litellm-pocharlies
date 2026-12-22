@@ -1808,6 +1808,25 @@ contracts:
       regresiones de ChatGPT. Existe con el mismo valor en la base de produccion y en
       litellm_canary (la crea security con /key/generate en las dos) y llega al job como el
       secreto de Actions GATE_IMAGEN_KEY. Models: los de la matriz (gate/run_gate.py).
+  - id: dgx.litellm.virtual-key.opensky-mac.v1
+    # kind allowlist: alias de la key virtual de OpenSky (MacBook de casa) en LITELLM_CHATGPT_ALLOWED_KEYS
+    # (casa, OVH y la plantilla del canario) y su politica de cuentas de Claude en dgx-infra.
+    kind: allowlist
+    value: opensky-mac
+    anchor: open-webui-v3,opensky-mac
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      20-12-2026 (Dani). Key virtual de LiteLLM del OpenSky del MacBook de casa: agente de escritorio que
+      controla la pantalla por voz/texto. Allowlist `models` fijada en /key/generate: gpt-6-luna,
+      gpt-6.3-astra, local-flash y claude-opus-5-5 — /v1/models de la key los devuelve en ese orden, que es
+      la lista que OpenSky prueba (los 4 primeros) por la que elige el modelo. Entra en
+      LITELLM_CHATGPT_ALLOWED_KEYS porque pide gpt-6-luna y gpt-6.3-astra; sin ella, 403 «this key may not
+      request the ChatGPT account aliases». Su politica de cuentas de Claude (claude_accounts, dgx-infra
+      company_control.py) usa las de x86: sin ella, claude-opus-5-5 da 429 «No deployments available».
+      El valor de la key vive solo en el Mac, nunca en git.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
