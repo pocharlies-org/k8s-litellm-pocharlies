@@ -2547,3 +2547,12 @@ contracts:
       picker follow the aliases whose target can change with the arbiter
       profile (llm-tp / llm-ds). Display metadata only; routing and pricing
       are untouched.
+      2026-12-22: additive picker grouping so the "Otros modelos" fallback group
+      disappears and Claude gets its own group. The 7 `claude-*` deployments get
+      `ui_group: Claude`, `ui_group_order: 35`, `ui_order: 10` (no `name` so the
+      wildcard metadata does not collapse per-alias names); the 4 CloudBlue
+      gateway DeepSeek aliases get `ui_group: CloudBlue`, `ui_group_order: 45`,
+      clean `name`s and `ui_order` 10..40; qwen4-35b/-uncensored and
+      correo-clasificador/-ds get `ui_group: Local · gratis`, `ui_group_order: 10`
+      and `ui_order` 70..100 (names only on qwen4-35b/-uncensored). Display
+      metadata only; routing, litellm_params and pricing are untouched.
