@@ -826,7 +826,7 @@ def _company_rol(data):
 
 
 def _sanitize_account_weights(raw):
-    """`alibaba_account_weights` (29-09-2026, ADITIVO): {"k2": peso, "k3": peso} con pesos
+    """`alibaba_account_weights` (29-09-2026, ADITIVO): {"k1": peso, "k2": peso} con pesos
     finitos >= 0. Cualquier otra forma => {} (= reparto uniforme de siempre)."""
     if not isinstance(raw, dict):
         return {}
@@ -1688,8 +1688,7 @@ def _rewrite(data, sid, reason):
 
 # ── Afinidad de sesion por CUENTA de Alibaba (26-09-2026, rehecha 28-09) ──
 # Cada grupo `alibaba-*` tiene un deployment por cuenta del Token Plan
-# (`-k2`, `-k3`; la `-k1`, info@e-dani.com, se retiro el 21-12-2026, DGX-2398).
-# El cache de contexto de Model Studio es POR CUENTA:
+# (`-k1`, `-k2`, `-k3`). El cache de contexto de Model Studio es POR CUENTA:
 # partir una conversacion entre cuentas paga el prefijo entero en cada salto. Desde el 28-09 el filtro es
 # PROPIO (alibaba_account_filter, mas abajo: un pin sesion -> cuenta para
 # todos los grupos); el session_affinity nativo por grupo quedo retirado.
@@ -1705,8 +1704,8 @@ def _rewrite(data, sid, reason):
 #       (ALIBABA_EXTRA_KEY_ENVS) esta en el entorno. Sin la key RETIRA esos
 #       deployments del Router; con una sola cuenta no estampa sid (la
 #       afinidad corre antes que el filtro de order: con un -kN sin key
-#       cargado, una sesion nacida en un cooldown de la otra cuenta quedaba
-#       clavada a un 401). Si este hook no carga (el fallo peor), el order: 2 del YAML
+#       cargado, una sesion nacida en un cooldown del -k1 quedaba clavada a
+#       un 401). Si este hook no carga (el fallo peor), el order: 2 del YAML
 #       sigue siendo la inercia: sembrar + rollout = activado, sin paso manual.
 # Fail-open: sin sid no se filtra (shuffle puro); sin Valkey la cuenta de una
 # sesion nueva sigue siendo la misma en los dos pods (eleccion determinista).
@@ -1715,9 +1714,9 @@ def _rewrite(data, sid, reason):
 # (ancla: deployment_affinity:v1:) Solo se LEE, para sembrar la cuenta de las
 # sesiones que ya tenian pin nativo por grupo; nadie las escribe ya.
 
-# Cuenta del Token Plan -> env con su key. k2 = me@e-dani.com (28-09), k3 =
-# correo@e-dani.com (27-11, DGX-1912). La 1 (info@e-dani.com) se retiro el
-# 21-12-2026 (DGX-2398).
+# Cuenta extra del Token Plan -> env con su key (la cuenta 1, DASHSCOPE_API_KEY,
+# es la base y no se retira nunca). k2 = me@e-dani.com (28-09), k3 =
+# correo@e-dani.com (27-11, DGX-1912).
 ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
 _alibaba_accounts_checked = False
 _affinity_redis_tried = False
@@ -1733,9 +1732,9 @@ def ensure_alibaba_accounts_active():
       verificado en la fuente v1.100.0: el filtro de afinidad corre ANTES
       que el de `order` (router.py async_get_healthy_deployments) y el pin
       se reclama en el pre-call. Una sesion nueva que naciera durante un
-      cooldown de la otra cuenta quedaba clavada al -kN SIN key: 401 en cada
-      vuelta, y el pin se renovaba solo (keepalive) mientras la sesion viviera.
-      Sin ese -kN cargado, un cooldown sigue la cadena de fallback
+      cooldown del -k1 quedaba clavada al -kN SIN key: 401 en cada vuelta,
+      y el pin se renovaba solo (keepalive) mientras la sesion viviera.
+      Sin ese -kN cargado, un cooldown del -k1 sigue la cadena de fallback
       normal en vez de estrellarse contra un 401 seguro.
 
     Si este hook no carga, el order: 2 del YAML sigue siendo la inercia.
@@ -1779,7 +1778,7 @@ def ensure_alibaba_accounts_active():
 
 
 def alibaba_varias_cuentas():
-    """Hay mas de una cuenta con key entre las de ALIBABA_EXTRA_KEY_ENVS."""
+    """Hay mas de una cuenta con key (la 1 siempre la tiene)."""
     return any(os.environ.get(env) for env in ALIBABA_EXTRA_KEY_ENVS.values())
 
 
@@ -1858,7 +1857,7 @@ def stamp_alibaba_session_affinity(data):
 #      cuentas, asi que mudar sale gratis y repartir bien importa (DGX-592).
 #
 # Aqui:
-#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k2" | "k3" en la
+#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" | "k3" en la
 #     Valkey del session router (misma URL/password). TTL de inactividad (el del
 #     vinculo de plan a Alibaba) renovado por keepalive en cada acierto.
 #   - Cuenta de una sesion NUEVA o CADUCADA = hash(api-key-hash, sid, epoca) por
@@ -1878,7 +1877,7 @@ def stamp_alibaba_session_affinity(data):
 #     sin Valkey; cualquier excepcion deja intactas las CANDIDATAS (fail-open):
 #     con pesos conocidos la cuenta sin cupo no vuelve a entrar (rework DGX-639).
 # CONTRACT: dgx.session-router.alibaba-account-pin.v1
-# (ancla: alibaba_account_pin:v1:) valor "k2" | "k3" (k1 retirada, DGX-2398), Valkey del session router.
+# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2" | "k3", Valkey del session router.
 ALIBABA_ACCOUNT_PIN_PREFIX = "alibaba_account_pin:v1"
 # TTL DE INACTIVIDAD (se renueva en cada peticion), el MISMO tiempo que el
 # vinculo de plan a Alibaba (STICKY_TTL_ALIBABA_SECONDS, DGX-592): lo
@@ -1937,7 +1936,7 @@ ACCOUNT_AFFINITY_STATS = {"hits": 0, "claims": 0, "moves": 0, "seeded": 0, "weig
 
 
 def _deployment_account(deployment):
-    """"k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
+    """"k1" / "k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
     info = deployment.get("model_info") if isinstance(deployment, dict) else None
     model_id = info.get("id") if isinstance(info, dict) else None
     m = _ACCOUNT_RE.search(str(model_id or ""))
@@ -2797,7 +2796,7 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
 #
 # Espejo de `alibaba_account_filter` con estado PROPIO: otra familia de claves,
 # otros pesos y otro TTL. No se cruzan nunca — la misma sid puede vivir en la
-# una cuenta de Alibaba y en el backend tp2 del residente, y los dos pines se
+# cuenta k1 de Alibaba y en el backend tp2 del residente, y los dos pines se
 # leen y se escriben por separado:
 #   - clave   `resident_backend_pin:v1:<api-key-hash>:<sid>` -> "tpN"
 #   - pesos   `SESSION_ROUTER_RESIDENT_WEIGHTS` (env), NO `alibaba_account_weights`
