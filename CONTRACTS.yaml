@@ -39,7 +39,7 @@ contracts:
       y un error local (5xx/429) sube visible para que el cliente reintente.
       DGX-2319 (17-12-2026, Dani): ninguna variante abliterada usa fallback alguno, tampoco
       local entre abliterados (`qwen4-35b-uncensored -> qwen38-flash-next-uncensored` fuera);
-      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 12 desde DGX-2344) peticiones en cola
+      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 4 desde DGX-2418) peticiones en cola
       por encima de local_slots antes de desbordar, y la cola de vLLM solo desvía con ese
       número esperando.
       ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
@@ -107,9 +107,9 @@ contracts:
       only effect is to get the company's overflow policy. Absent or any
       other value keeps the instant_reject behavior; any read error is
       fail-open.
-      DGX-1066 (2026-10-18, Dani): both valves (company overflow and
-      instant_reject) only move a conversation with no prior assistant
-      turn; one that already has context queues on the resident.
+      DGX-2418 (2026-12-22, Dani; repeals DGX-1066): both valves (company
+      overflow and instant_reject) also move a conversation that already has
+      context, and a moved session returns only when the resident has a free slot.
       Since 2026-09-23 the value "company" also gates the company Alibaba
       switch (field company.alibaba of dgx.model-routing.config.v1): when it
       is false, company requests are sealed with disable_fallbacks and an
@@ -327,6 +327,11 @@ contracts:
       este pin en que las "plazas libres" del reparto ya no admiten con espera: una
       sesion nueva puede recibir 429 en vez de hacer cola detras de las 4/3 por pod.
       Clave y valor del pin sin cambios.
+
+      DGX-2381 (2026-12-20): el parche del fork (pocharlies-org/litellm#20) devuelve el semaforo
+      a ENCOLA FIFO: el excedente espera en una cola asyncio cancelable en vez de recibir 429.
+      El pin lo recoge en el mismo dia; tests/integration/semaphore_queue_contract.py declara
+      ENCOLA de nuevo. Clave y valor del pin sin cambios.
 
       DGX-1147 (2026-10-20, Dani): la familia residente NUNCA aparca en el Router
       (`cooldown_time: 0` y `allowed_fails_policy` a 1e9 en cada tipo de excepcion, ancla
@@ -2551,3 +2556,18 @@ contracts:
       agent-browser-extension copilot model picker via /model/info to label,
       group and order models. Only model_info metadata is added; no routing,
       litellm_params or pricing changes.
+      2026-12-22 (INFRA-1798): `model_info.name` of the qwen38-flash-next and
+      qwen38-flash-next-uncensored deployments is set to the abstract client
+      aliases `local-flash` / `local-flash-uncensored`, so /model/info and the
+      picker follow the aliases whose target can change with the arbiter
+      profile (llm-tp / llm-ds). Display metadata only; routing and pricing
+      are untouched.
+      2026-12-22: additive picker grouping so the "Otros modelos" fallback group
+      disappears and Claude gets its own group. The 7 `claude-*` deployments get
+      `ui_group: Claude`, `ui_group_order: 35`, `ui_order: 10` (no `name` so the
+      wildcard metadata does not collapse per-alias names); the 4 CloudBlue
+      gateway DeepSeek aliases get `ui_group: CloudBlue`, `ui_group_order: 45`,
+      clean `name`s and `ui_order` 10..40; qwen4-35b/-uncensored and
+      correo-clasificador/-ds get `ui_group: Local · gratis`, `ui_group_order: 10`
+      and `ui_order` 70..100 (names only on qwen4-35b/-uncensored). Display
+      metadata only; routing, litellm_params and pricing are untouched.

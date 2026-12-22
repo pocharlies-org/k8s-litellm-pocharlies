@@ -77,7 +77,7 @@
 #      nació en Alibaba hace >= alibaba_return_after_s y cabe. El TTL sticky
 #      de Alibaba subió de 300 s a 3600 s para que una pausa corta no devuelva
 #      fría a una sesión de 150k a mitad de conversación. Nunca vuelve con el
-#      residente no Ready, con default_plan=alibaba o con un plan EXPLÍCITO
+#      residente no Ready, sin plaza libre (DGX-2418), con default_plan=alibaba o con un plan EXPLÍCITO
 #      del operador (ni pasa por aquí: sale antes por precedencia 3).
 #   5. default con instant_reject: al llegar a local_slots + QUEUE_SLOTS en
 #      vuelo, reescribe al instante a Alibaba. SOLO sesiones de plan default.
@@ -255,10 +255,10 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
-# DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 12
-# peticiones en cola (DGX-2344) antes de desbordar a Alibaba; la cola de vLLM
-# atascada solo desvía si ya hay 12 esperando.
-QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "12")))
+# DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
+# peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
+# solo desvía si ya hay 4 esperando.
+QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
 PLANES = ("local", "alibaba", "claude")
 
 # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
@@ -666,7 +666,14 @@ def _session_id(data):
     litellm_pre_call_utils usa para litellm_trace_id (x-claude-code-session-id
     nativo del CLI 2.1.x, x-litellm-session-id, metadata.user_id
     `_session_<uuid>`). Verificado en el pod: add_litellm_data_to_request corre
-    ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe."""
+    ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe.
+    Codex (Responses) no manda ninguna de esas y LiteLLM le inventa un
+    litellm_trace_id por petición (DGX-2403: 1.369 turnos, 1.369 sids); su
+    conversación va en `x-codex-window-id` (`<id>:<ventana de compactación>`)."""
+    headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+    window = headers.get("x-codex-window-id")
+    if window:
+        return str(window).split(":", 1)[0]
     sid = data.get("litellm_trace_id")
     if sid:
         return str(sid)
@@ -1584,6 +1591,18 @@ async def _may_return_local(config, sid, est, is_bot):
     return None
 
 
+def _resident_slots(config):
+    """Plazas del residente: el techo del panel o la suma de los servidores vivos, el menor."""
+    pool = _pool_slots()
+    return config["local_slots"] if pool is None else min(config["local_slots"], pool)
+
+
+async def _hay_plaza(config, tracker):
+    """¿Entraría AHORA sin hacer cola? Contador o lectura desconocidos => sí (fail-open hacia local)."""
+    inflight = await _inflight_resident(tracker)
+    return not _vllm_queue["waiting"] and (inflight is None or inflight < _resident_slots(config))
+
+
 def _group_in_cooldown(model_name):
     """True si TODO el grupo está en cooldown; False si queda algún deployment
     utilizable; None si no se pudo saber (=> degradar, mandato 5). API pública
@@ -1606,11 +1625,6 @@ def _group_in_cooldown(model_name):
     except Exception as exc:
         log.warning("session_router: consulta de cooldown falló (%s); degrado", exc)
         return None
-
-
-def _has_context(data):
-    """True si la conversación ya trae un turno del asistente: no es su primera petición."""
-    return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
 
 
 # Plan «claude» de una sesion (DGX-1099): antes lo aplicaba el claude-router del x86
@@ -3336,7 +3350,8 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         if (not fresh and config["sticky"] and sid and resident_ready
                 and model in RESIDENT_TWINS and config["default_plan"] != "alibaba"):
             motivo = await _may_return_local(config, sid, est, is_bot)
-            if motivo:
+            # DGX-2418: sin plaza libre no vuelve; la válvula la mudaría otra vez y pagaría el contexto en frío dos veces.
+            if motivo and await _hay_plaza(config, tracker):
                 await _sticky_set(sid, "local")
                 _albind_clear(sid)
                 if est is not None:
@@ -3398,21 +3413,16 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # funciona en los dos lados — medido el mismo día: Alibaba 19.712/20.553 y
     # 20.480/20.803 tokens cacheados en turnos seguidos; vLLM 22.400/28.046.
     #
-    # 18-10-2026 (DGX-1066, Dani: «rechaza solo las sesiones con 0 contexto»): una
-    # conversación con un turno previo del asistente ENCOLA en el residente. Mudarla paga
-    # su contexto entero en frío en Alibaba y otra vez al volver (medido el 18-10: 150-200k
-    # a caché 2 %, ttft 320-440 s). La válvula queda para las conversaciones nuevas.
-    valvula = not exempt and not _has_context(data) and (
+    # 22-12-2026 (DGX-2418, Dani; deroga DGX-1066): salta también una conversación ya empezada. Medido en 6 h con
+    # más de 100k tokens: primer token en el residente p50 34 s / p95 381 s, en Alibaba p50 3 s / p95 17 s.
+    valvula = not exempt and (
         (company and company_overflow) or (not company and config["instant_reject"]))
     if valvula and model in RESIDENT_FAMILY:
         _ensure_vllm_poller()
         inflight = await _inflight_resident(tracker)
         info["inflight"] = inflight
         stuck = _queue_stuck()
-        slots = config["local_slots"]
-        pool = _pool_slots()
-        if pool is not None:
-            slots = min(slots, pool)
+        slots = _resident_slots(config)
         info["slots"] = slots
         queue_slots = QUEUE_SLOTS if slots > 0 else 0
         waiting = _vllm_queue["waiting"]

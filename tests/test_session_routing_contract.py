@@ -741,7 +741,7 @@ def test_sticky_alibaba_en_cooldown_se_revincula_a_local(router_mod):
 
 def test_valvula_sin_sticky_reescribe_al_instante(router_mod):
     env = _Env(router_mod, _cfg(sticky=False, instant_reject=True, local_slots=2),
-               inflight=14)
+               inflight=6)
     data = _data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -757,12 +757,12 @@ def test_valvula_por_debajo_de_slots_no_actua(router_mod):
 
 
 def test_valvula_admite_cola_de_hasta_queue_slots(router_mod):
-    """DGX-2319/DGX-2344: entre local_slots y local_slots+12 la peticion encola en el residente."""
-    for inflight in (8, 19):
+    """DGX-2418: entre local_slots y local_slots+4 la peticion encola en el residente."""
+    for inflight in (8, 11):
         env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=inflight)
         data = _data()
         assert env.run(data) is False and data["model"] == RESIDENT
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=20)
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=8), inflight=12)
     data = _data()
     assert env.run(data) is True and data["model"] == OVERFLOW
 
@@ -770,18 +770,18 @@ def test_valvula_admite_cola_de_hasta_queue_slots(router_mod):
 def test_cola_atascada_solo_desvia_si_ya_hay_queue_slots_esperando(router_mod):
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=11)
+               inflight=3, stuck=True, bound="local", waiting=3)
     data = _company_data()
     assert env.run(data) is False and data["model"] == RESIDENT
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=12)
+               inflight=3, stuck=True, bound="local", waiting=4)
     data = _company_data()
     assert env.run(data) is True and data["model"] == OVERFLOW
 
 
 def test_local_slots_cero_no_admite_cola(router_mod):
-    """local_slots=0 sigue siendo apagado: no se encolan 12 peticiones por detras."""
+    """local_slots=0 sigue siendo apagado: no se encolan peticiones por detras."""
     env = _Env(router_mod, _cfg(instant_reject=True, local_slots=0), inflight=1)
     data = _data()
     assert env.run(data) is True and data["model"] == OVERFLOW
@@ -789,26 +789,32 @@ def test_local_slots_cero_no_admite_cola(router_mod):
 
 @pytest.mark.parametrize("stuck, inflight", [(False, 99), (True, 0)])
 @pytest.mark.parametrize("company", [False, True])
-def test_valvula_no_muda_una_conversacion_con_contexto(router_mod, stuck, inflight, company):
-    """DGX-1066: con un turno previo del asistente la petición encola en el residente,
-    ni por lleno ni por cola, ni la de la compañía; la primera petición desborda como antes."""
+def test_valvula_muda_tambien_una_conversacion_con_contexto(router_mod, stuck, inflight, company):
+    """DGX-2418 (deroga DGX-1066): con turnos previos del asistente desborda igual, por lleno y por cola."""
     cfg = _cfg(sticky=True, instant_reject=True, local_slots=8, overflow_exempt=NADIE_EXENTO)
     headers = {"x-claude-class": router_mod.COMPANY_CLASS} if company else {}
-    turnos = [{"role": "user", "content": "hola"}]
-    con_contexto = turnos + [{"role": "assistant", "content": "dime"}, {"role": "user", "content": "sigue"}]
-    for messages, desborda in ((con_contexto, False), (turnos, True)):
-        env = _Env(router_mod, cfg, inflight=inflight, stuck=stuck, waiting=12 if stuck else None)
-        data = _data(messages=messages, metadata={"headers": headers})
-        assert env.run(data) is desborda, (messages, company, stuck)
-        assert data["model"] == (OVERFLOW if desborda else RESIDENT)
-        assert env.writes == [(SID, "alibaba" if desborda else "local")]
+    env = _Env(router_mod, cfg, inflight=inflight, stuck=stuck, waiting=4 if stuck else None, bound="local")
+    data = _data(messages=[{"role": "user", "content": "hola"}, {"role": "assistant", "content": "dime"},
+                           {"role": "user", "content": "sigue"}], metadata={"headers": headers})
+    assert env.run(data) is True
+    assert data["model"] == OVERFLOW and env.writes == [(SID, "alibaba")]
 
 
-@pytest.mark.parametrize("vivos, umbral", [((0, 1), 27), ((0,), 22), ((1,), 17)])
+@pytest.mark.parametrize("inflight, waiting, vuelve", [(7, None, True), (8, None, False), (0, 1, False)])
+def test_retorno_solo_con_plaza_libre(router_mod, inflight, waiting, vuelve):
+    """DGX-2418: una sesión mudada no vuelve a un residente lleno o con cola."""
+    env = _Env(router_mod, _cfg(sticky=True, instant_reject=True, local_slots=8), bound="alibaba",
+               inflight=inflight, waiting=waiting, kv_born=time.time() - 3700)
+    data = _data()
+    assert env.run(data) is not vuelve
+    assert env.writes == [(SID, "local" if vuelve else "alibaba")]
+
+
+@pytest.mark.parametrize("vivos, umbral", [((0, 1), 19), ((0,), 14), ((1,), 9)])
 def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
     """DGX-897: con el panel de techo a 24, Alibaba entra a la suma de los `--max-num-seqs`
     de los servidores que contestan: DGX-1291 (25-10) 15 con los dos (10+5), 10 solo el
-    TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h). DGX-2319 suma cola admitida (12 desde DGX-2344)."""
+    TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h). DGX-2319 suma cola admitida (4 desde DGX-2418)."""
     up = [router_mod.VLLM_METRICS_URLS[i] for i in vivos]
     for inflight, desborda in ((umbral - 1, False), (umbral, True)):
         env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=inflight, up=up)
@@ -816,10 +822,10 @@ def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
 
 
 def test_el_panel_es_techo_y_sin_lectura_manda_solo(router_mod):
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=10), inflight=22,
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=10), inflight=14,
                up=router_mod.VLLM_METRICS_URLS)
-    assert env.run(_data()) is True  # 10 < 24: manda el panel
-    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=35)
+    assert env.run(_data()) is True  # 10 < 15: manda el panel
+    env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=27)
     assert env.run(_data()) is False  # sondeo sin dato: el panel, como antes
 
 
@@ -1218,7 +1224,7 @@ def test_gate_de_valvula_exacto_y_helper_robusto(router_src):
     siempre solo sobre el residente qwen38 (no se ensancha a otras rutas: DGX-2254 solo le
     suma su nombre abliterado, el mismo vLLM, que llega por `local-flash-uncensored`). La lectura
     de la clase es case-insensitive por clave y el marcador de contrato está en el sitio."""
-    assert ('valvula = not exempt and not _has_context(data) and (\n'
+    assert ('valvula = not exempt and (\n'
             '        (company and company_overflow) or (not company and config["instant_reject"]))'
             in router_src)
     assert "if valvula and model in RESIDENT_FAMILY:" in router_src
@@ -1396,7 +1402,7 @@ def test_cola_de_vllm_atascada_muda_la_sesion(router_mod):
     dos lados (medido el 23-09: 22 % de acierto en Alibaba)."""
     env = _Env(router_mod, _cfg(sticky=True, instant_reject=False, local_slots=16,
                                 overflow_exempt=NADIE_EXENTO),
-               inflight=3, stuck=True, bound="local", waiting=12)
+               inflight=3, stuck=True, bound="local", waiting=4)
     data = _company_data()
     assert env.run(data) is True
     assert data["model"] == OVERFLOW
@@ -2150,3 +2156,16 @@ def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
 def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
     bloque = strip_src[strip_src.index("_sr_state = await _compute_mode_state()"):]
     assert bloque.index("session_router.use_valve_profile(_sr_state)") < bloque.index("apply_session_routing(")
+
+
+def test_codex_se_liga_por_su_ventana(router_mod):
+    # DGX-2403: Codex (Responses) no manda id de sesión y LiteLLM le inventa un litellm_trace_id por petición;
+    # su conversación va en x-codex-window-id y su contexto en `input`, no en `messages`.
+    data = {"litellm_trace_id": "aleatorio-por-peticion",
+            "proxy_server_request": {"headers": {"x-codex-window-id": "01a288c4-b41b-7123-b5de-4a5ada72cc35:3"}},
+            "input": [{"type": "message", "role": "user", "content": "hola"},
+                      {"type": "function_call", "name": "shell", "arguments": "{}"},
+                      {"type": "function_call_output", "output": "ok"}]}
+    assert router_mod._session_id(data) == "01a288c4-b41b-7123-b5de-4a5ada72cc35"
+    # Lo de siempre no cambia: sin la cabecera manda el trace id.
+    assert router_mod._session_id({"litellm_trace_id": SID}) == SID

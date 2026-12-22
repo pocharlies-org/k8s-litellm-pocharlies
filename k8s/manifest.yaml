@@ -249,7 +249,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4 flash 0731 (CloudBlue)
+        name: DeepSeek V4 Flash 0731
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 10
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -266,7 +269,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4 flash 0731 loc (CloudBlue)
+        name: DeepSeek V4 Flash 0731 · local
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 20
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -283,7 +289,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4.1 flash (CloudBlue)
+        name: DeepSeek V4.1 Flash
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 30
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -300,7 +309,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4.1 flash 1214 (CloudBlue)
+        name: DeepSeek V4.1 Flash 1214
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 40
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -431,11 +443,11 @@ data:
     # 2026-08-20: max_parallel_requests 6 -> 32 en los dos alias directos de
     # DeepSeek, y 4 -> 32 en el pool de capacidad de mas abajo. ESTE era el 429.
     #
-    # max_parallel_requests NO ENCOLA. Cuando el contador en vuelo de la
-    # deployment pasa del tope, LiteLLM levanta RateLimitError (HTTP 429) en el
-    # acto. (SC-2917, medido 23-10: vuelve a ser verdad en la imagen pineada
-    # v1.105.1-codex; encolaba con v1.100.0 — ver el bloque del residente y
-    # tests/integration/semaphore_queue_contract.py. Lo que los topes presuponen es ENCOLAR.)
+    # max_parallel_requests ENCOLA desde el parche del fork (DGX-2381
+    # litellm#20): el excedente sobre el tope espera hueco FIFO. Era lo que los
+    # topes presuponen; entre el bump DGX-1035 y el parche levantaba 429 en el
+    # acto (SC-2917, medido 23-10 en v1.105.1-codex; v1.100.0 encolaba —
+    # ver el bloque del residente y tests/integration/semaphore_queue_contract.py).
     # vLLM si encola: mas alla de MAX_NUM_SEQS las peticiones esperan en su
     # waiting queue, no se rechazan. Poner el tope del proxy a la altura de los
     # slots de EJECUCION del motor convertia "espera dos segundos" en "429 too
@@ -489,16 +501,13 @@ data:
     #
     # Semantica VERIFICADA en vivo (20-09, tras desplegar #98, sobre el pin de
     # entonces — ghcr v1.100.0): el `max_parallel_requests` NO rechaza — ENCOLA.
-    # OJO (SC-2917, medido 23-10-2026): en la imagen pineada HOY
-    # (v1.105.1-codex-e1cfa8cbd5, bump DGX-1035 del 17-10) esto NO es cierto:
-    # `MaxParallelRequestsLimit.acquire` levanta 429 en el acto ("already has
-    # ... requests in flight" — el rechazo que tumbo al clasificador el 23-10).
-    # Medido con el Router real de cada imagen en
-    # tests/integration/semaphore_queue_contract.py: v1.100.0 ENCOLA,
-    # v1.105.1-codex RECHAZA. El contrato de caracterizacion fija la semantica
-    # declarada por imagen (hoy RECHAZA, regresion SC-2917); el parche del fork
-    # que restaura la espera la cambiara a ENCOLA. Lo de abajo describe la
-    # semantica QUE SE QUIERE (y la que tenia v1.100.0). Este LiteLLM lo implementaba
+    # Entre el bump DGX-1035 (17-10) y el parche del fork (DGX-2381,
+    # litellm#20) `MaxParallelRequestsLimit.acquire` levantaba 429 en el acto
+    # ("already has ... requests in flight" — el rechazo que tumbo al
+    # clasificador el 23-10, SC-2917). El parche devuelve la cola FIFO; el
+    # contrato tests/integration/semaphore_queue_contract.py declara ENCOLA y
+    # mide el Router real de cada imagen pineada. Lo de abajo describe la
+    # semantica que hay y que los topes presuponen. Este LiteLLM lo implementaba
     # como un semaphore asyncio por deployment y por POD (router.py:
     # `_get_client(client_type="max_parallel_requests")` + `async with`), y sin
     # Redis el tope es 8 por replica: 16 efectivos entre las dos. El hook del
@@ -545,9 +554,9 @@ data:
         # 4 por pod son 8 por entrada. Antes, 16 por entrada y nunca se llenaba, así que un cliente podía
         # acaparar el residente (16 ranuras). Lo que pase ESPERA aquí (encola, no rechaza; su espera no cuenta
         # para `timeout`) y es FIFO: la prioridad por key solo la ordena la cola del vLLM. ROLLBACK: 8.
-        # SC-2917 (23-10): con la imagen pineada actual (v1.105.1-codex) el excedente NO espera: 429 en el
-        # acto (medido en tests/integration/semaphore_queue_contract.py, que lo fija como semantica
-        # declarada). ENCOLAR es lo que este tope presupone; el parche del fork (SC-2917) lo restaura.
+        # SC-2917 (23-10): desde el bump DGX-1035 el excedente no esperaba (429 en el acto); el parche
+        # del fork (DGX-2381, litellm#20) restaura la cola FIFO, que es lo que este tope presupone y lo
+        # que declara tests/integration/semaphore_queue_contract.py.
         # 14-10-2026 (DGX-897, Dani): 4 -> 8 por pod = 16 entre las dos réplicas, el `--max-num-seqs` del TP=2.
         # 18-10-2026 (DGX-955h, Dani): 8 -> 4 por pod = 8, el `--max-num-seqs` del TP=2 tras medir la
         # saturación de prefill (x2,8 de 8 a 16 secuencias). Los gemelos TP=1 lo pisan a 3 (5, su
@@ -637,7 +646,7 @@ data:
           # `health_check_skip_disabled_background_models`: un `GET /health` a mano
           # sigue sondeando de verdad (y ese si puede llevar effort/max_tokens a mano).
           disable_background_health_check: true
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -683,7 +692,7 @@ data:
         api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
         max_parallel_requests: 5
       model_info:
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -737,6 +746,9 @@ data:
         num_retries: 0
       model_info:
         <<: *qwen38_resident_info
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 90
         # id PROPIO, pisado sobre el heredado del ancla: desde DGX-852 el ancla
         # lleva `qwen38-flash-next-tp2` y dos deployments con el mismo id se
         # aparcan juntos por cooldown y se confunden en el health-check. Es la
@@ -791,7 +803,7 @@ data:
         max_parallel_requests: 5
         extra_body: { cache_salt: "refusal:1.0" }
       model_info: &qwen38_uncensored_info
-        name: Qwen 3.8 Flash · sin censura
+        name: local-flash-uncensored
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 20
@@ -894,11 +906,18 @@ data:
           # DGX-2318: vLLM 0.35 rechaza `type: custom` con `format: grammar`: el hook por
           # deployment las manda como texto libre a este residente (y solo a este).
           supports_custom_tool_grammar: false
+          # DGX-2390: Claude Code mete cada herramienta que carga ToolSearch en `tools` (con
+          # `defer_loading: true`) y la plantilla de DeepSeek pinta `tools` en el system, al
+          # principio: el turno tras un ToolSearch fallaba la caché el 83 % (medido 20-12,
+          # solo ~512 tokens reusados). `emulate` (deferred_tool_emulation.py de LiteLLM) deja
+          # fuera las diferidas, pone una `CallLoadedTool` fija al final y el esquema de cada
+          # cargada en su `tool_result`: `tools` no cambia en toda la sesión.
+          deferred_tools: emulate
           supported_reasoning_efforts: [none, low, medium, xhigh]
           reasoning_effort_levels: [none, low, medium, xhigh]
           disable_background_health_check: true
           <<: *resident_never_cools
-        name: Deepseek V41 Flash
+        name: DeepSeek V4.1 Flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 50
@@ -911,7 +930,7 @@ data:
         <<: *ds41f_resident_params
         extra_body: { cache_salt: "refusal:0.65" }
       model_info:
-        name: Deepseek V41 Flash Uncensored
+        name: DeepSeek V4.1 Flash · sin censura
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 60
@@ -930,6 +949,9 @@ data:
         num_retries: 0
       model_info:
         <<: *ds41f_resident_info
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 100
         id: correo-clasificador-ds
         supported_reasoning_efforts: [none]
         reasoning_effort_levels: [none]
@@ -955,6 +977,10 @@ data:
         # «censurado» tiene que ser el modelo intacto pase lo que pase con ese defecto.
         extra_body: { cache_salt: "refusal:0" }
       model_info:
+        name: Qwen 4 35B
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 70
         # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave con la que
         # el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre en cada rollout.
         id: qwen4-35b-tp1
@@ -995,6 +1021,10 @@ data:
         # en inocuas, decode -1,2 % en ingles y +0,2 % en castellano, calidad a 1,25 puntos o menos.
         extra_body: { cache_salt: "refusal:1.5", cache_prompt: false }
       model_info:
+        name: Qwen 4 35B · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 80
         id: qwen4-35b-uncensored-tp1
         mode: chat
         backend: dgx3
@@ -1257,7 +1287,7 @@ data:
         ui_group_order: 20
         ui_order: 110
         id: gpt-acct-personal-6.3-astra
-        name: GPT-6.3 Astra · Codex (OAuth)
+        name: GPT 6.3 Astra
         description: GPT-6.3 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1296,7 +1326,7 @@ data:
         ui_group_order: 20
         ui_order: 100
         id: gpt-acct-personal-6.2-sol
-        name: GPT-6.2 Sol · Codex (OAuth)
+        name: GPT 6.2 Sol
         description: GPT-6.2 Sol - el mas nuevo (17-11-2026) via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1337,7 +1367,7 @@ data:
         ui_group_order: 20
         ui_order: 90
         id: gpt-acct-personal-6.2-astra
-        name: GPT-6.2 Astra · Codex (OAuth)
+        name: GPT 6.2 Astra
         description: GPT-6.2 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1376,7 +1406,7 @@ data:
         ui_group_order: 20
         ui_order: 70
         id: gpt-acct-personal-6.1-sol
-        name: GPT-6.1 Sol · Codex (OAuth)
+        name: GPT 6.1 Sol
         description: GPT-6.1 Sol - el mas nuevo (29-09-2026) via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1415,7 +1445,7 @@ data:
         ui_group_order: 20
         ui_order: 80
         id: gpt-acct-personal-6.1-terra
-        name: GPT-6.1 Terra · Codex (OAuth)
+        name: GPT 6.1 Terra
         description: GPT-6.1 Terra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1454,7 +1484,7 @@ data:
         ui_group_order: 20
         ui_order: 50
         id: gpt-acct-personal-6-luna
-        name: GPT-6 Luna · Codex (OAuth)
+        name: GPT 6 Luna
         description: GPT-6 Luna via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1493,7 +1523,7 @@ data:
         ui_group_order: 20
         ui_order: 40
         id: gpt-acct-personal-6-astra
-        name: GPT-6 Astra · Codex (OAuth)
+        name: GPT 6 Astra
         description: GPT-6 Astra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1532,7 +1562,7 @@ data:
         ui_group_order: 20
         ui_order: 60
         id: gpt-acct-personal-6-sol
-        name: GPT-6 Sol · Codex (OAuth)
+        name: GPT 6 Sol
         description: GPT-6 Sol via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1571,7 +1601,7 @@ data:
         ui_group_order: 20
         ui_order: 20
         id: gpt-acct-personal-5.6-sol
-        name: GPT-5.6 Sol · Codex (OAuth)
+        name: GPT 5.6 Sol
         description: GPT-5.6 Sol via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1610,7 +1640,7 @@ data:
         ui_group_order: 20
         ui_order: 30
         id: gpt-acct-personal-5.6-terra
-        name: GPT-5.6 Terra · Codex (OAuth)
+        name: GPT 5.6 Terra
         description: GPT-5.6 Terra via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1649,7 +1679,7 @@ data:
         ui_group_order: 20
         ui_order: 10
         id: gpt-acct-personal-5.6-luna
-        name: GPT-5.6 Luna · Codex (OAuth)
+        name: GPT 5.6 Luna
         description: GPT-5.6 Luna via la suscripcion seleccionada en DGX (OAuth, sin API key). Solo seleccion manual.
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -1833,7 +1863,7 @@ data:
         ui_group: Externo · OpenRouter
         ui_group_order: 40
         ui_order: 140
-        name: Nemotron · 120B gama alta
+        name: Nemotron 3 Super 120B
         description: Nemotron 3 Super - 120B total / 12B activos - gama alta, buen default
         mode: chat
         backend: openrouter-free
@@ -1854,7 +1884,7 @@ data:
       model_info:
         ui_order: 10
         <<: *openrouter_free_info
-        name: North Mini Code · 30B coding
+        name: North Mini Code
         description: North Mini Code (Cohere) - 30B total / 3B activos - coding agentic
         max_input_tokens: 256000
         max_output_tokens: 64000
@@ -1865,7 +1895,7 @@ data:
       model_info:
         ui_order: 120
         <<: *openrouter_free_info
-        name: MiniMax M3 · multimodal 1M
+        name: MiniMax M3
         description: MiniMax M3 - multimodal (texto+imagen+video), 1M de contexto - agentic
         supports_vision: true
         max_input_tokens: 1048576
@@ -1877,7 +1907,7 @@ data:
       model_info:
         ui_order: 160
         <<: *openrouter_free_info
-        name: Ultra · 550B frontier (lento)
+        name: Nemotron 3 Ultra 550B
         description: Nemotron 3 Ultra - 550B total / 55B activos - frontier, lento
         max_input_tokens: 1000000
         max_output_tokens: 65536
@@ -1888,7 +1918,7 @@ data:
       model_info:
         ui_order: 110
         <<: *openrouter_free_info
-        name: Lightning · 30B flash
+        name: Nemotron 3.5 Lightning
         description: Nemotron 3.5 Lightning - 30B total / 3B activos - flash, alto throughput
         max_input_tokens: 1000000
         max_output_tokens: 65536
@@ -1899,7 +1929,7 @@ data:
       model_info:
         ui_order: 150
         <<: *openrouter_free_info
-        name: Nano Omni · 30B percepcion
+        name: Nemotron 3 Nano Omni 30B
         description: Nemotron 3 Nano Omni - 30B total / 3B activos - sub-agente de percepcion multimodal
         supports_vision: true
         max_input_tokens: 256000
@@ -1911,7 +1941,7 @@ data:
       model_info:
         ui_order: 20
         <<: *openrouter_free_info
-        name: Dots3 · 280B gama media
+        name: Dots 3 Note
         description: Dots3-Note Preview - 280B total / 16B activos - gama media-alta, preview
         supports_vision: true
         max_input_tokens: 512000
@@ -1923,7 +1953,7 @@ data:
       model_info:
         ui_order: 80
         <<: *openrouter_free_info
-        name: Laguna S · 118B coding agent
+        name: Laguna S 2.1
         description: Poolside Laguna S 2.1 - 118B total / 8B activos - coding agent (70,2% Terminal-Bench 2.1)
         max_input_tokens: 262144
         max_output_tokens: 32768
@@ -1934,7 +1964,7 @@ data:
       model_info:
         ui_order: 90
         <<: *openrouter_free_info
-        name: Laguna XS · 33B coding
+        name: Laguna XS 2.1
         description: Poolside Laguna XS 2.1 - 33B total / 3B activos - coding agent pequeno
         max_input_tokens: 262144
         max_output_tokens: 32768
@@ -1945,7 +1975,7 @@ data:
       model_info:
         ui_order: 100
         <<: *openrouter_free_info
-        name: LFM2.5 · 2.6B nano (no coding)
+        name: LFM 2.5 2.6B
         description: Liquid LFM2.5 - 2,6B - nano; NO para coding agentic (lo desaconseja el fabricante)
         max_input_tokens: 65536
         max_output_tokens: 8192
@@ -1956,7 +1986,7 @@ data:
       model_info:
         ui_order: 60
         <<: *openrouter_free_info
-        name: Inkling · 975B frontier
+        name: Inkling
         description: Inkling (Thinking Machines) - 975B total / 41B activos - frontier multimodal
         supports_vision: true
         max_input_tokens: 1048576
@@ -1968,7 +1998,7 @@ data:
       model_info:
         ui_order: 70
         <<: *openrouter_free_info
-        name: Inkling Small · 276B multimodal
+        name: Inkling Small
         description: Inkling Small - 276B total / 12B activos - multimodal eficiente
         supports_vision: true
         max_input_tokens: 1048576
@@ -1980,7 +2010,7 @@ data:
       model_info:
         ui_order: 50
         <<: *openrouter_free_info
-        name: GLM 5.2 · 1M (endpoint inestable)
+        name: GLM 5.2
         description: "GLM 5.2 (Z.ai) - razonamiento grande, 1M de contexto - endpoint volatil: suele dar 429"
         max_input_tokens: 256000
         max_output_tokens: 230400
@@ -1991,7 +2021,7 @@ data:
       model_info:
         ui_order: 30
         <<: *openrouter_free_info
-        name: Gemma 4 · 26B MoE multimodal
+        name: Gemma 4 26B
         description: Gemma 4 26B A4B - 26B total / 4B activos (MoE) - multimodal
         supports_vision: true
         max_input_tokens: 262144
@@ -2003,7 +2033,7 @@ data:
       model_info:
         ui_order: 40
         <<: *openrouter_free_info
-        name: Gemma 4 · 31B multimodal
+        name: Gemma 4 31B
         description: Gemma 4 31B - 31B denso - multimodal
         supports_vision: true
         max_input_tokens: 262144
@@ -2015,7 +2045,7 @@ data:
       model_info:
         ui_order: 130
         <<: *openrouter_free_info
-        name: MiniMax M2.7 · agentic
+        name: MiniMax M2.7
         description: MiniMax M2.7 - agentic, 196K de contexto
         max_input_tokens: 196608
         max_output_tokens: 176947
@@ -2377,7 +2407,7 @@ data:
         ui_group_order: 30
         ui_order: 100
         id: alibaba-q38-flash-k1
-        name: Qwen3.8 Flash · gemelo cloud del residente
+        name: Qwen 3.8 Flash
         description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
         mode: chat
         backend: alibaba-model-studio
@@ -2430,7 +2460,7 @@ data:
         ui_group_order: 30
         ui_order: 100
         id: alibaba-q38-flash-k2
-        name: Qwen3.8 Flash · gemelo cloud del residente
+        name: Qwen 3.8 Flash
         description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
         mode: chat
         backend: alibaba-model-studio
@@ -2482,7 +2512,7 @@ data:
         ui_group_order: 30
         ui_order: 100
         id: alibaba-q38-flash-k3
-        name: Qwen3.8 Flash · gemelo cloud del residente
+        name: Qwen 3.8 Flash
         description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
         mode: chat
         backend: alibaba-model-studio
@@ -2527,7 +2557,7 @@ data:
         ui_group_order: 30
         ui_order: 110
         id: alibaba-q38-max-k1
-        name: Qwen3.8 Max · gama alta (Alibaba)
+        name: Qwen 3.8 Max
         description: Qwen3.8-Max - texto + razonamiento + vision. El mayor del plan.
         mode: chat
         backend: alibaba-model-studio
@@ -2573,7 +2603,7 @@ data:
         ui_group_order: 30
         ui_order: 110
         id: alibaba-q38-max-k2
-        name: Qwen3.8 Max · gama alta (Alibaba)
+        name: Qwen 3.8 Max
         description: Qwen3.8-Max - texto + razonamiento + vision. El mayor del plan.
         mode: chat
         backend: alibaba-model-studio
@@ -2618,7 +2648,7 @@ data:
         ui_group_order: 30
         ui_order: 110
         id: alibaba-q38-max-k3
-        name: Qwen3.8 Max · gama alta (Alibaba)
+        name: Qwen 3.8 Max
         description: Qwen3.8-Max - texto + razonamiento + vision. El mayor del plan.
         mode: chat
         backend: alibaba-model-studio
@@ -2656,7 +2686,7 @@ data:
         ui_group_order: 30
         ui_order: 90
         id: alibaba-q37-plus-k1
-        name: Qwen3.7 Plus (Alibaba)
+        name: Qwen 3.7 Plus
         description: Qwen3.7-Plus - texto + razonamiento + vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2693,7 +2723,7 @@ data:
         ui_group_order: 30
         ui_order: 90
         id: alibaba-q37-plus-k2
-        name: Qwen3.7 Plus (Alibaba)
+        name: Qwen 3.7 Plus
         description: Qwen3.7-Plus - texto + razonamiento + vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2729,7 +2759,7 @@ data:
         ui_group_order: 30
         ui_order: 90
         id: alibaba-q37-plus-k3
-        name: Qwen3.7 Plus (Alibaba)
+        name: Qwen 3.7 Plus
         description: Qwen3.7-Plus - texto + razonamiento + vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2758,7 +2788,7 @@ data:
         ui_group_order: 30
         ui_order: 80
         id: alibaba-q37-max-k1
-        name: Qwen3.7 Max (Alibaba)
+        name: Qwen 3.7 Max
         description: Qwen3.7-Max - texto + razonamiento. Sin vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2795,7 +2825,7 @@ data:
         ui_group_order: 30
         ui_order: 80
         id: alibaba-q37-max-k2
-        name: Qwen3.7 Max (Alibaba)
+        name: Qwen 3.7 Max
         description: Qwen3.7-Max - texto + razonamiento. Sin vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2831,7 +2861,7 @@ data:
         ui_group_order: 30
         ui_order: 80
         id: alibaba-q37-max-k3
-        name: Qwen3.7 Max (Alibaba)
+        name: Qwen 3.7 Max
         description: Qwen3.7-Max - texto + razonamiento. Sin vision.
         mode: chat
         backend: alibaba-model-studio
@@ -2860,7 +2890,7 @@ data:
         ui_group_order: 30
         ui_order: 70
         id: alibaba-q36-flash-k1
-        name: Qwen3.6 Flash (Alibaba)
+        name: Qwen 3.6 Flash
         description: Qwen3.6-Flash - texto + razonamiento + vision. Generacion anterior.
         mode: chat
         backend: alibaba-model-studio
@@ -2897,7 +2927,7 @@ data:
         ui_group_order: 30
         ui_order: 70
         id: alibaba-q36-flash-k2
-        name: Qwen3.6 Flash (Alibaba)
+        name: Qwen 3.6 Flash
         description: Qwen3.6-Flash - texto + razonamiento + vision. Generacion anterior.
         mode: chat
         backend: alibaba-model-studio
@@ -2933,7 +2963,7 @@ data:
         ui_group_order: 30
         ui_order: 70
         id: alibaba-q36-flash-k3
-        name: Qwen3.6 Flash (Alibaba)
+        name: Qwen 3.6 Flash
         description: Qwen3.6-Flash - texto + razonamiento + vision. Generacion anterior.
         mode: chat
         backend: alibaba-model-studio
@@ -2962,7 +2992,7 @@ data:
         ui_group_order: 30
         ui_order: 30
         id: alibaba-dsv41-fl-k1
-        name: DeepSeek V4.1 Flash (Alibaba)
+        name: DeepSeek V4.1 Flash
         description: DeepSeek-V4.1-Flash servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -2999,7 +3029,7 @@ data:
         ui_group_order: 30
         ui_order: 30
         id: alibaba-dsv41-fl-k2
-        name: DeepSeek V4.1 Flash (Alibaba)
+        name: DeepSeek V4.1 Flash
         description: DeepSeek-V4.1-Flash servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3035,7 +3065,7 @@ data:
         ui_group_order: 30
         ui_order: 30
         id: alibaba-dsv41-fl-k3
-        name: DeepSeek V4.1 Flash (Alibaba)
+        name: DeepSeek V4.1 Flash
         description: DeepSeek-V4.1-Flash servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3166,7 +3196,7 @@ data:
         ui_group_order: 30
         ui_order: 20
         id: alibaba-dsv4-pro-k1
-        name: DeepSeek V4 Pro (Alibaba)
+        name: DeepSeek V4 Pro
         description: DeepSeek-V4-Pro servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3203,7 +3233,7 @@ data:
         ui_group_order: 30
         ui_order: 20
         id: alibaba-dsv4-pro-k2
-        name: DeepSeek V4 Pro (Alibaba)
+        name: DeepSeek V4 Pro
         description: DeepSeek-V4-Pro servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3239,7 +3269,7 @@ data:
         ui_group_order: 30
         ui_order: 20
         id: alibaba-dsv4-pro-k3
-        name: DeepSeek V4 Pro (Alibaba)
+        name: DeepSeek V4 Pro
         description: DeepSeek-V4-Pro servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3268,7 +3298,7 @@ data:
         ui_group_order: 30
         ui_order: 40
         id: alibaba-dsv4f0731-k1
-        name: DeepSeek V4 Flash 0731 (Alibaba)
+        name: DeepSeek V4 Flash 0731
         description: DeepSeek-V4-Flash snapshot 0731 - pin de version.
         mode: chat
         backend: alibaba-model-studio
@@ -3305,7 +3335,7 @@ data:
         ui_group_order: 30
         ui_order: 40
         id: alibaba-dsv4f0731-k2
-        name: DeepSeek V4 Flash 0731 (Alibaba)
+        name: DeepSeek V4 Flash 0731
         description: DeepSeek-V4-Flash snapshot 0731 - pin de version.
         mode: chat
         backend: alibaba-model-studio
@@ -3341,7 +3371,7 @@ data:
         ui_group_order: 30
         ui_order: 40
         id: alibaba-dsv4f0731-k3
-        name: DeepSeek V4 Flash 0731 (Alibaba)
+        name: DeepSeek V4 Flash 0731
         description: DeepSeek-V4-Flash snapshot 0731 - pin de version.
         mode: chat
         backend: alibaba-model-studio
@@ -3370,7 +3400,7 @@ data:
         ui_group_order: 30
         ui_order: 60
         id: alibaba-glm-53-k1
-        name: GLM-5.3 · Zhipu (Alibaba)
+        name: GLM 5.3
         description: GLM-5.3 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3407,7 +3437,7 @@ data:
         ui_group_order: 30
         ui_order: 60
         id: alibaba-glm-53-k2
-        name: GLM-5.3 · Zhipu (Alibaba)
+        name: GLM 5.3
         description: GLM-5.3 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3443,7 +3473,7 @@ data:
         ui_group_order: 30
         ui_order: 60
         id: alibaba-glm-53-k3
-        name: GLM-5.3 · Zhipu (Alibaba)
+        name: GLM 5.3
         description: GLM-5.3 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3472,7 +3502,7 @@ data:
         ui_group_order: 30
         ui_order: 50
         id: alibaba-glm-52-k1
-        name: GLM-5.2 · Zhipu (Alibaba)
+        name: GLM 5.2
         description: GLM-5.2 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3509,7 +3539,7 @@ data:
         ui_group_order: 30
         ui_order: 50
         id: alibaba-glm-52-k2
-        name: GLM-5.2 · Zhipu (Alibaba)
+        name: GLM 5.2
         description: GLM-5.2 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3545,7 +3575,7 @@ data:
         ui_group_order: 30
         ui_order: 50
         id: alibaba-glm-52-k3
-        name: GLM-5.2 · Zhipu (Alibaba)
+        name: GLM 5.2
         description: GLM-5.2 de Zhipu AI servido por Alibaba - texto + razonamiento.
         mode: chat
         backend: alibaba-model-studio
@@ -3609,6 +3639,9 @@ data:
           x-stainless-runtime-version: v24.10.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-correo
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3635,6 +3668,9 @@ data:
           x-stainless-runtime-version: v22.14.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-edani
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3661,6 +3697,9 @@ data:
           x-stainless-runtime-version: v26.2.0
           x-stainless-timeout: "900"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-work-personal
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3687,6 +3726,9 @@ data:
           x-stainless-runtime-version: v26.1.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-works-shared
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3713,6 +3755,9 @@ data:
           x-stainless-runtime-version: v24.9.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-flash
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3739,6 +3784,9 @@ data:
           x-stainless-runtime-version: v26.3.0
           x-stainless-timeout: "900"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-max
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3765,6 +3813,9 @@ data:
           x-stainless-runtime-version: v24.11.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-sergio
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -4380,6 +4431,7 @@ data:
         resolve_server_id,
         usage_from_response,
         cached_from_response,
+        message_start_usage,
     )
     # INFRA-208: sticky routing por sesión + rechazo instantáneo. NO es un
     # segundo callback (mandato 2 del arquitecto): este módulo importa el
@@ -6970,6 +7022,25 @@ data:
                            else [{"type": "text", "text": nota}] + content)
         return True
 
+    # ── Párrafo de identidad del modelo de Claude Code (21-12-2026, DGX-2395) ────
+    # Claude Code mete a ~800 tokens del principio del system «This iteration of Claude
+    # is Claude Fable 5, …» en unas sesiones del residente sí y en otras no (medido el
+    # 21-12: 109 con él, 25 sin él, también en la misma mesa). Parte en dos el prefijo
+    # común: una sesión del grupo pequeño reusaba 512 tokens donde la otra reusa ~8k de
+    # system+tools. Para un modelo que no es Claude el párrafo además es falso. Se quita
+    # solo hacia modelos que no son de Anthropic; a Claude le llega intacto.
+    MODEL_IDENTITY_RE = re.compile(r"\n\nThis iteration of Claude is [^\n]*")
+
+    def _strip_model_identity(data):
+        """Quita el párrafo de identidad de Claude del system. True si quitó algo."""
+        quitado = False
+        for obj, key in _system_texts(data):
+            limpio = MODEL_IDENTITY_RE.sub("", obj[key])
+            if limpio != obj[key]:
+                obj[key] = limpio
+                quitado = True
+        return quitado
+
     def _key_tooling_fallbacks(user_api_key_dict):
         """Destinos extra de `tooling` que tiene ESTA key (vacío para casi todas)."""
         return tuple(KEY_TOOLING_FALLBACKS.get(_resolve_key_label(user_api_key_dict), ()))
@@ -9461,6 +9532,9 @@ data:
             local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
             if local_abstract:
                 requested_model = data["model"] = await _local_model_target(local_abstract)
+            # El párrafo de identidad de Claude parte el prefijo común del residente (DGX-2395).
+            if not str(requested_model).startswith(("claude-", "anthropic")):
+                _strip_model_identity(data)
             _default_thinking_off(data, _resolve_key_label(user_api_key_dict))
 
             # La master key es SOLO DE ADMINISTRACION (29-09-2026, orden del
@@ -10204,6 +10278,15 @@ data:
                         if _tid:
                             request_tracker.tick_chunk(
                                 _tid, _chunk_delta_chars(chunk))
+                            _inicio = message_start_usage(chunk)
+                            if _inicio:
+                                request_tracker.update_usage(
+                                    _tid,
+                                    prompt_tokens=_inicio[0],
+                                    completion_tokens=None,
+                                    cached_tokens=_inicio[1],
+                                    force_flush=True,
+                                )
                     except Exception as e:
                         log.debug("track_iterator_chunk error: %s", e)
                     if not _frozen:
@@ -10487,7 +10570,7 @@ data:
     #      nació en Alibaba hace >= alibaba_return_after_s y cabe. El TTL sticky
     #      de Alibaba subió de 300 s a 3600 s para que una pausa corta no devuelva
     #      fría a una sesión de 150k a mitad de conversación. Nunca vuelve con el
-    #      residente no Ready, con default_plan=alibaba o con un plan EXPLÍCITO
+    #      residente no Ready, sin plaza libre (DGX-2418), con default_plan=alibaba o con un plan EXPLÍCITO
     #      del operador (ni pasa por aquí: sale antes por precedencia 3).
     #   5. default con instant_reject: al llegar a local_slots + QUEUE_SLOTS en
     #      vuelo, reescribe al instante a Alibaba. SOLO sesiones de plan default.
@@ -10665,10 +10748,10 @@ data:
     STICKY_KEY_PREFIX = "session-router:sticky:"
     DEFAULT_LOCAL_SLOTS = 8
     LOCAL_SLOTS_CAP = 64
-    # DGX-2319 (17-12-2026, Dani): al llenarse el residente se admiten hasta 12
-    # peticiones en cola (DGX-2344) antes de desbordar a Alibaba; la cola de vLLM
-    # atascada solo desvía si ya hay 12 esperando.
-    QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "12")))
+    # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
+    # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
+    # solo desvía si ya hay 4 esperando.
+    QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
     PLANES = ("local", "alibaba", "claude")
 
     # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
@@ -11076,7 +11159,14 @@ data:
         litellm_pre_call_utils usa para litellm_trace_id (x-claude-code-session-id
         nativo del CLI 2.1.x, x-litellm-session-id, metadata.user_id
         `_session_<uuid>`). Verificado en el pod: add_litellm_data_to_request corre
-        ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe."""
+        ANTES del pre_call_hook, así que data["litellm_trace_id"] ya existe.
+        Codex (Responses) no manda ninguna de esas y LiteLLM le inventa un
+        litellm_trace_id por petición (DGX-2403: 1.369 turnos, 1.369 sids); su
+        conversación va en `x-codex-window-id` (`<id>:<ventana de compactación>`)."""
+        headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+        window = headers.get("x-codex-window-id")
+        if window:
+            return str(window).split(":", 1)[0]
         sid = data.get("litellm_trace_id")
         if sid:
             return str(sid)
@@ -11994,6 +12084,18 @@ data:
         return None
 
 
+    def _resident_slots(config):
+        """Plazas del residente: el techo del panel o la suma de los servidores vivos, el menor."""
+        pool = _pool_slots()
+        return config["local_slots"] if pool is None else min(config["local_slots"], pool)
+
+
+    async def _hay_plaza(config, tracker):
+        """¿Entraría AHORA sin hacer cola? Contador o lectura desconocidos => sí (fail-open hacia local)."""
+        inflight = await _inflight_resident(tracker)
+        return not _vllm_queue["waiting"] and (inflight is None or inflight < _resident_slots(config))
+
+
     def _group_in_cooldown(model_name):
         """True si TODO el grupo está en cooldown; False si queda algún deployment
         utilizable; None si no se pudo saber (=> degradar, mandato 5). API pública
@@ -12016,11 +12118,6 @@ data:
         except Exception as exc:
             log.warning("session_router: consulta de cooldown falló (%s); degrado", exc)
             return None
-
-
-    def _has_context(data):
-        """True si la conversación ya trae un turno del asistente: no es su primera petición."""
-        return any(isinstance(m, dict) and m.get("role") == "assistant" for m in data.get("messages") or ())
 
 
     # Plan «claude» de una sesion (DGX-1099): antes lo aplicaba el claude-router del x86
@@ -13746,7 +13843,8 @@ data:
             if (not fresh and config["sticky"] and sid and resident_ready
                     and model in RESIDENT_TWINS and config["default_plan"] != "alibaba"):
                 motivo = await _may_return_local(config, sid, est, is_bot)
-                if motivo:
+                # DGX-2418: sin plaza libre no vuelve; la válvula la mudaría otra vez y pagaría el contexto en frío dos veces.
+                if motivo and await _hay_plaza(config, tracker):
                     await _sticky_set(sid, "local")
                     _albind_clear(sid)
                     if est is not None:
@@ -13808,21 +13906,16 @@ data:
         # funciona en los dos lados — medido el mismo día: Alibaba 19.712/20.553 y
         # 20.480/20.803 tokens cacheados en turnos seguidos; vLLM 22.400/28.046.
         #
-        # 18-10-2026 (DGX-1066, Dani: «rechaza solo las sesiones con 0 contexto»): una
-        # conversación con un turno previo del asistente ENCOLA en el residente. Mudarla paga
-        # su contexto entero en frío en Alibaba y otra vez al volver (medido el 18-10: 150-200k
-        # a caché 2 %, ttft 320-440 s). La válvula queda para las conversaciones nuevas.
-        valvula = not exempt and not _has_context(data) and (
+        # 22-12-2026 (DGX-2418, Dani; deroga DGX-1066): salta también una conversación ya empezada. Medido en 6 h con
+        # más de 100k tokens: primer token en el residente p50 34 s / p95 381 s, en Alibaba p50 3 s / p95 17 s.
+        valvula = not exempt and (
             (company and company_overflow) or (not company and config["instant_reject"]))
         if valvula and model in RESIDENT_FAMILY:
             _ensure_vllm_poller()
             inflight = await _inflight_resident(tracker)
             info["inflight"] = inflight
             stuck = _queue_stuck()
-            slots = config["local_slots"]
-            pool = _pool_slots()
-            if pool is not None:
-                slots = min(slots, pool)
+            slots = _resident_slots(config)
             info["slots"] = slots
             queue_slots = QUEUE_SLOTS if slots > 0 else 0
             waiting = _vllm_queue["waiting"]
@@ -14232,6 +14325,35 @@ data:
                    else getattr(usage, "prompt_tokens_details", None))
         cached = _usage_value(details, "cached_tokens") if details is not None else None
         return cached if cached is not None else _usage_value(usage, "cache_read_input_tokens")
+
+
+    def message_start_usage(chunk: Any) -> Optional[Tuple[int, int]]:
+        """(entrada total, de caché) del `message_start` de Anthropic (DGX-2414).
+
+        Es el primer evento de sus streams y ya trae la caché; el uso final llega
+        cuando la fila deja de estar en vuelo. Los adaptadores de LiteLLM (Alibaba,
+        CloudBlue) emiten ese evento con el uso a 0: es «sin cifra», no un 0 %."""
+        if not isinstance(chunk, (bytes, bytearray)) or b'"message_start"' not in chunk:
+            return None
+        for line in bytes(chunk).splitlines():
+            if not line.startswith(b"data:"):
+                continue
+            try:
+                event = json.loads(line[5:])
+            except ValueError:
+                continue
+            if not isinstance(event, dict) or event.get("type") != "message_start":
+                continue
+            usage = (event.get("message") or {}).get("usage") or {}
+            cached = _usage_value(usage, "cache_read_input_tokens")
+            if cached is None:
+                return None
+            # En Anthropic `input_tokens` no incluye ni lo leído ni lo escrito en caché.
+            total = cached + sum(
+                _usage_value(usage, name) or 0
+                for name in ("input_tokens", "cache_creation_input_tokens"))
+            return (total, cached) if total > 0 else None
+        return None
 
 
     def resolve_active_file(base: Optional[str] = None) -> str:
@@ -16566,27 +16688,15 @@ metadata:
   namespace: litellm
 spec:
   refreshInterval: 24h
-  secretStoreRef:
-    name: onepassword
-    kind: ClusterSecretStore
+  refreshPolicy: OnChange
+  secretStoreRef: { kind: ClusterSecretStore, name: onepassword-connect }
   target:
     name: litellm-alibaba
     creationPolicy: Owner
     deletionPolicy: Retain
   data:
     - secretKey: DASHSCOPE_API_KEY
-      # Apunta al item que creo el owner, en vez de duplicar la key en un campo del
-      # item `litellm`: un secreto en dos sitios acaba rotado en uno solo.
-      #
-      # EL ITEM SE RENOMBRO EL 20-09-2026 y no es cosmetica. Nacio como
-      # `alibaba plan info@e-dani.com key` y con ese titulo el ExternalSecret NO
-      # RESUELVE: el provider `onepasswordSDK` de ESO construye internamente una
-      # referencia `op://` y la rechaza —
-      #   «secret references must only contain alphanumeric, _, . or - characters»
-      # — por los espacios y la arroba. El fallo es en el ESO, no en el CLI, y no
-      # se ve hasta que el recurso existe en el cluster. Un titulo de item que
-      # alimenta un ExternalSecret solo puede llevar [A-Za-z0-9_.-].
-      remoteRef: { key: alibaba-model-studio/password }
+      remoteRef: { key: 7olzkpl4g4q57np4qe5pcyzsvi, property: password }  # alibaba-model-studio
 ---
 ## Segunda cuenta del plan Team de Alibaba Model Studio (26-09-2026).
 ## Cada grupo `alibaba-*` tiene TRES deployments: este Secret alimenta el segundo
@@ -16782,7 +16892,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-a3efc7300785
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16839,7 +16949,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -17858,7 +17968,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-a3efc7300785
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -17885,7 +17995,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
           command:
             - python
             - -m
@@ -18192,7 +18302,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-a3efc7300785
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18266,7 +18376,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
@@ -18586,7 +18696,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f9d157a3ec1
+        config.k8s.e-dani.com/revision: config-a3efc7300785
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18635,7 +18745,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-b1fa5c697fe@sha256:70f1308618de81b9c111680430ceeb3158220b935df18c36c5e7504f70e1a666
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
         command:
         - python
         - -m
