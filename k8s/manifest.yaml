@@ -11068,6 +11068,7 @@ data:
             "modelos": {k.strip(): _orca_tope(v) for k, v in modelos.items()
                         if isinstance(k, str) and k.strip() and _orca_tope(v)},
             "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
+            "alibaba_descuento": _orca_tope(raw.get("alibaba_descuento")),  # DGX-2443: el de Alibaba en horas de descuento
         }
 
 
@@ -16185,6 +16186,8 @@ data:
     #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router), por alias pedido;
     #     modelos       {modelo_final: n}: en vuelo de Orca con ese modelo que SIRVE (DGX-2149), cualquier proveedor y
     #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos;
+    #     proveedores   {proveedor: n}: en vuelo de Orca con ese proveedor del modelo final (SC-7607);
+    #     alibaba_descuento  sustituye a proveedores.alibaba en sus horas de descuento (DGX-2443); 0 = el de siempre;
     #   0 o ausente = sin tope; todos a 0 = el módulo no toca Valkey.
     # CÓMO CUENTA (varias réplicas): concesiones con caducidad en el Valkey del router
     #   (session_router._redis()). Un conjunto ordenado por dimensión (orca-limites:total,
@@ -16361,6 +16364,12 @@ data:
         return None
 
 
+    # DGX-2443 (22-12-2026, Dani: «un tope de 2 a alibaba durante el dia y 4 durante las horas de descuento»): el descuento
+    # nocturno del Token Plan, 22:00-08:00 en UTC+8 (NIGHT_HOURS_UTC8 en pricing.py de dgx-infra) = 14:00-24:00 UTC.
+    def _en_descuento():
+        return time.gmtime().tm_hour >= 14
+
+
     def _dimensiones(topes, mesa, modelo, proveedor=None, final=None):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
@@ -16368,6 +16377,8 @@ data:
         pago = topes.get("modelos_pago") or {}
         modelos = topes.get("modelos") or {}
         prov = topes.get("proveedores") or {}
+        if topes.get("alibaba_descuento") and _en_descuento():
+            prov = {**prov, "alibaba": topes["alibaba_descuento"]}
         if not (por_mesa or total or any(pago.values()) or any(modelos.values()) or any(prov.values())):
             return []
         dims = [("orca_total", PREFIJO + "total", total)]

@@ -561,6 +561,7 @@ def _sanitize_orca_limites(raw):
         "modelos": {k.strip(): _orca_tope(v) for k, v in modelos.items()
                     if isinstance(k, str) and k.strip() and _orca_tope(v)},
         "proveedores": {k: _orca_tope(prov.get(k)) for k in ORCA_PROVEEDORES if _orca_tope(prov.get(k))},
+        "alibaba_descuento": _orca_tope(raw.get("alibaba_descuento")),  # DGX-2443: el de Alibaba en horas de descuento
     }
 
 

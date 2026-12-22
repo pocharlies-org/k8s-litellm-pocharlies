@@ -29,7 +29,8 @@ Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, 
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
-cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`; campo aditivo de
+cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
+`alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni espera. Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por

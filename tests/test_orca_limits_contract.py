@@ -170,21 +170,22 @@ async def _soltar_pendientes():
 
 def test_saneado_de_orca_limites():
     router = _router()
-    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}, "modelos": {}, "proveedores": {}}
+    cero = {"por_mesa": 0, "orca_total": 0, "modelos_pago": {}, "modelos": {}, "proveedores": {}, "alibaba_descuento": 0}
     assert router.DEFAULT_CONFIG["orca_limites"] == cero
     assert router._sanitize({})["orca_limites"] == cero  # panel viejo: todo sin tope
     assert router._sanitize({"orca_limites": "4"})["orca_limites"] == cero
     raw = {"por_mesa": 1, "orca_total": 4, "modelos_pago": {OPUS: 2, "gpt-6.1-sol": 1},
            "modelos": {"qwen4-35b-a3b": 4, "qwen38-flash-next": 6},
-           "proveedores": {"local": 6, "claude": 3}}
+           "proveedores": {"local": 6, "claude": 3}, "alibaba_descuento": 4}
     assert router._sanitize({"orca_limites": raw})["orca_limites"] == raw
     basura = {"por_mesa": True, "orca_total": -3,
               "modelos_pago": {OPUS: 2.0, "gpt-6.1-sol": "1", "x": 0, 5: 1, " ": 3, " y ": 2},
               "modelos": {"qwen4-35b-a3b": 4, "x": 0, " ": 2, 5: 1, "z": True},
-              "proveedores": {"local": True, "alibaba": "2", "claude": 0, "grok": 3, "chatgpt": 1}}
+              "proveedores": {"local": True, "alibaba": "2", "claude": 0, "grok": 3, "chatgpt": 1},
+              "alibaba_descuento": True}
     assert router._sanitize({"orca_limites": basura})["orca_limites"] == {
         "por_mesa": 0, "orca_total": 0, "modelos_pago": {"y": 2}, "modelos": {"qwen4-35b-a3b": 4},
-        "proveedores": {"chatgpt": 1}}
+        "proveedores": {"chatgpt": 1}, "alibaba_descuento": 0}
     assert router._sanitize({"orca_limites": {"modelos_pago": []}})["orca_limites"] == cero
 
 
@@ -285,6 +286,23 @@ def test_cuenta_por_proveedor_del_modelo_final():
         assert box[0].miembros("orca-limites:proveedor:claude") == {"c1"}
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("hora, descuento, maximo", [
+    (13, 4, 2), (14, 4, 4), (23, 4, 4), (0, 4, 2),  # los dos cortes: 14:00 y 24:00 UTC
+    (14, 0, 2),  # sin tope de descuento rige el de siempre
+])
+def test_alibaba_tiene_otro_tope_en_horas_de_descuento(monkeypatch, hora, descuento, maximo):
+    """DGX-2443: 2 de día y 4 de 14:00 a 24:00 UTC; el resto de topes no cambia."""
+    pod = _pod(_valkey(), {})
+    monkeypatch.setattr(pod.time, "gmtime", lambda: types.SimpleNamespace(tm_hour=hora))
+    topes = {"proveedores": {"alibaba": 2, "local": 6}, "alibaba_descuento": descuento}
+    por = {p: {d[0]: d[2] for d in pod._dimensiones(topes, "cto", "m", p)} for p in ("alibaba", "local")}
+    assert por["alibaba"]["proveedores[alibaba]"] == maximo
+    assert por["local"]["proveedores[local]"] == 6
+    if descuento:  # sin tope de día, el de descuento también frena
+        solo = pod._dimensiones({"alibaba_descuento": descuento}, "cto", "m", "alibaba")
+        assert bool(solo) is (maximo == descuento)
 
 
 def test_cuenta_por_modelo_final_compartido_entre_alias():
