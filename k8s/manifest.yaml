@@ -249,7 +249,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4 flash 0731 (CloudBlue)
+        name: DeepSeek V4 Flash 0731
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 10
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -266,7 +269,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4 flash 0731 loc (CloudBlue)
+        name: DeepSeek V4 Flash 0731 · local
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 20
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -283,7 +289,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4.1 flash (CloudBlue)
+        name: DeepSeek V4.1 Flash
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 30
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -300,7 +309,10 @@ data:
         stream_timeout: 300
         num_retries: 0
       model_info:
-        name: DeepSeek v4.1 flash 1214 (CloudBlue)
+        name: DeepSeek V4.1 Flash 1214
+        ui_group: CloudBlue
+        ui_group_order: 45
+        ui_order: 40
         description: litellm.com.int.zone (key daniel-openrouter) via mac-cb; requiere mac-cb despierto y en la VPN de CloudBlue
         mode: chat
         backend: cloudblue-gateway
@@ -634,7 +646,7 @@ data:
           # `health_check_skip_disabled_background_models`: un `GET /health` a mano
           # sigue sondeando de verdad (y ese si puede llevar effort/max_tokens a mano).
           disable_background_health_check: true
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -680,7 +692,7 @@ data:
         api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
         max_parallel_requests: 5
       model_info:
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -734,6 +746,9 @@ data:
         num_retries: 0
       model_info:
         <<: *qwen38_resident_info
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 90
         # id PROPIO, pisado sobre el heredado del ancla: desde DGX-852 el ancla
         # lleva `qwen38-flash-next-tp2` y dos deployments con el mismo id se
         # aparcan juntos por cooldown y se confunden en el health-check. Es la
@@ -788,7 +803,7 @@ data:
         max_parallel_requests: 5
         extra_body: { cache_salt: "refusal:1.0" }
       model_info: &qwen38_uncensored_info
-        name: Qwen 3.8 Flash · sin censura
+        name: local-flash-uncensored
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 20
@@ -934,6 +949,9 @@ data:
         num_retries: 0
       model_info:
         <<: *ds41f_resident_info
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 100
         id: correo-clasificador-ds
         supported_reasoning_efforts: [none]
         reasoning_effort_levels: [none]
@@ -959,6 +977,10 @@ data:
         # «censurado» tiene que ser el modelo intacto pase lo que pase con ese defecto.
         extra_body: { cache_salt: "refusal:0" }
       model_info:
+        name: Qwen 4 35B
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 70
         # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave con la que
         # el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre en cada rollout.
         id: qwen4-35b-tp1
@@ -999,6 +1021,10 @@ data:
         # en inocuas, decode -1,2 % en ingles y +0,2 % en castellano, calidad a 1,25 puntos o menos.
         extra_body: { cache_salt: "refusal:1.5", cache_prompt: false }
       model_info:
+        name: Qwen 4 35B · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 80
         id: qwen4-35b-uncensored-tp1
         mode: chat
         backend: dgx3
@@ -3141,6 +3167,9 @@ data:
           x-stainless-runtime-version: v24.10.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-correo
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3167,6 +3196,9 @@ data:
           x-stainless-runtime-version: v22.14.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-edani
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3193,6 +3225,9 @@ data:
           x-stainless-runtime-version: v26.2.0
           x-stainless-timeout: "900"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-work-personal
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3219,6 +3254,9 @@ data:
           x-stainless-runtime-version: v26.1.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-works-shared
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3245,6 +3283,9 @@ data:
           x-stainless-runtime-version: v24.9.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-flash
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3271,6 +3312,9 @@ data:
           x-stainless-runtime-version: v26.3.0
           x-stainless-timeout: "900"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-max
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -3297,6 +3341,9 @@ data:
           x-stainless-runtime-version: v24.11.0
           x-stainless-timeout: "600"
       model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
         id: claude-acct-sergio
         input_cost_per_token: 0
         output_cost_per_token: 0
@@ -16338,7 +16385,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-e1423ddca0f6
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17406,7 +17453,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-e1423ddca0f6
         plan-gateway/revision: plan-gateway-320ad8231f1e
     spec:
       enableServiceLinks: false
@@ -17746,7 +17793,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-e1423ddca0f6
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18134,7 +18181,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-e1423ddca0f6
         plan-gateway/revision: plan-gateway-320ad8231f1e
     spec:
       enableServiceLinks: false
