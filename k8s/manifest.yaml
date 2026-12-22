@@ -634,7 +634,7 @@ data:
           # `health_check_skip_disabled_background_models`: un `GET /health` a mano
           # sigue sondeando de verdad (y ese si puede llevar effort/max_tokens a mano).
           disable_background_health_check: true
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -680,7 +680,7 @@ data:
         api_base: http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1
         max_parallel_requests: 5
       model_info:
-        name: Qwen 3.8 Flash (residente)
+        name: local-flash
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 10
@@ -788,7 +788,7 @@ data:
         max_parallel_requests: 5
         extra_body: { cache_salt: "refusal:1.0" }
       model_info: &qwen38_uncensored_info
-        name: Qwen 3.8 Flash · sin censura
+        name: local-flash-uncensored
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 20
@@ -16333,7 +16333,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-217c9a37dd8d
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17399,7 +17399,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-217c9a37dd8d
         plan-gateway/revision: plan-gateway-320ad8231f1e
     spec:
       enableServiceLinks: false
@@ -17730,7 +17730,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-217c9a37dd8d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18118,7 +18118,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7dcbf3e0b123
+        config.k8s.e-dani.com/revision: config-217c9a37dd8d
         plan-gateway/revision: plan-gateway-320ad8231f1e
     spec:
       enableServiceLinks: false
