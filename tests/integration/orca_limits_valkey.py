@@ -163,6 +163,7 @@ async def renovacion(nuevo):
 async def valkey_inalcanzable_pasa(nuevo):
     a = _pod("a6", {"por_mesa": 1})
     a.router.REDIS_URL = "redis://127.0.0.1:1/0"
+    a.CAIDA_S = 0.2
     t0 = time.monotonic()
     for i in range(3):
         assert await a.adquirir(_req("cto"), "orca-atlantic", "acompletion", f"f{i}") is None
