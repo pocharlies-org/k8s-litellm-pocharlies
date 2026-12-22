@@ -129,13 +129,6 @@ def test_la_celda_de_casa_esta_apagada_y_nada_depende_de_ella():
     assert svc["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1"
 
 
-def test_litellm_ovh_prefiere_el_nodo_con_cpu_libre():
-    na = _spec("litellm-ovh")["affinity"]["nodeAffinity"]
-    [pref] = na["preferredDuringSchedulingIgnoredDuringExecution"]
-    assert pref["preference"]["matchExpressions"] == [
-        {"key": "topology", "operator": "In", "values": ["remote"]}]
-
-
 def test_la_celda_de_casa_sigue_sin_pinar_por_host():
     # El pin `kubernetes.io/hostname: ubuntu` murio con INFRA-1746: casa se
     # declara por etiquetas (hoy solo ubuntu cumple topology=lan+cpu+amd64).
@@ -254,8 +247,7 @@ def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
     assert "podAntiAffinity" not in spec.get("affinity", {}), (
         f"{dep}: la antiafinidad requerida cuenta los pods que drenan y deja el surge Pending")
     (spread,) = spec["topologySpreadConstraints"]
-    # litellm-ovh: 3 en sauvage y 1 en atlantic, nunca los 4 en un nodo.
-    assert spread["maxSkew"] == (2 if dep == "litellm-ovh" else 1)
+    assert spread["maxSkew"] == 1
     assert spread["whenUnsatisfiable"] == "DoNotSchedule"
     assert spread["labelSelector"] == {"matchLabels": {"app": dep}}
     assert spread["matchLabelKeys"] == ["pod-template-hash"], (

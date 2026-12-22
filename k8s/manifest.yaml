@@ -17722,7 +17722,8 @@ metadata:
 spec:
   # 22-12-2026: de 2 a 4 al apagar la celda de casa, para conservar los 4 procesos que habia.
   # Medido 19..22-12: 4,15 nucleos p95 entre los cuatro y cada proceso topa en ~1 (un event loop);
-  # con 2 no cabe esa carga.
+  # con 2 no cabe esa carga. El topologySpread (maxSkew 1) las deja 2 en atlantic y 2 en sauvage:
+  # si cae un nodo quedan dos sirviendo.
   replicas: 4
   strategy:
     type: RollingUpdate
@@ -17784,20 +17785,10 @@ spec:
                 operator: In
                 values:
                 - cpu
-          # sauvage tiene CPU libre (48 nucleos, p95 19,5); atlantic va al 99 % real.
-          preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            preference:
-              matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - remote
-      # INFRA-1783: cada revision tiene pods en los dos hosts; maxSkew 2 admite 3 en sauvage y 1
-      # en atlantic, y prohibe los 4 en uno solo. matchLabelKeys
+      # INFRA-1783: una replica de cada revision por host (atlantic y sauvage). matchLabelKeys
       # con pod-template-hash deja fuera los pods viejos que drenan: el surge no se queda Pending.
       topologySpreadConstraints:
-      - maxSkew: 2
+      - maxSkew: 1
         topologyKey: kubernetes.io/hostname
         whenUnsatisfiable: DoNotSchedule
         labelSelector:
@@ -18343,15 +18334,6 @@ spec:
                 operator: In
                 values:
                 - cpu
-          # La misma preferencia que litellm-ovh: la valkey va donde va la mayoria de proxies.
-          preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            preference:
-              matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - remote
       containers:
       - name: valkey
         image: redis:7-alpine
