@@ -2537,3 +2537,9 @@ contracts:
       agent-browser-extension copilot model picker via /model/info to label,
       group and order models. Only model_info metadata is added; no routing,
       litellm_params or pricing changes.
+      2026-12-22 (INFRA-1798): `model_info.name` of the qwen38-flash-next and
+      qwen38-flash-next-uncensored deployments is set to the abstract client
+      aliases `local-flash` / `local-flash-uncensored`, so /model/info and the
+      picker follow the aliases whose target can change with the arbiter
+      profile (llm-tp / llm-ds). Display metadata only; routing and pricing
+      are untouched.
