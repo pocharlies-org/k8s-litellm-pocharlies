@@ -1260,9 +1260,11 @@ contracts:
       and proveedores per provider of the FINAL model (SC-7607). A request whose virtual key is a mesa's
       own key (dgx.litellm.virtual-key.orca-bots.v1, env LITELLM_ORCA_MESA_KEYS) counts as that mesa with
       or without the header, so a mesa cannot skip its cap by dropping it. A value that is not a name
-      ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key = not Orca: neither counted
-      nor held (Dani's chats, Paseo, Hermes). Over a cap the request WAITS its turn (woken by a release, up
-      to 600 s) and then gets 429 with the cap that held it. Forgeable by any keyed client: the only effect
+      ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
+      `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
+      (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
+      Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
+      cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
       a real Valkey, tests/integration/orca_limits_valkey.py.
   - id: dgx.litellm.refusal-probe-stamp.v1

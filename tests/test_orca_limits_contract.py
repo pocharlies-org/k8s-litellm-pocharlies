@@ -209,9 +209,10 @@ def test_la_key_de_mesa_manda_sobre_la_cabecera():
     # Sin cabecera: la key de la mesa basta (no se salta su tope quitandosela).
     assert mod.mesa_de(_req(), "Supervisor") == "supervisor"
     assert mod.mesa_de(_req("worker"), "pm") == "pm"
-    # Sin key de mesa, manda la cabecera; sin las dos, no es Orca.
+    # Sin key de mesa, manda la cabecera; sin las dos, la key del pod es un chat de Dani y otra no es Orca.
     assert mod.mesa_de(_req("tech-lead"), "orca-atlantic") == "tech-lead"
-    assert mod.mesa_de(_req(), "orca-atlantic") is None
+    assert mod.mesa_de(_req(), "orca-atlantic") == mod.CHAT
+    assert mod.mesa_de(_req(mod.CHAT), "orca-atlantic") == "worker"  # nadie se hace pasar por chat
     assert mod.mesa_de(_req(), "claude-atlantic") is None
     assert mod.mesa_de(_req(""), "claude-atlantic") is None
     # Un valor que no es un nombre es de Orca pero no abre una mesa nueva.
@@ -226,9 +227,11 @@ def test_sin_orca_sin_topes_o_sin_ruta_de_generacion_no_toca_valkey():
         box = _valkey()
         topes = {"por_mesa": 1, "orca_total": 1, "modelos_pago": {OPUS: 1}}
         pod = _pod(box, topes)
-        # Chat de Dani en Orca: sin cabecera ni key de mesa.
-        for i in range(5):
-            assert await pod.adquirir(_req(), "claude-atlantic", "anthropic_messages", f"d{i}") is None
+        # Otra key sin cabecera no es Orca, y un chat de Dani solo entra en el tope de Alibaba.
+        pod.proveedor_de = {"qwen38-flash-next": "local", OPUS: "claude", "alibaba-ds41f1214": "alibaba"}.get
+        for i, modelo in enumerate(("qwen38-flash-next", OPUS, "alibaba-ds41f1214")):
+            assert await pod.adquirir(_req(model=modelo), "claude-atlantic", "anthropic_messages", f"d{i}") is None
+            assert await pod.adquirir(_req(model=modelo), "orca-atlantic", "anthropic_messages", f"c{i}") is None
         # Embeddings o el websocket de Responses no tienen hooks por peticion: ni cuentan.
         assert await pod.adquirir(_req("cto"), "orca-atlantic", "aembedding", "e1") is None
         assert await pod.adquirir(_req("cto"), "orca-atlantic", "_aresponses_websocket", "e2") is None
@@ -308,6 +311,31 @@ def test_alibaba_tiene_otro_tope_en_horas_de_descuento(monkeypatch, hora, descue
     if descuento:  # sin tope de día, el de descuento también frena
         solo = pod._dimensiones({"alibaba_descuento": descuento}, "cto", "m", "alibaba")
         assert bool(solo) is (maximo == descuento)
+
+
+def test_los_chats_de_dani_solo_cuentan_en_el_tope_de_alibaba():
+    """INFRA-1907: sus subagentes piden local-flash y, con el local lleno, van a Alibaba."""
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"por_mesa": 1, "orca_total": 1, "modelos": {"ds": 1}, "alibaba_descuento": 1,
+                         "proveedores": {"alibaba": 1, "claude": 1}})
+        pod.ESPERA_MAX_S = 0.2
+        ali = "alibaba-ds41f1214"
+        pod.proveedor_de = {ali: "alibaba", OPUS: "claude"}.get
+        pod.modelo_final_de = {ali: "ds"}.get
+        assert await pod.adquirir(_req(model=ali), "orca-atlantic", "anthropic_messages", "c1") is None
+        assert {k for k in box[0].z if box[0].miembros(k)} == {"orca-limites:proveedor:alibaba"}
+        # El tope es uno para todos: frena al siguiente chat y a un worker; Opus no espera.
+        for mesa in (None, "worker"):
+            tope = await pod.adquirir(_req(mesa, ali), "orca-atlantic", "anthropic_messages", "x")
+            assert (tope["tope"], tope["en_vuelo"], tope["maximo"]) == ("proveedores[alibaba]", 1, 1)
+        for i in range(3):
+            assert await pod.adquirir(_req(model=OPUS), "orca-atlantic", "anthropic_messages", f"o{i}") is None
+        pod.liberar("c1")
+        await _soltar_pendientes()
+        assert await pod.adquirir(_req("worker", ali), "orca-atlantic", "anthropic_messages", "w1") is None
+
+    asyncio.run(run())
 
 
 def test_cuenta_por_modelo_final_compartido_entre_alias():
