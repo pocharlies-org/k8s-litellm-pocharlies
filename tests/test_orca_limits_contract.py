@@ -556,12 +556,13 @@ def test_valkey_caida_de_verdad_o_ausente_pasa_sin_tope_con_aviso(caplog):
     async def run():
         box = _valkey()
         pod = _pod(box, {"por_mesa": 1, "orca_total": 1})
-        pod.CAIDA_S, pod.REINTENTO_S = 0.3, 0.02
+        pod.CAIDA_S, pod.REINTENTO_S = 0.1, 0.15  # aun con la pausa mas larga que el margen, termina
         box[0].down = True
         with caplog.at_level(logging.WARNING, logger="session_router"):
             t0 = time.monotonic()
-            assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "r0") is None
-            assert time.monotonic() - t0 >= 0.3
+            assert await asyncio.wait_for(
+                pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "r0"), 5) is None
+            assert time.monotonic() - t0 >= 0.1
             t0 = time.monotonic()  # ya se sabe caida: las siguientes no vuelven a esperar
             for i in range(1, 4):
                 assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", f"r{i}") is None

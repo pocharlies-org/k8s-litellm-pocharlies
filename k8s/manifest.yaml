@@ -16345,7 +16345,7 @@ data:
     _listo_ev = [None]        # puesto mientras el suscriptor del pod está dentro del canal
     _suscriptor = [None]
     _renovador = [None]
-    _fallos = [None, 0.0]     # desde cuándo falla Valkey seguido (None = contesta) y el último fallo, en monotonic
+    _falla_desde = [None]     # desde cuándo falla Valkey seguido en este pod, en monotonic; None = contesta
 
 
     def _header(data):
@@ -16553,15 +16553,6 @@ data:
                         "orca-soltar", f"orca: no se solto una concesion ({exc.__class__.__name__}); caduca sola")
 
 
-    def _fallo():
-        """Apunta un fallo de Valkey y devuelve cuántos segundos lleva fallando seguido en este pod."""
-        ahora = time.monotonic()
-        if _fallos[0] is None or ahora - _fallos[1] > CAIDA_S:  # el primero, o uno viejo sin nadie detrás
-            _fallos[0] = ahora
-        _fallos[1] = ahora
-        return ahora - _fallos[0]
-
-
     async def _intentar(request_id, dims):
         """None si entra (o si Valkey está caído: fail-open); (tope, en vuelo, máximo, ms) si frena; REINTENTA si
         Valkey no contestó. Repetirlo es seguro: con la concesión ya apuntada, el Lua la da por buena."""
@@ -16574,7 +16565,10 @@ data:
                 LUA_ADQUIRIR, len(claves), *claves, request_id, CONCESION_S * 1000,
                 *[m for _, _, m in dims]), OP_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001
-            seguido = _fallo()
+            ahora = time.monotonic()
+            if _falla_desde[0] is None:
+                _falla_desde[0] = ahora
+            seguido = ahora - _falla_desde[0]
             if seguido < CAIDA_S:
                 session_router._warn_throttled(
                     "orca-reintento", f"orca: Valkey no responde ({exc.__class__.__name__}); sigue en cola y reintenta")
@@ -16584,7 +16578,7 @@ data:
                 "orca-adquirir", f"orca: Valkey lleva {seguido:.0f} s sin responder ({exc.__class__.__name__}); "
                 "pasa sin tope (fail-open)")
             return None
-        _fallos[0] = None
+        _falla_desde[0] = None
         i = int(i)
         if i == 0:
             _vivas[request_id] = {"claves": claves, "desde": time.monotonic()}
@@ -17001,7 +16995,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4c094da45d95
+        config.k8s.e-dani.com/revision: config-5759b16890ba
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18079,7 +18073,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4c094da45d95
+        config.k8s.e-dani.com/revision: config-5759b16890ba
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18422,7 +18416,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-4c094da45d95
+        config.k8s.e-dani.com/revision: config-5759b16890ba
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18816,7 +18810,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-4c094da45d95
+        config.k8s.e-dani.com/revision: config-5759b16890ba
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
