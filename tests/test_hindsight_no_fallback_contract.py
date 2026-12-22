@@ -40,11 +40,20 @@ def test_hindsight_con_luna_cae_a_haiku_sin_thinking_y_el_cliente_no_lo_cambia(h
     assert _policy(hook, "hindsight", {"model": LUNA})[0]["fallbacks"] == HAIKU_SIN_THINKING
 
 
-@pytest.mark.parametrize("key", ["hermes", "claude-atlantic", "nova"])
+@pytest.mark.parametrize("key", ["hermes", "claude-atlantic"])
 def test_ninguna_otra_key_cae_de_luna_a_la_key_de_pago(hook, key):  # noqa: F811
     request, disabled = _policy(hook, key, {"model": LUNA})
 
     assert disabled is False
+    assert "fallbacks" not in request
+    assert LUNA not in _router_fallbacks()
+
+
+def test_nova_sellada_tampoco_cae_de_luna_a_la_key_de_pago(hook):  # noqa: F811
+    """NOVA-3: nova sella toda peticion; con Luna no salta a Haiku de pago ni a otro perfil."""
+    request, disabled = _policy(hook, "nova", {"model": LUNA})
+
+    assert disabled is True
     assert "fallbacks" not in request
     assert LUNA not in _router_fallbacks()
 

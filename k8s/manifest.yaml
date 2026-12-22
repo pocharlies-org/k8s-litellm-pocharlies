@@ -6887,8 +6887,16 @@ data:
     #               ya no la desborda (overflow_exempt.keys del model-routing); el sello
     #               cierra el otro camino, el de TOOLING_FALLBACKS con el residente caído.
     #               Sin residente, la visión de Jarvis falla a la vista en vez de salir.
+    # 22-12-2026 (NOVA-3, security): `nova`. Con banco de memoria pedía `local-flash` sin sello;
+    #               el session router (DGX-2418) reescribía a `alibaba-ds41f1214` por carga o
+    #               residente caído. Sellada, se queda en casa o falla a la vista. La rama
+    #               explícita de `auto` sin banco a `alibaba-q38-flash` sigue funcionando: ya es
+    #               Alibaba y el sello solo apaga desvíos automáticos.
+    # 22-12-2026 (NOVA-9 C8, security): `opensky-mac`. Con `local-flash` elegido a mano en la
+    #               app, no debe escaparse a Alibaba por carga; GPT y Opus explícitos siguen
+    #               funcionando porque el sello solo apaga desvíos automáticos.
     NO_FALLBACK_KEY_ALIASES = frozenset(
-        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis"}
+        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis", "nova", "opensky-mac"}
     )
 
     # Excepciones al sello, por key y por modelo pedido: ese modelo va sin
@@ -16892,7 +16900,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a3efc7300785
+        config.k8s.e-dani.com/revision: config-1f7f080e4970
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17968,7 +17976,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a3efc7300785
+        config.k8s.e-dani.com/revision: config-1f7f080e4970
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18302,7 +18310,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a3efc7300785
+        config.k8s.e-dani.com/revision: config-1f7f080e4970
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18696,7 +18704,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a3efc7300785
+        config.k8s.e-dani.com/revision: config-1f7f080e4970
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
