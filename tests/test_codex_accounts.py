@@ -222,3 +222,52 @@ def test_correo_profile_is_selected_when_the_policy_names_it(pool):
     module._config_cache['config'] = module._sanitize({'codex_accounts': [{'id': 'correo'}]})
     assert module.codex_account('gpt-acct-correo-6.3-astra') == 'correo'
     assert pick(module) == ['correo']
+
+
+def test_nova_solo_personal_aunque_la_config_sea_empresa_o_incompatible(pool):
+    """NOVA-4 (security, 22-12-2026): la key `nova` usa los GPT de texto solo con la cuenta `personal`, sin
+    política específica, con configuración global «todas» o solo de empresa, y con política de clave incompatible;
+    las demás keys y la voz siguen como estaban."""
+    module, store = pool
+    for config in (
+        {},
+        {'codex_accounts': BOTH},
+        {'codex_accounts': [BOTH[1]]},
+        {'codex_accounts': [{'id': 'speedo'}]},
+        {'codex_accounts_by_key': {'nova': [BOTH[1]]}},
+        {'codex_accounts': BOTH, 'codex_accounts_by_key': {'nova': []}},
+        {'codex_accounts': BOTH, 'codex_accounts_by_key': {'nova': [{'id': 'speedo'}, BOTH[1]]}},
+    ):
+        module._config_cache['config'] = module._sanitize(config)
+        assert pick(module, alias='nova') == ['personal'], config
+        assert pick(module, alias='NOVA') == ['personal'], config
+    # otras keys conservan su política global o propia
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [BOTH[1]],
+                                                        'codex_accounts_by_key': {'orca-atlantic': [BOTH[0]]}})
+    assert pick(module, alias='hindsight') == ['cloudblue']
+    assert pick(module, alias='orca-atlantic') == ['personal']
+    # la voz sigue exenta del filtro de cuentas
+    deps = [{'model_info': {'id': 'gpt-live-1-codex'}}]
+    assert asyncio.run(module.codex_account_filter('gpt-live-1-codex', deps, _kw(alias='nova', sid='x'))) == deps
+
+
+def test_nova_sin_personal_disponible_o_sin_cuota_falla_sin_saltar_de_cuenta(pool, tmp_path):
+    """Si `personal` no está o ha pasado su salto, la key `nova` se queda sin cuenta: no salta a cloudblue,
+    speedo ni correo aunque la configuración global las ofrezca."""
+    module, store = pool
+    module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH,
+                                                        'codex_accounts_by_key': {'nova': [BOTH[1]]}})
+    now = time.time()
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': now, 'primary': {
+        'window_minutes': 10080, 'reset_at': now + 3600, 'used_percent': 95}})
+    assert pick(module, alias='nova') == []
+    # un 429 de nova aparca personal solo para nova; ninguna otra cuenta la sustituye
+    store.data['chatgpt:park:personal:nova'] = str(now + 200)
+    assert pick(module, alias='nova') == []
+    del store.data['chatgpt:park:personal:nova']
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': now, 'primary': {
+        'window_minutes': 10080, 'reset_at': now + 3600, 'used_percent': 10}})
+    assert pick(module, alias='nova') == ['personal']
+    # sin el perfil personal (no disponible) tampoco cae en otra cuenta
+    (tmp_path / PROFILES['personal']).unlink()
+    assert pick(module, alias='nova') == []

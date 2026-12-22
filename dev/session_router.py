@@ -2720,6 +2720,13 @@ def _codex_reading(raw, now, usage_raw=None, park_raw=None):
     return quota
 
 
+# NOVA-4 (security, 22-12-2026): la key `nova` usa los GPT de texto solo con la cuenta `personal`,
+# diga lo que diga `codex_accounts` o `codex_accounts_by_key` (aunque sea solo de empresa o
+# incompatible); si personal no esta disponible o paso su salto, devuelve [] y no salta de cuenta.
+CODEX_CUENTAS_FIJAS = {"nova": "personal"}
+CODEX_CUENTA_DEFECTO = {"salto_7d": 90.0, "salto_5h": 90.0, "salto_fable": 100.0}
+
+
 async def codex_account_filter(model, deployments, request_kwargs):
     if not deployments or str(model).startswith(("gpt-image-", "gpt-live-")):
         return deployments
@@ -2733,6 +2740,8 @@ async def codex_account_filter(model, deployments, request_kwargs):
     kwargs = request_kwargs or {}
     alias = _key_alias(kwargs) or "default"
     policy = config.get("codex_accounts_by_key", {}).get(alias, config.get("codex_accounts", []))
+    if (fija := CODEX_CUENTAS_FIJAS.get(alias)):
+        policy = [next((e for e in policy if e["id"] == fija), {"id": fija, **CODEX_CUENTA_DEFECTO})]
     order = [entry for entry in policy if entry["id"] in by_account]
     if not order:
         return []
