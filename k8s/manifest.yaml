@@ -3108,6 +3108,8 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        # DGX-2445: como el residente (DGX-2390); medido el 22-12, sin esto el turno tras ToolSearch no reusa caché.
+        deferred_tools: emulate
         # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
         # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
         # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
@@ -3140,6 +3142,7 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        deferred_tools: emulate
         # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
         # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
         # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
@@ -3173,6 +3176,7 @@ data:
         supports_function_calling: true
         supports_vision: true
         supports_reasoning: true
+        deferred_tools: emulate
         # INFRA-1791 (14-12-2026, medido con la key codex-mac): `none` apaga el razonamiento
         # (0 reasoning_tokens); low/medium/high/xhigh/max lo encienden sin escala (158-329
         # tokens, sin orden, mismo prompt x2): solo hay encendido/apagado.
@@ -16917,7 +16921,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b43ffcb85469
+        config.k8s.e-dani.com/revision: config-0abfa13b9473
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17993,7 +17997,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b43ffcb85469
+        config.k8s.e-dani.com/revision: config-0abfa13b9473
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18327,7 +18331,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b43ffcb85469
+        config.k8s.e-dani.com/revision: config-0abfa13b9473
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18721,7 +18725,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b43ffcb85469
+        config.k8s.e-dani.com/revision: config-0abfa13b9473
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
