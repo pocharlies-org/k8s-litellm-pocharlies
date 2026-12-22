@@ -1027,6 +1027,19 @@ contracts:
       path, TOOLING_FALLBACKS and the Router edge with the resident down: Jarvis
       vision fails in plain sight instead of leaving the house. Guarded by
       tests/test_jarvis_no_fallback_contract.py.
+      ADDITIVE (NOVA-3, 2026-12-22, security): `nova` joins the sealed set. With
+      a memory bank loaded Nova asked for `local-flash` unsealed and the session
+      router (DGX-2418) rewrote it to Alibaba under load or with the resident
+      down; sealed, it stays home or fails visibly. The explicit `auto`
+      `alibaba-q38-flash` branch without a bank still works (it already is
+      Alibaba; the seal only disables automatic diversions). STT aliases of
+      `nova` (`stt`, `stt-turbo`, `whisper-1`, `stt-vivo`, `stt-parakeet`) are
+      exempted in KEY_DIRECT_FALLBACK_MODELS with `()`: their Router edge falls
+      only to `stt-turbo-mac` (never `alibaba-*`), and sealing them would leave
+      Nova deaf if `stt-vivo` fails. NOVA-9 C8: `opensky-mac` also joins so a
+      manual `local-flash` choice in OpenSky does not leave the house under
+      load; explicit GPT and Opus still work for the same reason. Guarded by
+      tests/test_nova_opensky_no_fallback_contract.py.
       Since 2026-09-25 it can be switched off at runtime, without a deploy,
       from the /inferencia panel (ALIBABA · TOKEN PLAN, field
       alibaba.tooling_fallback of /api/model-routing/config): off, the list is
@@ -1826,7 +1839,10 @@ contracts:
       LITELLM_CHATGPT_ALLOWED_KEYS porque pide gpt-6-luna y gpt-6.3-astra; sin ella, 403 «this key may not
       request the ChatGPT account aliases». Su politica de cuentas de Claude (claude_accounts, dgx-infra
       company_control.py) usa las de x86: sin ella, claude-opus-5-5 da 429 «No deployments available».
-      El valor de la key vive solo en el Mac, nunca en git.
+      NOVA-9 C8 (22-12-2026, security): entra en NO_FALLBACK_KEY_ALIASES para que `local-flash` no
+      se desvíe a Alibaba por carga; GPT y Opus explícitos siguen funcionando porque
+      `disable_fallbacks` solo apaga los desvíos automáticos. El valor de la key vive solo en el
+      Mac, nunca en git. Guardado por tests/test_nova_opensky_no_fallback_contract.py.
   - id: dgx.litellm.virtual-key.agent-jake-cloudblue.v1
     # kind allowlist: allowlist `models` de la key virtual `agent-jake-cloudblue`
     # (fijada en el /key/generate, vive en la Postgres de LiteLLM) mas su sellado
