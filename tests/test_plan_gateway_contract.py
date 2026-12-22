@@ -44,7 +44,7 @@ STUDIO = {"Authorization": "Bearer tok-studio"}
 def test_deployment_plan_gateway_forma():
     dep = _doc("Deployment", "plan-gateway")
     spec = dep["spec"]
-    assert spec["replicas"] == 2
+    assert spec["replicas"] == 0  # celda de casa apagada (22-12); sirve plan-gateway-ovh
     assert spec["strategy"] == {
         "type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
     }

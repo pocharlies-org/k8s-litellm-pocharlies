@@ -16871,6 +16871,7 @@ kind: Deployment
 metadata:
   name: litellm
   namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
 spec:
   # 2026-08-14: de singleton a 4 replicas, una por nodo amd64 util (los tres
   # ks5-cp + ubuntu/x86). Motivo: dos OOMKill seguidos a 3Gi con ~74 req/min --
@@ -16907,7 +16908,11 @@ spec:
   # paralelo; con 2 ve 8. Menos replicas acerca la proteccion a lo que dice el yaml.
   # 2 replicas siguen cubriendo lo unico que de verdad se pedia: que no haya punto
   # unico de fallo y que se pueda rodar sin downtime.
-  replicas: 2
+  # CELDA DE CASA APAGADA (22-12-2026). El corte de luz del 21-12 apago el x86, su unico nodo,
+  # y tumbo Orca. Sirve solo la celda OVH, que sale con la IP de casa por casa-egress (dgx3).
+  # Queda a 0 y no borrada porque los contratos la usan de espejo de la OVH; reencenderla es
+  # subir las replicas. Ola 2: se apaga cuando la OVH (ola 0) ya esta sana.
+  replicas: 0
   # maxSurge 1 / maxUnavailable 0 (2026-08-19). Esto es EXACTAMENTE lo contrario de
   # lo que habia, y lo que antes lo mataba ya no aplica -- pero la razon por la que
   # murio en 08-14 sigue siendo verdad y hay que respetarla, asi que se anota:
@@ -18018,8 +18023,10 @@ kind: Deployment
 metadata:
   name: plan-gateway
   namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
 spec:
-  replicas: 2
+  # Celda de casa apagada: ver el Deployment litellm.
+  replicas: 0
   # maxUnavailable 0: el pod nuevo esta Ready ANTES de que el viejo drene.
   strategy:
     type: RollingUpdate
@@ -18239,8 +18246,10 @@ metadata:
   name: litellm-valkey
   namespace: litellm
   labels: { app: litellm-valkey }
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
 spec:
-  replicas: 1
+  # Celda de casa apagada: el Service `litellm-valkey` apunta ya a la Valkey de OVH.
+  replicas: 0
   selector: { matchLabels: { app: litellm-valkey } }
   template:
     metadata:
@@ -18299,8 +18308,11 @@ metadata:
   name: litellm-valkey
   namespace: litellm
   labels: { app: litellm-valkey }
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
 spec:
-  selector: { app: litellm-valkey }
+  # El nombre es contrato (coordination_redis, CODEX_REDIS_URL, paneles de control-nexus), asi que
+  # se conserva; con la celda de casa apagada lo sirve la Valkey de OVH. Todo es efimero.
+  selector: { app: litellm-valkey-ovh }
   ports:
     - { name: redis, port: 6379, targetPort: 6379 }
 ---
@@ -18351,7 +18363,11 @@ metadata:
   name: litellm-ovh
   namespace: litellm
 spec:
-  replicas: 2
+  # 22-12-2026: de 2 a 4 al apagar la celda de casa, para conservar los 4 procesos que habia.
+  # Medido 19..22-12: 4,15 nucleos p95 entre los cuatro y cada proceso topa en ~1 (un event loop);
+  # con 2 no cabe esa carga. El topologySpread (maxSkew 1) las deja 2 en atlantic y 2 en sauvage:
+  # si cae un nodo quedan dos sirviendo.
+  replicas: 4
   strategy:
     type: RollingUpdate
     rollingUpdate:

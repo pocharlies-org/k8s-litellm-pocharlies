@@ -108,7 +108,25 @@ def test_celda_ovh_al_nodo_cpu_y_repartida():
             "ks5 (workload=core) y los Sparks no son elegibles")
         spread = _spec(dep)["topologySpreadConstraints"]
         assert [s["topologyKey"] for s in spread] == ["kubernetes.io/hostname"]
-        assert named("Deployment", dep)["spec"]["replicas"] == 2
+    # 22-12: la celda OVH sirve sola; litellm-ovh lleva los 4 procesos que habia entre las dos.
+    assert named("Deployment", "litellm-ovh")["spec"]["replicas"] == 4
+    assert named("Deployment", "plan-gateway-ovh")["spec"]["replicas"] == 2
+
+
+def test_la_celda_de_casa_esta_apagada_y_nada_depende_de_ella():
+    """21-12: el x86 se apago con la luz y con el cayo el camino a LiteLLM.
+
+    Casa queda a 0 (espejo para los contratos) y el Service `litellm-valkey`, que es
+    contrato para el router y los paneles, lo sirve la Valkey de OVH.
+    """
+    for dep in ("litellm", "plan-gateway", "litellm-valkey"):
+        d = named("Deployment", dep)
+        assert d["spec"]["replicas"] == 0
+        assert d["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2", (
+            f"{dep}: se apaga despues de que la celda OVH (ola 0) este sana")
+    svc = named("Service", "litellm-valkey")
+    assert svc["spec"]["selector"] == {"app": "litellm-valkey-ovh"}
+    assert svc["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1"
 
 
 def test_la_celda_de_casa_sigue_sin_pinar_por_host():

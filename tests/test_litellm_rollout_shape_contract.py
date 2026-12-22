@@ -47,12 +47,13 @@ def test_surge_without_spread(deploy):
         "con un solo nodo elegible un spread por hostname no reparte nada")
 
 
-def test_replicas_keep_HA_without_over_provisioning(deploy):
+def test_replicas_keep_HA_without_over_provisioning():
     """Por que 2 y no 1: es el proxy de TODO el trafico LLM, y 1 replica es punto
     unico de fallo con cola. Por que no mas de 4: decision del owner (19-08, "4 era
     sobre-arquitectura") con 5-6m de CPU real por pod y concurrencia media 6,68.
     """
-    replicas = deploy["spec"]["replicas"]
+    # 22-12: la celda de casa esta a 0; el trafico lo lleva la OVH.
+    replicas = _named("Deployment", "litellm-ovh")["spec"]["replicas"]
     assert 2 <= replicas <= 4, (
         f"{replicas} replicas: por debajo de 2 no hay HA frente a la caida de un "
         f"pod; por encima de 4 es sobre-aprovisionar un proxy async I/O-bound")
