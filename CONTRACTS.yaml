@@ -1032,10 +1032,14 @@ contracts:
       router (DGX-2418) rewrote it to Alibaba under load or with the resident
       down; sealed, it stays home or fails visibly. The explicit `auto`
       `alibaba-q38-flash` branch without a bank still works (it already is
-      Alibaba; the seal only disables automatic diversions). NOVA-9 C8:
-      `opensky-mac` also joins so a manual `local-flash` choice in OpenSky does
-      not leave the house under load; explicit GPT and Opus still work for the
-      same reason. Guarded by tests/test_nova_opensky_no_fallback_contract.py.
+      Alibaba; the seal only disables automatic diversions). STT aliases of
+      `nova` (`stt`, `stt-turbo`, `whisper-1`, `stt-vivo`, `stt-parakeet`) are
+      exempted in KEY_DIRECT_FALLBACK_MODELS with `()`: their Router edge falls
+      only to `stt-turbo-mac` (never `alibaba-*`), and sealing them would leave
+      Nova deaf if `stt-vivo` fails. NOVA-9 C8: `opensky-mac` also joins so a
+      manual `local-flash` choice in OpenSky does not leave the house under
+      load; explicit GPT and Opus still work for the same reason. Guarded by
+      tests/test_nova_opensky_no_fallback_contract.py.
       Since 2026-09-25 it can be switched off at runtime, without a deploy,
       from the /inferencia panel (ALIBABA · TOKEN PLAN, field
       alibaba.tooling_fallback of /api/model-routing/config): off, the list is

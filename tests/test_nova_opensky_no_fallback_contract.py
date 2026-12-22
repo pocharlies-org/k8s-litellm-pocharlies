@@ -21,13 +21,13 @@ from test_synapse_resident_fallback_contract import _cadena  # noqa: F401
 ALIASES = ("nova", "opensky-mac")
 RESIDENTES = ("qwen38-flash-next", "deepseek-v41-flash")  # destinos concretos de `local-flash`
 OTROS_OPEN_SKY = ("gpt-6-luna", "gpt-6.3-astra", "claude-opus-5-5")
+STT_MODELOS = ("stt", "stt-turbo", "whisper-1", "stt-vivo", "stt-parakeet")
 NUBE = "alibaba-q38-flash"
 
 
 @pytest.mark.parametrize("key_alias", ALIASES)
-def test_la_key_esta_sellada_sin_excepciones(hook, key_alias):  # noqa: F811
+def test_la_key_esta_sellada_salvo_stt_en_nova(hook, key_alias):  # noqa: F811
     assert key_alias in hook.NO_FALLBACK_KEY_ALIASES
-    assert key_alias not in hook.KEY_DIRECT_FALLBACK_MODELS
 
     request, disabled = _policy(
         hook, key_alias, {"model": "local-flash", "disable_fallbacks": False}
@@ -35,6 +35,34 @@ def test_la_key_esta_sellada_sin_excepciones(hook, key_alias):  # noqa: F811
 
     assert disabled is True
     assert request == {"model": "local-flash", "disable_fallbacks": True}
+
+
+def test_opensky_mac_no_tiene_excepciones(hook):  # noqa: F811
+    assert "opensky-mac" not in hook.KEY_DIRECT_FALLBACK_MODELS
+
+
+def test_nova_solo_excepciona_stt(hook):  # noqa: F811
+    assert set(hook.KEY_DIRECT_FALLBACK_MODELS["nova"]) == set(STT_MODELOS)
+
+
+@pytest.mark.parametrize("modelo", STT_MODELOS)
+def test_nova_stt_no_se_sella_y_cae_solo_a_casa(hook, configmap, modelo):  # noqa: F811
+    """STT cae a `stt-turbo-mac`; sellarlo dejaria a Nova sorda si cae `stt-vivo`."""
+    request, disabled = _policy(hook, "nova", {"model": modelo})
+
+    assert disabled is False
+    assert "disable_fallbacks" not in request
+    assert "fallbacks" not in request
+
+    config = yaml.safe_load(configmap["data"]["config.yaml"])
+    fallbacks = {
+        source: destinations
+        for edge in config["router_settings"].get("fallbacks") or []
+        for source, destinations in edge.items()
+    }
+    destinos = fallbacks.get(modelo)
+    assert destinos
+    assert not any(str(destino).startswith("alibaba-") for destino in destinos)
 
 
 @pytest.mark.parametrize("key_alias", ALIASES)
