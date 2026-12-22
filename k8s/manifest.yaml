@@ -16251,7 +16251,9 @@ data:
     # SOLTAR: en éxito, fin de stream (también si el cliente corta) y fallo, desde los hooks de
     #   proxy de strip_params; en segundo plano, porque un stream cortado vive en un ámbito
     #   cancelado donde no se puede esperar a nada.
-    # FAIL-OPEN: Valkey caído o lento => pasa sin contar, con un warning por minuto.
+    # SI VALKEY NO CONTESTA (INFRA-1905): la petición sigue en cola y reintenta. Antes pasaba sin contar al primer
+    #   timeout, y uno solo colaba a la vez a todas las que esperaban turno. FAIL-OPEN solo con Valkey caído de
+    #   verdad: CAIDA_S seguidos fallando en este pod => pasan sin contar, sin más espera, con un warning por minuto.
     import asyncio
     import logging
     import os
@@ -16288,6 +16290,10 @@ data:
     BG_TIMEOUT_S = 2.0        # soltar y renovar van en segundo plano
     SUSCRIBIR_S = 1.0         # lo que una espera aguarda a que el suscriptor esté dentro
     LATIDO_S = 30.0           # lectura del canal: sin mensajes, se vuelve a leer (y PING de salud)
+    CAIDA_S = 30.0            # Valkey fallando seguido este rato = caído; con ESPERA_MAX_S sigue por debajo de los 300 s
+    REINTENTO_S = 0.25        # primera pausa tras un fallo; se dobla, con azar, hasta REINTENTO_MAX_S
+    REINTENTO_MAX_S = 2.0
+    REINTENTA = object()      # _intentar: Valkey no contestó y aún no se da por caído
 
     # Poda lo caducado y, si cabe en TODAS las dimensiones, apunta la concesión en todas.
     # KEYS = dimensiones; ARGV = id, concesión en ms, tope de cada dimensión (0 = cuenta sin frenar).
@@ -16339,6 +16345,7 @@ data:
     _listo_ev = [None]        # puesto mientras el suscriptor del pod está dentro del canal
     _suscriptor = [None]
     _renovador = [None]
+    _fallos = [None, 0.0]     # desde cuándo falla Valkey seguido (None = contesta) y el último fallo, en monotonic
 
 
     def _header(data):
@@ -16532,19 +16539,32 @@ data:
 
 
     async def _soltar_bg(request_id, claves):
-        try:
-            client = await session_router._redis()
-            if client is None:
+        for intento in range(3):  # un hueco sin soltar frena a la cola hasta que caduca (CONCESION_S)
+            try:
+                client = await session_router._redis()
+                if client is None:
+                    return
+                await asyncio.wait_for(client.eval(LUA_SOLTAR, len(claves), *claves, request_id, CANAL),
+                                       BG_TIMEOUT_S)
                 return
-            await asyncio.wait_for(client.eval(LUA_SOLTAR, len(claves), *claves, request_id, CANAL),
-                                   BG_TIMEOUT_S)
-        except Exception as exc:  # noqa: BLE001 - sin soltar, caduca sola a los CONCESION_S
-            session_router._warn_throttled(
-                "orca-soltar", f"orca: no se solto una concesion ({exc.__class__.__name__}); caduca sola")
+            except Exception as exc:  # noqa: BLE001
+                if intento == 2:
+                    session_router._warn_throttled(
+                        "orca-soltar", f"orca: no se solto una concesion ({exc.__class__.__name__}); caduca sola")
+
+
+    def _fallo():
+        """Apunta un fallo de Valkey y devuelve cuántos segundos lleva fallando seguido en este pod."""
+        ahora = time.monotonic()
+        if _fallos[0] is None or ahora - _fallos[1] > CAIDA_S:  # el primero, o uno viejo sin nadie detrás
+            _fallos[0] = ahora
+        _fallos[1] = ahora
+        return ahora - _fallos[0]
 
 
     async def _intentar(request_id, dims):
-        """None si entra (o si Valkey falla: fail-open); (tope, en vuelo, máximo, ms) si frena."""
+        """None si entra (o si Valkey está caído: fail-open); (tope, en vuelo, máximo, ms) si frena; REINTENTA si
+        Valkey no contestó. Repetirlo es seguro: con la concesión ya apuntada, el Lua la da por buena."""
         claves = [c for _, c, _ in dims]
         try:
             client = await session_router._redis()
@@ -16553,14 +16573,18 @@ data:
             i, n, ms = await asyncio.wait_for(client.eval(
                 LUA_ADQUIRIR, len(claves), *claves, request_id, CONCESION_S * 1000,
                 *[m for _, _, m in dims]), OP_TIMEOUT_S)
-        except asyncio.CancelledError:
-            session_router._schedule(_soltar_bg(request_id, claves))  # por si el servidor la apuntó
-            raise
         except Exception as exc:  # noqa: BLE001
-            session_router._schedule(_soltar_bg(request_id, claves))
+            seguido = _fallo()
+            if seguido < CAIDA_S:
+                session_router._warn_throttled(
+                    "orca-reintento", f"orca: Valkey no responde ({exc.__class__.__name__}); sigue en cola y reintenta")
+                return REINTENTA
+            session_router._schedule(_soltar_bg(request_id, claves))  # por si el servidor la apuntó
             session_router._warn_throttled(
-                "orca-adquirir", f"orca: Valkey no responde ({exc.__class__.__name__}); pasa sin tope (fail-open)")
+                "orca-adquirir", f"orca: Valkey lleva {seguido:.0f} s sin responder ({exc.__class__.__name__}); "
+                "pasa sin tope (fail-open)")
             return None
+        _fallos[0] = None
         i = int(i)
         if i == 0:
             _vivas[request_id] = {"claves": claves, "desde": time.monotonic()}
@@ -16575,6 +16599,7 @@ data:
         tope o fail-open); un dict = el detalle del 429 (la espera se agotó)."""
         if call_type not in CALL_TYPES or not request_id:
             return None
+        dims = []
         try:
             mesa = mesa_de(data, key_alias)
             if mesa is None:
@@ -16584,11 +16609,17 @@ data:
             final = modelo_final_de(modelo)
             t0 = time.monotonic()
             esperando = False
+            pausa = REINTENTO_S
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
                 dims = _dimensiones(topes, mesa, modelo, proveedor, final)
                 res = await _intentar(request_id, dims) if dims else None
+                if res is REINTENTA:
+                    await asyncio.sleep(pausa * (1 + random.random()))
+                    pausa = min(pausa * 2, REINTENTO_MAX_S)
+                    continue
+                pausa = REINTENTO_S
                 if res is None:
                     if esperando:
                         log.warning("orca: entra tras %.1f s esperando turno (mesa=%s modelo=%s key=%s)",
@@ -16621,6 +16652,8 @@ data:
                 except asyncio.TimeoutError:
                     pass
         except asyncio.CancelledError:
+            if dims:  # por si el servidor apuntó un intento que aquí no llegó a contestar
+                session_router._schedule(_soltar_bg(request_id, [c for _, c, _ in dims]))
             raise
         except Exception as exc:  # noqa: BLE001 - un fallo de este módulo nunca tumba la petición
             session_router._warn_throttled("orca-adquirir-bug", f"orca: fallo inesperado ({exc!r}); pasa sin tope")
@@ -16968,7 +17001,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-adb7be39a353
+        config.k8s.e-dani.com/revision: config-4c094da45d95
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18046,7 +18079,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-adb7be39a353
+        config.k8s.e-dani.com/revision: config-4c094da45d95
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18389,7 +18422,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-adb7be39a353
+        config.k8s.e-dani.com/revision: config-4c094da45d95
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18783,7 +18816,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-adb7be39a353
+        config.k8s.e-dani.com/revision: config-4c094da45d95
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

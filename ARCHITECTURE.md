@@ -34,7 +34,8 @@ cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `mod
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, ni cuenta ni espera. Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
-pub/sub, a los 600 s 429. Se suelta en éxito, fin de stream y fallo; Valkey caído = pasa sin tope.
+pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
+reintenta; solo tras 30 s seguidos sin respuesta pasa sin tope (INFRA-1905).
 
 **Codex por suscripción** (13-12-2026; tercer perfil `speedo`, INFRA-1800, 15-12; cuarto perfil `correo`, INFRA-1824, 16-12). Los alias de texto tienen un deployment por perfil y modelo (personal, cloudblue, speedo, correo), cada uno con su
 `chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`) y el Mac CloudBlue

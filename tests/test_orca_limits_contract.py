@@ -58,6 +58,7 @@ class FakeValkey:
         self.subs = []
         self.calls = 0
         self.down = False
+        self.sordas = 0  # tantas eval se aplican en el servidor pero la respuesta no llega
         self.offset_ms = 0
 
     def now(self):
@@ -67,7 +68,11 @@ class FakeValkey:
         self.calls += 1
         if self.down:
             raise ConnectionError("valkey caida")
-        return self.lua[script](list(args[:numkeys]), list(args[numkeys:]))
+        res = self.lua[script](list(args[:numkeys]), list(args[numkeys:]))
+        if self.sordas:
+            self.sordas -= 1
+            raise asyncio.TimeoutError
+        return res
 
     def pubsub(self):
         return FakePubSub(self)
@@ -493,18 +498,81 @@ def test_la_renovacion_mantiene_la_concesion_viva_y_se_acota():
 # ── Fail-open ─────────────────────────────────────────────────────────────────
 
 
-def test_valkey_caida_o_ausente_pasa_sin_tope_con_aviso(caplog):
+def test_un_fallo_suelto_de_valkey_no_cuela_a_las_que_esperan(caplog):
+    """INFRA-1905: antes, un timeout dejaba pasar sin contar a todas las que esperaban turno."""
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"orca_total": 1})
+        pod.REINTENTO_S = 0.02
+        assert await pod.adquirir(_req("worker"), "orca-atlantic", "acompletion", "r1") is None
+        esperas = [asyncio.create_task(pod.adquirir(_req("worker"), "orca-atlantic", "acompletion", f"e{i}"))
+                   for i in range(3)]
+        await asyncio.sleep(0.1)
+        box[0].down = True
+        pod._despertar()  # las tres reintentan a la vez y Valkey no contesta
+        await asyncio.sleep(0.2)
+        assert not any(e.done() for e in esperas)
+        box[0].down = False
+        await asyncio.sleep(0.3)
+        assert not any(e.done() for e in esperas), "sigue lleno: nadie pasa"
+        for _ in esperas:  # al soltarse el hueco entran de una en una, contadas
+            pod.liberar(next(iter(pod._vivas)))
+            await asyncio.sleep(0.1)
+            assert len(box[0].miembros("orca-limites:total")) == 1
+        assert [await e for e in esperas] == [None] * 3
+        assert "fail-open" not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_un_intento_apuntado_sin_respuesta_no_deja_hueco_doble_ni_huerfano():
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"orca_total": 1})
+        pod.REINTENTO_S = 0.02
+        box[0].sordas = 1
+        assert await pod.adquirir(_req("worker"), "orca-atlantic", "acompletion", "r1") is None
+        await _soltar_pendientes()
+        assert "r1" in pod._vivas and box[0].miembros("orca-limites:total") == {"r1"}
+        box[0].sordas = 2  # soltar tambien reintenta: el hueco no espera a caducar
+        pod.liberar("r1")
+        await _soltar_pendientes()
+        assert box[0].miembros("orca-limites:total") == set()
+        # Cancelada entre reintentos, con el intento ya apuntado en el servidor.
+        pod.REINTENTO_S, box[0].sordas = 5, 1
+        espera = asyncio.create_task(pod.adquirir(_req("worker"), "orca-atlantic", "acompletion", "r2"))
+        await asyncio.sleep(0.05)
+        assert box[0].miembros("orca-limites:total") == {"r2"}
+        espera.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await espera
+        await _soltar_pendientes()
+        assert box[0].miembros("orca-limites:total") == set()
+
+    asyncio.run(run())
+
+
+def test_valkey_caida_de_verdad_o_ausente_pasa_sin_tope_con_aviso(caplog):
     async def run():
         box = _valkey()
         pod = _pod(box, {"por_mesa": 1, "orca_total": 1})
+        pod.CAIDA_S, pod.REINTENTO_S = 0.3, 0.02
         box[0].down = True
         with caplog.at_level(logging.WARNING, logger="session_router"):
-            for i in range(3):
+            t0 = time.monotonic()
+            assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "r0") is None
+            assert time.monotonic() - t0 >= 0.3
+            t0 = time.monotonic()  # ya se sabe caida: las siguientes no vuelven a esperar
+            for i in range(1, 4):
                 assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", f"r{i}") is None
+            assert time.monotonic() - t0 < 0.1
         assert not pod._vivas
         assert "fail-open" in caplog.text
-        box[0] = None  # sin cliente
+        valkey, box[0] = box[0], None  # sin cliente
         assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "s") is None
+        valkey.down, box[0] = False, valkey  # vuelve: vuelve a contar
+        assert await pod.adquirir(_req("cto"), "orca-atlantic", "acompletion", "v") is None
+        assert set(pod._vivas) == {"v"}
 
     asyncio.run(run())
 
