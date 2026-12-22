@@ -1,4 +1,4 @@
-"""DGX-2390: el residente DeepSeek emula las herramientas diferidas de Claude Code.
+"""DGX-2390 y DGX-2445: el DeepSeek residente y su gemelo de Alibaba emulan las herramientas diferidas de Claude Code.
 
 Claude Code mete cada herramienta que carga ToolSearch en `tools` (con `defer_loading: true`) y la
 plantilla de DeepSeek pinta `tools` en el system, al principio del prompt: cada ToolSearch cambiaba el
@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
-DEEPSEEK_RESIDENTE = {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"}
+DEEPSEEK = {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds", "alibaba-ds41f1214"}
 
 
 def _model_list():
@@ -22,8 +22,8 @@ def _model_list():
     return yaml.safe_load(cm["data"]["config.yaml"])["model_list"]
 
 
-def test_el_residente_deepseek_emula_las_herramientas_diferidas():
-    entradas = [e for e in _model_list() if e["model_name"] in DEEPSEEK_RESIDENTE]
-    assert {e["model_name"] for e in entradas} == DEEPSEEK_RESIDENTE
+def test_deepseek_emula_las_herramientas_diferidas():
+    entradas = [e for e in _model_list() if e["model_name"] in DEEPSEEK]
+    assert {e["model_name"] for e in entradas} == DEEPSEEK
     for entrada in entradas:
-        assert entrada["model_info"].get("deferred_tools") == "emulate", entrada["model_name"]
+        assert entrada["model_info"].get("deferred_tools") == "emulate", entrada["model_info"]["id"]
