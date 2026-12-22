@@ -22,7 +22,7 @@ assert estricto. El reparto sesgado lo cubren los unitarios
 import http.server
 import json
 
-CONFIG = {"alibaba_account_weights": {"k2": 1.0, "k3": 1.0}}
+CONFIG = {"alibaba_account_weights": {"k1": 1.0, "k2": 1.0}}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
