@@ -186,7 +186,7 @@ def test_ac10_lo_que_no_se_toca_sigue_intacto():
     containers = {c["name"]: c for c in template["containers"]}
     litellm = containers["litellm"]
 
-    assert deployment["spec"]["replicas"] == 2
+    assert deployment["spec"]["replicas"] == 0  # celda de casa apagada (22-12)
     assert litellm["resources"]["limits"]["memory"] == "6Gi"
     assert litellm["startupProbe"]["httpGet"]["path"] == "/health/liveliness"
     assert litellm["livenessProbe"]["httpGet"]["path"] == "/health/liveliness"

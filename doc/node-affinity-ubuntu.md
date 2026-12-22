@@ -1,5 +1,11 @@
 # Celdas de litellm: casa (`topology=lan`) y OVH (INFRA-1746, 12-12-2026)
 
+> **22-12-2026: la celda de casa está apagada (0 réplicas) y sirve solo la de OVH.** El corte de
+> luz del 21-12 apagó el x86 y con él la entrada a LiteLLM. Lo que daba la celda de casa era la IP
+> residencial, y esa la conserva la OVH: `squid-ovh` → `casa-egress`, que vive en dgx3 (SAI).
+> `litellm-ovh` lleva 4 réplicas (3 en `sauvage`, 1 en `atlantic`) y el Service `litellm-valkey`
+> apunta a `litellm-valkey-ovh`. Lo de abajo describe las dos celdas encendidas.
+
 **Vigente desde el 12-12-2026 (INFRA-1746).** Hay DOS celdas detras del mismo
 Service `litellm` (contrato `litellm.litellm.svc:4000`):
 
