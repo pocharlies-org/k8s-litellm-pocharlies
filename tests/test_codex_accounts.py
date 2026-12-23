@@ -139,11 +139,12 @@ def test_stale_reading_stops_parking_until_a_response_refreshes_it(pool):
 
 def test_codex_keys_force_separate_accounts_even_with_same_session(pool):
     module, store = pool
-    policies = {'orca-atlantic': [BOTH[0]], 'claude-cloudblue': [BOTH[1]]}
+    policies = {'orca-atlantic': [BOTH[0]], 'claude-cloudblue': [BOTH[1]], 'hindsight': [BOTH[1]]}
     config = {'codex_accounts': BOTH, 'codex_accounts_by_key': policies}
     module._config_cache['config'] = module._sanitize(config)
     assert pick(module, alias='ORCA-ATLANTIC') == ['personal']
     assert pick(module, alias='claude-cloudblue') == ['cloudblue']
+    assert pick(module, alias='hindsight') == ['cloudblue']
     assert pick(module, alias='pm') == ['personal']
     policies['orca-atlantic'] = [BOTH[1]]
     module._config_cache['config'] = module._sanitize(config)

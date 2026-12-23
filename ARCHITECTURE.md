@@ -39,8 +39,8 @@ pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey 
 reintenta; solo tras 30 s seguidos sin respuesta pasa sin tope (INFRA-1905).
 
 **Codex por suscripción** (13-12-2026; tercer perfil `speedo`, INFRA-1800, 15-12; cuarto perfil `correo`, INFRA-1824, 16-12). Los alias de texto tienen un deployment por perfil y modelo (personal, cloudblue, speedo, correo), cada uno con su
-`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`) y el Mac CloudBlue
-(`claude-cloudblue`), con `codex_accounts` para claves sin política propia. Ambas
+`chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`), el Mac CloudBlue
+(`claude-cloudblue`) y la memoria (`hindsight`, INFRA-1815), con `codex_accounts` para claves sin política propia. Ambas
 comparten cuotas y pines en la Valkey de casa (`CODEX_REDIS_URL`) y reutilizan el selector de Claude: en ambas,
 mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin salirse de la selección. Los topes
 se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
