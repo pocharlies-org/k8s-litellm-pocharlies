@@ -538,7 +538,7 @@ contracts:
     status: active
     note: >-
       DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
-      `claude-cloudblue`). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
+      `claude-cloudblue` y, desde el 23-12-2026, `hindsight`, INFRA-1815). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       NOVA-4 (22-12-2026): la key `nova` queda fijada en código a la cuenta `personal` para los GPT de texto
       (`CODEX_CUENTAS_FIJAS` en session_router.py), aunque no tenga política propia o su política o la global
       nombren cuentas de empresa; sin `personal` disponible o sobre su salto devuelve [] y no salta de cuenta.

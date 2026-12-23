@@ -893,7 +893,7 @@ def _sanitize(raw):
     scoped = raw.get("codex_accounts_by_key", {})
     policies = _sanitize_claude_accounts(scoped)
     config["codex_accounts_by_key"] = {
-        alias: policies.get(alias, []) for alias in ("orca-atlantic", "claude-cloudblue")
+        alias: policies.get(alias, []) for alias in ("orca-atlantic", "claude-cloudblue", "hindsight")
         if not isinstance(scoped, dict) or alias in scoped
     }
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
