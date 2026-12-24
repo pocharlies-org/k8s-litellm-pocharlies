@@ -38,6 +38,8 @@ suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni es
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
 reintenta; solo tras 30 s seguidos sin respuesta pasa sin tope (INFRA-1905).
 
+**GPT Realtime, apagado** (INFRA-1990). `gpt-realtime-2.1` es API de pago de OpenAI, no suscripción: puerta propia `LITELLM_REALTIME_ALLOWED_KEYS` (sin la env, nadie), solo `/v1/realtime`, sin credencial (`OPENAI_REALTIME_API_KEY`) ni health check. No activar sin la decisión de Dani: LiteLLM cobra por respuesta ya iniciada y comprueba el presupuesto al conectar, así que no corta de forma estricta una sesión abierta ni varias a la vez.
+
 **Codex por suscripción** (13-12-2026; tercer perfil `speedo`, INFRA-1800, 15-12; cuarto perfil `correo`, INFRA-1824, 16-12). Los alias de texto tienen un deployment por perfil y modelo (personal, cloudblue, speedo, correo), cada uno con su
 `chatgpt_auth_file` absoluto (el fork desplegado ya lo admite). Las dos celdas leen `codex_accounts_by_key` del panel para Orca Atlantic (`orca-atlantic`), el Mac CloudBlue
 (`claude-cloudblue`) y la memoria (`hindsight`, INFRA-1815), con `codex_accounts` para claves sin política propia. Ambas
