@@ -136,13 +136,31 @@ def test_la_celda_de_casa_sigue_sin_pinar_por_host():
         assert _terms(dep) == CASA_TERMS
 
 
-def test_squid_ovh_sale_siempre_por_atlantic():
-    # La directa de respaldo sale con la IP del nodo del pod: las dos replicas
-    # en atlantic para que sea siempre la misma (Dani 13-12); en sauvage seria
-    # otra IP y la salida alternaria por conexion.
-    spec = _spec("squid-ovh")
-    assert spec["nodeSelector"] == {"kubernetes.io/hostname": "atlantic"}
-    assert "affinity" not in spec
+def test_squid_ovh_no_depende_de_un_nodo_y_sale_por_atlantic():
+    # INFRA-1939: una replica en atlantic y otra fuera. La de fuera encadena
+    # casa -> atlantic -> directa, para que con casa caida la IP siga siendo la
+    # de atlantic (Dani 13-12) y la suya solo se vea sin atlantic.
+    atl, resp = _spec("squid-ovh"), _spec("squid-ovh-respaldo")
+    assert atl["nodeSelector"] == {"kubernetes.io/hostname": "atlantic"}
+    term, = resp["affinity"]["nodeAffinity"][
+        "requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert {"key": "kubernetes.io/hostname", "operator": "NotIn",
+            "values": ["atlantic"]} in term["matchExpressions"]
+
+    labels = lambda d: named("Deployment", d)["spec"]["template"]["metadata"]["labels"]
+    front = named("Service", "squid-ovh")["spec"]["selector"].items()
+    assert front <= labels("squid-ovh").items() and front <= labels("squid-ovh-respaldo").items()
+    peer = named("Service", "squid-ovh-atlantic")["spec"]["selector"].items()
+    assert peer <= labels("squid-ovh").items() and not peer <= labels("squid-ovh-respaldo").items()
+
+    assert atl["containers"][0]["command"][-1] == "/etc/squid-conf/squid.conf"
+    assert resp["containers"][0]["command"][-1] == "/etc/squid-conf/respaldo.conf"
+    assert named("ConfigMap", "squid-ovh-conf")["data"]["respaldo.conf"].splitlines() == [
+        "include /etc/squid-conf/squid.conf",
+        "cache_peer squid-ovh-atlantic.litellm.svc.cluster.local parent 3128 0 no-query",
+    ]
+    same = lambda s: {k: v for k, v in s["containers"][0].items() if k != "command"}
+    assert same(atl) == same(resp)
 
 
 def test_misma_imagen_en_las_dos_celdas():
@@ -264,7 +282,7 @@ def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():
     # sauvage (topology=remote) lleva el taint role=edge:NoSchedule: lo que
     # puede ir ahi tiene que tolerarlo o su replica se queda Pending eterna
-    for dep in OVH_DEPS:
+    for dep in (*OVH_DEPS, "squid-ovh-respaldo"):
         values = {v for t in _terms(dep)[0]["matchExpressions"]
                   if t["key"] == "topology" for v in t["values"]}
         if "remote" not in values:

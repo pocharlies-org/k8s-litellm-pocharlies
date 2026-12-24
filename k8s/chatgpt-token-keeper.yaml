@@ -429,7 +429,7 @@ spec:
                 - { name: CORREO_SEED, value: /correo/auth.json }
                 # INFRA-1800 (Dani 18-12): OpenAI tiene que ver los tokens desde la misma IP que
                 # LiteLLM. Sin proxy, el keeper en sauvage validaba y renovaba con 57.129.17.172.
-                # squid-ovh sale por casa-egress (IP de casa) y, si casa cae, por atlantic (INFRA-1746).
+                # squid-ovh sale por casa-egress (IP de casa); si casa cae, por atlantic, y sin atlantic por el nodo del respaldo (INFRA-1746, INFRA-1939).
                 # urllib lee estas variables; la API de Kubernetes (.svc) va directa.
                 - { name: HTTPS_PROXY, value: "http://squid-ovh.litellm.svc.cluster.local:3128" }
                 - { name: NO_PROXY, value: "kubernetes.default.svc,.svc,.cluster.local,localhost,127.0.0.1" }

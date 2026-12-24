@@ -19,9 +19,11 @@ Service `litellm` (contrato `litellm.litellm.svc:4000`):
   que el pod nuevo no espere al drenaje del viejo cuando hay hueco, y `maxUnavailable: 1` porque `atlantic`
   va al 99 % de CPU pedida y sin el el rollout no termina (INFRA-1783). En regimen, una
   replica en `atlantic` y otra en `sauvage`. Su salida a Internet pasa por
-  `squid-ovh` (sus dos replicas en `atlantic`), que encadena `casa-egress` como
-  padre y cae a directa: la identidad que ve la nube es la IP de casa, y con casa
-  caída siempre la misma de OVH (149.202.64.152, la de atlantic).
+  `squid-ovh` (una replica en `atlantic`, que encadena `casa-egress` como padre y
+  cae a directa, y `squid-ovh-respaldo` fuera de atlantic, que prueba casa, luego
+  el Squid de atlantic y luego directa, INFRA-1939): la identidad que ve la nube
+  es la IP de casa; con casa caída, la de atlantic (149.202.64.152), y solo sin
+  atlantic la del nodo del respaldo.
 
 Los Services de trafico llevan `trafficDistribution: PreferSameZone`, inerte
 hasta que existan zonas (`topology.kubernetes.io/zone`, INFRA-1754): hoy

@@ -61,6 +61,7 @@ VIGILADOS = [
     ("plan-gateway-config", "plan-gateway-ovh", "plan-gateway/revision", "plan-gateway-"),
     # Squid lee su config solo al arrancar (sin `squid -k reconfigure`: pid_filename none).
     ("squid-ovh-conf", "squid-ovh", "config.k8s.e-dani.com/revision", "squid-"),
+    ("squid-ovh-conf", "squid-ovh-respaldo", "config.k8s.e-dani.com/revision", "squid-"),
 ]
 
 
@@ -134,7 +135,7 @@ def _fix() -> int:
         # Dos Deployments comparten el mismo valor viejo: se sustituye dentro del
         # documento del Deployment pedido, no la primera aparicion del fichero.
         inicio = re.search(
-            r"^kind: Deployment\nmetadata:\n  name: " + re.escape(deployment) + r"\n",
+            r"^kind: Deployment\nmetadata:\n(?:  namespace: \S+\n)?  name: " + re.escape(deployment) + r"\n",
             texto, re.M,
         )
         assert inicio, f"no encuentro el Deployment {deployment} en el texto"
