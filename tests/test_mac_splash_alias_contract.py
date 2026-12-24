@@ -5,6 +5,7 @@ de fondo (carga ~20 GB en el portatil), ni nombre MagicDNS. El corte de conexion
 deployment; contra el Router real lo mide tests/integration/mac_splash_connect_timeout.py.
 """
 import httpx
+import pytest
 import yaml
 
 from manifest_docs import config_data, hook_gate
@@ -49,17 +50,19 @@ def test_sin_fallback_de_ida_ni_de_vuelta():
 
 
 def test_el_hook_corta_la_conexion_sin_recortar_la_lectura():
-    info = _entrada()["model_info"]
-    kwargs = {"model_info": info, "timeout": 600, "stream_timeout": 900}
+    kwargs = {"model_info": _entrada()["model_info"], "timeout": 600}
     assert _bound(kwargs) is True
     assert kwargs["timeout"] == httpx.Timeout(600, connect=5)
-    assert kwargs["stream_timeout"] == httpx.Timeout(900, connect=5)
-
-
-def test_sin_stream_timeout_no_lo_inventa():
-    kwargs = {"model_info": _entrada()["model_info"], "timeout": 600}
-    _bound(kwargs)
     assert "stream_timeout" not in kwargs
+
+
+@pytest.mark.parametrize("stream,lectura", [(True, 900), (False, 600)])
+def test_stream_timeout_nunca_queda_como_httpx_timeout(stream, lectura):
+    """`GenericLiteLLMParams.stream_timeout` solo admite numeros: un httpx.Timeout rompe el stream."""
+    kwargs = {"model_info": _entrada()["model_info"], "timeout": 600, "stream_timeout": 900, "stream": stream}
+    _bound(kwargs)
+    assert kwargs["stream_timeout"] is None
+    assert kwargs["timeout"] == httpx.Timeout(lectura, connect=5)
 
 
 def test_el_resto_de_destinos_no_se_toca():

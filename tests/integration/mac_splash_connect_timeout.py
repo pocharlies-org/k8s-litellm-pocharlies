@@ -2,7 +2,8 @@
 
 La entrada sale del manifiesto y el corte lo pone `_bound_connect_timeout` del hook, extraido tal cual.
   1. Destino que no contesta al SYN (cola de escucha llena, como un Mac dormido): chat, responses y
-     messages, con y sin stream, fallan cerca de `connect_timeout_seconds` y no a los 600 s.
+     messages, con y sin stream, fallan cerca de `connect_timeout_seconds`: ni a los 600 s ni al instante
+     (un fallo instantaneo es la peticion rota antes de conectar, y romperia tambien con el Mac despierto).
   2. Destino que conecta y tarda mas que ese limite en contestar: la peticion termina bien.
 Uso: tests/integration/run_alibaba_account_affinity.sh (necesita docker y la imagen).
 """
@@ -107,7 +108,10 @@ async def main():
         except asyncio.TimeoutError:
             fallos.append(f"{nombre}: sigue esperando a los {limite} s")
         except Exception as exc:  # noqa: BLE001 - se espera un error visible
-            print(f"{nombre}: {type(exc).__name__} en {time.monotonic() - t0:.1f} s")
+            tardo = time.monotonic() - t0
+            print(f"{nombre}: {type(exc).__name__} en {tardo:.1f} s")
+            if tardo < 4:
+                fallos.append(f"{nombre}: fallo sin intentar conectar: {exc!r}"[:600])
     assert not fallos, fallos
 
     server = await asyncio.start_server(_lento, "127.0.0.1", 0)

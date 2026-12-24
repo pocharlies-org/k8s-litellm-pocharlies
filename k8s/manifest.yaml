@@ -8620,18 +8620,19 @@ data:
     def _bound_connect_timeout(kwargs):
         """INFRA-1991: un destino que puede estar apagado (`connect_timeout_seconds` en su model_info)
         corta la CONEXION pronto sin recortar la lectura de un prompt largo. Un `timeout` numerico vale
-        para las dos cosas, asi que se sustituye por un httpx.Timeout. True si cambio algo."""
+        para las dos cosas, asi que se sustituye por un httpx.Timeout. `stream_timeout` solo admite un
+        numero y en un stream ganaria a `timeout`: su valor pasa a la lectura y queda en None.
+        True si cambio algo."""
         info = kwargs.get("model_info")
         connect = info.get("connect_timeout_seconds") if isinstance(info, dict) else None
         if not connect:
             return False
-        for name in ("timeout", "stream_timeout"):
-            current = kwargs.get(name)
-            if current is None and name == "stream_timeout":
-                continue
-            if isinstance(current, httpx.Timeout):
-                current = current.read
-            kwargs[name] = httpx.Timeout(float(current or 600), connect=float(connect))
+        read = (kwargs.get("stream_timeout") if kwargs.get("stream") else None) or kwargs.get("timeout")
+        if isinstance(read, httpx.Timeout):
+            read = read.read
+        kwargs["timeout"] = httpx.Timeout(float(read or 600), connect=float(connect))
+        if "stream_timeout" in kwargs:
+            kwargs["stream_timeout"] = None
         return True
 
     def _resample_on_fallback_hop(kwargs):
@@ -17129,7 +17130,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-695cbc00e4d3
+        config.k8s.e-dani.com/revision: config-20080bf13a05
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18209,7 +18210,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-695cbc00e4d3
+        config.k8s.e-dani.com/revision: config-20080bf13a05
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18552,7 +18553,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-695cbc00e4d3
+        config.k8s.e-dani.com/revision: config-20080bf13a05
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18946,7 +18947,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-695cbc00e4d3
+        config.k8s.e-dani.com/revision: config-20080bf13a05
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
