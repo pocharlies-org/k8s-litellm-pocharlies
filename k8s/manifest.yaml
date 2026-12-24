@@ -19173,9 +19173,9 @@ spec:
       annotations:
         config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
-      # INFRA-1939: la red del cluster tarda ~12 s en enterarse de un pod nuevo o de uno que
-      # se va: el nuevo no entra en el Service hasta los 20 s y el que se va sigue 20 s abierto.
-      terminationGracePeriodSeconds: 55
+      # INFRA-1939: el kube-proxy de atlantic programa tarde (~6 s de mediana, ~20 s p95, 34 s
+      # en la prueba de C4): el que se va sigue 60 s escuchando. El nuevo espera 20 s a la red.
+      terminationGracePeriodSeconds: 95
       nodeSelector:
         kubernetes.io/hostname: atlantic
       securityContext:
@@ -19196,7 +19196,7 @@ spec:
               drop: ["ALL"]
           lifecycle:
             preStop:
-              sleep: { seconds: 20 }
+              sleep: { seconds: 60 }
           ports:
             - name: proxy
               containerPort: 3128
@@ -19244,9 +19244,9 @@ spec:
       annotations:
         config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
-      # INFRA-1939: la red del cluster tarda ~12 s en enterarse de un pod nuevo o de uno que
-      # se va: el nuevo no entra en el Service hasta los 20 s y el que se va sigue 20 s abierto.
-      terminationGracePeriodSeconds: 55
+      # INFRA-1939: el kube-proxy de atlantic programa tarde (~6 s de mediana, ~20 s p95, 34 s
+      # en la prueba de C4): el que se va sigue 60 s escuchando. El nuevo espera 20 s a la red.
+      terminationGracePeriodSeconds: 95
       tolerations:
         - { key: role, operator: Equal, value: edge, effect: NoSchedule }
       affinity:
@@ -19275,7 +19275,7 @@ spec:
               drop: ["ALL"]
           lifecycle:
             preStop:
-              sleep: { seconds: 20 }
+              sleep: { seconds: 60 }
           ports:
             - name: proxy
               containerPort: 3128
