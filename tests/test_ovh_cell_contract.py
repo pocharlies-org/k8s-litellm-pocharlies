@@ -161,12 +161,12 @@ def test_squid_ovh_no_depende_de_un_nodo_y_sale_por_atlantic():
     ]
     same = lambda s: {k: v for k, v in s["containers"][0].items() if k != "command"}
     assert same(atl) == same(resp)
-    # Sin corte al rotar o perder una replica: la red tarda ~12 s en programar
-    # altas y bajas, asi que el alta espera y la baja sigue escuchando.
+    # Sin corte al rotar o perder una replica: la red programa altas y bajas tarde
+    # (atlantic: 34 s medidos en una baja), asi que el alta espera y la baja sigue escuchando.
     for spec in (atl, resp):
         c = spec["containers"][0]
         drain = c["lifecycle"]["preStop"]["sleep"]["seconds"]
-        assert drain >= 15 and c["readinessProbe"]["initialDelaySeconds"] >= 15
+        assert drain >= 60 and c["readinessProbe"]["initialDelaySeconds"] >= 15
         assert spec["terminationGracePeriodSeconds"] >= drain + 30  # shutdown_lifetime de squid
 
 
