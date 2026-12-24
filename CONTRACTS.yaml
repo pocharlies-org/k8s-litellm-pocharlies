@@ -2638,3 +2638,17 @@ contracts:
       correo-clasificador/-ds get `ui_group: Local · gratis`, `ui_group_order: 10`
       and `ui_order` 70..100 (names only on qwen4-35b/-uncensored). Display
       metadata only; routing, litellm_params and pricing are untouched.
+  - id: dgx.litellm.realtime-allowlist.v1
+    kind: allowlist
+    value: gpt-realtime
+    anchor: 'def _realtime_access_denied(requested, key_label, call_type):'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-1990 (2026-12-24), aditivo: alias `gpt-realtime-2.1` (mode realtime, API de pago de
+      OpenAI), APAGADO. Los alias `gpt-realtime*` no heredan LITELLM_CHATGPT_ALLOWED_KEYS: solo
+      pasan las keys de LITELLM_REALTIME_ALLOWED_KEYS (sin la env, nadie) y solo por el websocket
+      /v1/realtime. Activar exige la decision de Dani: LiteLLM no ofrece corte estricto de
+      presupuesto dentro de una sesion.

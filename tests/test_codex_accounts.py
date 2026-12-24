@@ -250,6 +250,7 @@ def test_nova_solo_personal_aunque_la_config_sea_empresa_o_incompatible(pool):
     # la voz sigue exenta del filtro de cuentas
     deps = [{'model_info': {'id': 'gpt-live-1-codex'}}]
     assert asyncio.run(module.codex_account_filter('gpt-live-1-codex', deps, _kw(alias='nova', sid='x'))) == deps
+    assert asyncio.run(module.codex_account_filter('gpt-realtime-2.1', deps, _kw(alias='nova', sid='x'))) == deps
 
 
 def test_nova_sin_personal_disponible_o_sin_cuota_falla_sin_saltar_de_cuenta(pool, tmp_path):

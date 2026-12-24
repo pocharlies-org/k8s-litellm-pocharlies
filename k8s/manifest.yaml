@@ -1817,6 +1817,27 @@ data:
         input_cost_per_token: 0
         output_cost_per_token: 0
         disable_background_health_check: true
+    # INFRA-1990: GPT Realtime por la API de PAGO de OpenAI (no la suscripcion). APAGADA: la
+    # puerta `_realtime_access_denied` deniega a todos mientras LITELLM_REALTIME_ALLOWED_KEYS no
+    # exista, y OPENAI_REALTIME_API_KEY no esta en el Deployment. LiteLLM hoy no ofrece corte
+    # estricto de presupuesto dentro de una sesion: no activar sin la decision de Dani.
+    # Sin health check: sondearla factura.
+    - model_name: gpt-realtime-2.1
+      litellm_params:
+        model: openai/gpt-realtime-2.1
+        api_key: os.environ/OPENAI_REALTIME_API_KEY
+      model_info:
+        mode: realtime
+        input_cost_per_token: 0.000004
+        output_cost_per_token: 0.000024
+        cache_read_input_token_cost: 0.0000004
+        input_cost_per_audio_token: 0.000032
+        output_cost_per_audio_token: 0.000064
+        cache_read_input_audio_token_cost: 0.0000004
+        cache_creation_input_audio_token_cost: 0.0000004
+        input_cost_per_image_token: 0.000005
+        cache_read_input_image_token_cost: 0.0000005
+        disable_background_health_check: true
     # >>> openrouter-free — BLOQUE DE ALIAS `or-*` DEL CATALOGO `:free` DE OPENROUTER
     # ESTE BLOQUE SE MANTIENE A MANO, en este fichero, en este commit. No hay panel ni
     # generador detras: `openrouter.e-dani.com` no existe (404 en todo el dominio, sin
@@ -5093,6 +5114,29 @@ data:
             "requested": requested,
             "key": key_label,
             "allowed": sorted(CHATGPT_ALLOWED_KEY_ALIASES),
+        }
+
+    # INFRA-1990: la Realtime API es de PAGO, no la suscripcion ChatGPT, aunque el alias empiece
+    # por `gpt-`: no hereda LITELLM_CHATGPT_ALLOWED_KEYS. Por prefijo, para que un alias futuro
+    # nazca cerrado. Solo el websocket /v1/realtime: client_secrets y calls no pasan.
+    # CONTRACT: dgx.litellm.realtime-allowlist.v1
+    REALTIME_ALIAS_PREFIX = "gpt-realtime"
+
+    REALTIME_ALLOWED_KEY_ALIASES = frozenset(
+        alias.strip()
+        for alias in os.environ.get("LITELLM_REALTIME_ALLOWED_KEYS", "").split(",")
+        if alias.strip()
+    )
+
+    def _realtime_access_denied(requested, key_label, call_type):
+        """(bool, detalle) si no se puede abrir Realtime. FALLA CERRADO: sin la env, nadie."""
+        if call_type == "_arealtime" and key_label in REALTIME_ALLOWED_KEY_ALIASES:
+            return False, None
+        return True, {
+            "error": "this key may not request the Realtime API",
+            "requested": requested,
+            "key": key_label,
+            "allowed": sorted(REALTIME_ALLOWED_KEY_ALIASES),
         }
 
     # DGX-1808 (Dani, 23-11-2026): GPT-Live sale con la voz `ember` salvo que el cliente
@@ -9693,20 +9737,28 @@ data:
                 raise HTTPException(status_code=403, detail=_detail)
 
             # Gate de la cuenta ChatGPT (DGX-1053), detras del de Grok y por el mismo
-            # motivo: deny-por-defecto antes de resolver alias.
-            _denied, _detail = _chatgpt_access_denied(
-                requested_model, _resolve_key_label(user_api_key_dict)
-            )
+            # motivo: deny-por-defecto antes de resolver alias. Realtime (INFRA-1990) es de
+            # pago y lleva su propia lista en la misma decision, para no quedar sin puerta.
+            if str(requested_model or "").startswith(REALTIME_ALIAS_PREFIX):
+                _denied, _detail = _realtime_access_denied(
+                    requested_model, _resolve_key_label(user_api_key_dict), call_type
+                )
+                # Un fallo del proveedor falla visible: ni otro modelo ni otra ruta.
+                data["disable_fallbacks"] = True
+            else:
+                _denied, _detail = _chatgpt_access_denied(
+                    requested_model, _resolve_key_label(user_api_key_dict)
+                )
             if _denied:
                 router_log.warning(
-                    "chatgpt: key %r pidio %r y no esta en la lista",
+                    "chatgpt/realtime: key %r pidio %r y no esta en la lista",
                     _detail["key"], _detail["requested"])
                 raise HTTPException(status_code=403, detail=_detail)
 
             if str(requested_model or "").startswith("gpt-"):
                 if "-acct-" in requested_model or "chatgpt_auth_file" in data:
                     raise HTTPException(status_code=403, detail="El perfil Codex lo elige el router")
-                if session_router is not None and not requested_model.startswith(("gpt-live-", "gpt-image-")):
+                if session_router is not None and not requested_model.startswith(("gpt-live-", "gpt-image-", "gpt-realtime")):
                     headers = (data.get("proxy_server_request") or {}).get("headers") or {}
                     sid = headers.get("session_id") or headers.get("session-id") or session_router._session_id(data)
                     if sid:
@@ -13322,7 +13374,7 @@ data:
 
 
     async def codex_account_filter(model, deployments, request_kwargs):
-        if not deployments or str(model).startswith(("gpt-image-", "gpt-live-")):
+        if not deployments or str(model).startswith(("gpt-image-", "gpt-live-", "gpt-realtime")):
             return deployments
         profiles = codex_profiles()
         by_account = {}
@@ -17053,7 +17105,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-0d8a51003759
+        config.k8s.e-dani.com/revision: config-4baf41303417
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18133,7 +18185,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-0d8a51003759
+        config.k8s.e-dani.com/revision: config-4baf41303417
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18476,7 +18528,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-0d8a51003759
+        config.k8s.e-dani.com/revision: config-4baf41303417
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18870,7 +18922,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-0d8a51003759
+        config.k8s.e-dani.com/revision: config-4baf41303417
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
