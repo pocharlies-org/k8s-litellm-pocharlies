@@ -30,8 +30,8 @@ jobs:
   # que habia 4 backends cuando ya habia 5. Ahora corre la suite entera.
   litellm-contracts:
     name: LiteLLM contracts
-    runs-on: arc-k8s
-    timeout-minutes: 10
+    runs-on: arc-k8s-light
+    timeout-minutes: 20  # INFRA-1996: en sauvage la CPU es mas lenta
     permissions:
       contents: read
     steps:
@@ -98,7 +98,7 @@ jobs:
   gate-imagen-cambio:
     name: gate-imagen · cambia la imagen
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: arc-k8s
+    runs-on: arc-k8s-light
     timeout-minutes: 10
     permissions:
       contents: read
