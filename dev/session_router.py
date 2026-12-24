@@ -548,6 +548,7 @@ ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
 # {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
 # sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
 # backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
+# DGX-2501: `modelos` admite además local-flash / local-flash-uncensored, que cuentan por el nombre pedido.
 def _sanitize_orca_limites(raw):
     raw = raw if isinstance(raw, dict) else {}
     pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
