@@ -19238,6 +19238,8 @@ spec:
       annotations:
         config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
+      tolerations:
+        - { key: role, operator: Equal, value: edge, effect: NoSchedule }
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

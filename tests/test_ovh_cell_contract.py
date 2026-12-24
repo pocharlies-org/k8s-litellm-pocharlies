@@ -282,7 +282,7 @@ def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
 def test_lo_que_puede_ir_a_salvage_tolera_el_taint_edge():
     # sauvage (topology=remote) lleva el taint role=edge:NoSchedule: lo que
     # puede ir ahi tiene que tolerarlo o su replica se queda Pending eterna
-    for dep in OVH_DEPS:
+    for dep in (*OVH_DEPS, "squid-ovh-respaldo"):
         values = {v for t in _terms(dep)[0]["matchExpressions"]
                   if t["key"] == "topology" for v in t["values"]}
         if "remote" not in values:
