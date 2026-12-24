@@ -106,6 +106,10 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
   `litellm.reasoning-effort.v1`…): nunca renombrar, solo `.vN+1` con `Contract-Change:`.
 - **ArgoCD** `litellm`: repo `pocharlies-org/k8s-litellm-pocharlies`, path `k8s`, tronco **`main`**.
 
+**MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
+`glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
+`connect_timeout_seconds` de su `model_info` sin recortar la lectura.
+
 ## 3. Stack
 
 | pieza | versión | para qué | no se usa en su lugar |

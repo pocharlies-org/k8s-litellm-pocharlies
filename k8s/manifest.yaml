@@ -198,6 +198,38 @@ data:
       model_info:
         mode: audio_transcription
         disable_background_health_check: true
+    # INFRA-1991 (24-12-2026, Dani): Muse Glimmer en el Splash 1.9.1 del MacBook de Dani (mac-casa,
+    # tailnet). IP literal: Splash comprueba la cabecera Host y rechaza el nombre MagicDNS. Sin clave de
+    # origen. Sin sondeo de fondo (cargaria ~20 GB en el portatil) y SIN fallback: con el Mac dormido o
+    # Splash parado el error es visible y nunca contesta otro modelo. `connect_timeout_seconds` (lo aplica
+    # el hook del deployment) corta la conexion a los 5 s sin recortar el turno largo de 600 s.
+    # CONTRACT: dgx.litellm.model-alias.mac-splash.v1
+    - model_name: glimmer-1.5MBPRO
+      litellm_params:
+        model: openai/meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K
+        api_base: http://100.82.219.103:8703/v1
+        api_key: not-used
+        timeout: 600
+        num_retries: 0
+        max_retries: 0
+      model_info:
+        <<: *resident_never_cools
+        name: Muse Glimmer 1.5 30B · MacBook Pro
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 110
+        mode: chat
+        max_input_tokens: 1048576
+        max_output_tokens: 32768
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [low, medium, high, xhigh]
+        reasoning_effort_levels: [low, medium, high, xhigh]
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        connect_timeout_seconds: 5
+        disable_background_health_check: true
     # ── DGX-1826 (25-11-2026, Dani): modelos de la pasarela LiteLLM de CloudBlue ──
     #
     # Los cuatro alias de la virtual key `daniel-openrouter` de la pasarela de
@@ -8541,6 +8573,23 @@ data:
         except Exception as e:  # nunca romper una peticion por esto
             log.debug("_apply_family_sampling error: %s", e)
 
+    def _bound_connect_timeout(kwargs):
+        """INFRA-1991: un destino que puede estar apagado (`connect_timeout_seconds` en su model_info)
+        corta la CONEXION pronto sin recortar la lectura de un prompt largo. Un `timeout` numerico vale
+        para las dos cosas, asi que se sustituye por un httpx.Timeout. True si cambio algo."""
+        info = kwargs.get("model_info")
+        connect = info.get("connect_timeout_seconds") if isinstance(info, dict) else None
+        if not connect:
+            return False
+        for name in ("timeout", "stream_timeout"):
+            current = kwargs.get(name)
+            if current is None and name == "stream_timeout":
+                continue
+            if isinstance(current, httpx.Timeout):
+                current = current.read
+            kwargs[name] = httpx.Timeout(float(current or 600), connect=float(connect))
+        return True
+
     def _resample_on_fallback_hop(kwargs):
         """DGX-2158: en un salto del Router a otra familia, el perfil de la familia que SIRVE.
 
@@ -9541,6 +9590,7 @@ data:
             Router NO vuelve a pasar por ahi en un fallback. Cada llamada a un deployment (saltos
             incluidos) pasa por aqui: si el salto cambia de familia, se rehace el perfil."""
             resampled = _resample_on_fallback_hop(kwargs)
+            bounded = _bound_connect_timeout(kwargs)
             if call_type == "aresponses":
                 # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
                 # rechaza `type: custom` con `format: grammar` ("only free-form text custom tools are
@@ -9564,7 +9614,7 @@ data:
                             updated[index] = {**tool, "format": {"type": "text"}}
                     if updated is not None:
                         return {**kwargs, "tools": updated}
-            return kwargs if resampled else None
+            return kwargs if resampled or bounded else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
             return await _token_count_target(model, user_api_key_dict)
@@ -17003,7 +17053,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-0b17ea28fdef
+        config.k8s.e-dani.com/revision: config-0d8a51003759
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18083,7 +18133,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-0b17ea28fdef
+        config.k8s.e-dani.com/revision: config-0d8a51003759
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18426,7 +18476,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-0b17ea28fdef
+        config.k8s.e-dani.com/revision: config-0d8a51003759
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18820,7 +18870,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-0b17ea28fdef
+        config.k8s.e-dani.com/revision: config-0d8a51003759
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

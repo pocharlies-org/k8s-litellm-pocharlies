@@ -2438,6 +2438,20 @@ contracts:
       ya un segundo backend que enrutar. Sustituido por `omnivoice-tts` (el
       unico). Vivio un dia: anadido en DGX-1173 para el chip trained del
       playground, retirado por decision de Dani al quedar un solo motor.
+  - id: dgx.litellm.model-alias.mac-splash.v1
+    kind: schema
+    value: glimmer-1.5MBPRO
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    consumers:
+      - k8s-orca-pocharlies (k8s/shim/capacidades.py, pickers de Claude y Codex)
+      - dgx-infra (catalogo del chat de Open WebUI, DGX-2504)
+      - agent-browser-extension (Agent Jake, por el catalogo de su key)
+    status: active
+    note: >-
+      ADD 2026-12-24 (INFRA-1991, Dani): Muse Glimmer en el Splash del MacBook de Dani. Sin fallback
+      ni sondeo de fondo; el nombre lo escriben los clientes en sus listas cerradas.
   - id: dgx.litellm.model-alias.anthropic-haiku-5-5.v1
     kind: schema
     value: anthropic-haiku-5-5
