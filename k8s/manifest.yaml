@@ -10155,7 +10155,7 @@ data:
             # cabecera x-orca-mesa ni key de mesa no hace nada. Lleno => espera turno; agotada
             # la espera, 429 diciendo que tope la freno.
             if orca_limits is not None:
-                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id)
+                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)
                 if _orca_tope is not None:
                     raise HTTPException(status_code=429, detail=_orca_tope)
 
@@ -11194,6 +11194,7 @@ data:
     # {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
     # sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
     # backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
+    # DGX-2501: `modelos` admite además local-flash / local-flash-uncensored, que cuentan por el nombre pedido.
     def _sanitize_orca_limites(raw):
         raw = raw if isinstance(raw, dict) else {}
         pago = raw.get("modelos_pago") if isinstance(raw.get("modelos_pago"), dict) else {}
@@ -16335,8 +16336,10 @@ data:
     #     orca_total    en vuelo de todo Orca (mesas + workers);
     #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router), por alias pedido;
     #     modelos       {modelo_final: n}: en vuelo de Orca con ese modelo que SIRVE (DGX-2149), cualquier proveedor y
-    #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos;
-    #     proveedores   {proveedor: n}: en vuelo de Orca con ese proveedor del modelo final (SC-7607);
+    #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos.
+    #                   Con la clave de un nombre que sigue al perfil (local-flash, local-flash-uncensored,
+    #                   DGX-2501) frena solo a las peticiones que PIDEN ese nombre, sirva lo que sirva;
+    #     proveedores  {proveedor: n}: en vuelo de Orca con ese proveedor del modelo final (SC-7607);
     #     alibaba_descuento  sustituye a proveedores.alibaba en sus horas de descuento (DGX-2443); 0 = el de siempre;
     #   0 o ausente = sin tope; todos a 0 = el módulo no toca Valkey.
     # CÓMO CUENTA (varias réplicas): concesiones con caducidad en el Valkey del router
@@ -16530,7 +16533,7 @@ data:
         return time.gmtime().tm_hour >= 14
 
 
-    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None):
+    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None, pedido=None):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
         total = topes.get("orca_total") or 0
@@ -16549,8 +16552,9 @@ data:
             dims.append(("por_mesa", f"{PREFIJO}mesa:{mesa}", por_mesa))
         if modelo:
             dims.append((f"modelos_pago[{modelo}]", f"{PREFIJO}modelo:{modelo}", pago.get(modelo, 0)))
-        if final:
-            dims.append((f"modelos[{final}]", f"{PREFIJO}final:{final}", modelos.get(final, 0)))
+        for clave in (final, pedido):  # el que sirve y, si lo pidió por él, el nombre que sigue al perfil (DGX-2501)
+            if clave:
+                dims.append((f"modelos[{clave}]", f"{PREFIJO}final:{clave}", modelos.get(clave, 0)))
         if proveedor:
             dims.append((f"proveedores[{proveedor}]", f"{PREFIJO}proveedor:{proveedor}", prov.get(proveedor, 0)))
         return dims
@@ -16698,7 +16702,7 @@ data:
         return nombre, int(n), maximo, max(int(ms), 0)
 
 
-    async def adquirir(data, key_alias, call_type, request_id):
+    async def adquirir(data, key_alias, call_type, request_id, pedido=None):
         """Coge el hueco de la petición, esperando turno si hace falta. None = sigue (contada, sin
         tope o fail-open); un dict = el detalle del 429 (la espera se agotó)."""
         if call_type not in CALL_TYPES or not request_id:
@@ -16717,7 +16721,7 @@ data:
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
-                dims = _dimensiones(topes, mesa, modelo, proveedor, final)
+                dims = _dimensiones(topes, mesa, modelo, proveedor, final, pedido)
                 res = await _intentar(request_id, dims) if dims else None
                 if res is REINTENTA:
                     await asyncio.sleep(pausa * (1 + random.random()))
@@ -17105,7 +17109,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4baf41303417
+        config.k8s.e-dani.com/revision: config-93cfd2d186bd
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18185,7 +18189,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-4baf41303417
+        config.k8s.e-dani.com/revision: config-93cfd2d186bd
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18528,7 +18532,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-4baf41303417
+        config.k8s.e-dani.com/revision: config-93cfd2d186bd
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18922,7 +18926,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-4baf41303417
+        config.k8s.e-dani.com/revision: config-93cfd2d186bd
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
