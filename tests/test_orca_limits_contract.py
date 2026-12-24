@@ -361,8 +361,32 @@ def test_cuenta_por_modelo_final_compartido_entre_alias():
     asyncio.run(run())
 
 
+def test_tope_por_nombre_pedido_no_lo_comparte_con_quien_sirve_el_mismo_modelo():
+    """DGX-2501: local-flash y local-flash-uncensored llegan ya reescritos al mismo modelo final; con tope por nombre
+    cada uno cuenta aparte y el del modelo final sigue contando a los dos."""
+    async def run():
+        box = _valkey()
+        pod = _pod(box, {"modelos": {"local-flash": 1}})
+        pod.ESPERA_MAX_S = 0.2
+        pod.proveedor_de = lambda m: None
+        pod.modelo_final_de = lambda m: "qwen38-flash-next"
+
+        def adquirir(mesa, rid, pedido):
+            return pod.adquirir(_req(mesa), "orca-atlantic", "acompletion", rid, pedido)
+
+        assert await adquirir("cto", "a", "local-flash") is None
+        tope = await adquirir("pm", "b", "local-flash")
+        assert (tope["tope"], tope["en_vuelo"], tope["maximo"]) == ("modelos[local-flash]", 1, 1)
+        assert await adquirir("it", "c", "local-flash-uncensored") is None
+        assert await adquirir("ux", "d", None) is None  # pide el modelo concreto
+        assert box[0].miembros("orca-limites:final:local-flash") == {"a"}
+        assert box[0].miembros("orca-limites:final:qwen38-flash-next") == {"a", "c", "d"}
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("params, esperado", [
-    ({"model": "openai/qwen38-flash-next", "api_base": "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"}, "local"),
+    ({"model": "openai/qwen38-flash-next","api_base": "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"}, "local"),
     ({"model": "openai/qwen3.8-flash",
       "api_base": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"}, "alibaba"),
     ({"model": "anthropic/claude-*"}, "claude"),
@@ -626,7 +650,7 @@ def test_adquiere_con_el_modelo_final_y_antes_del_tracker():
     src = _pre_call_src()
     i_routing = src.index("session_router.apply_session_routing")
     i_tid = src.index('model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id')
-    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id)")
+    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)")
     i_tracker = src.index("request_tracker.start(")
     assert i_routing < i_tid < i_orca < i_tracker
     assert "raise HTTPException(status_code=429, detail=_orca_tope)" in src

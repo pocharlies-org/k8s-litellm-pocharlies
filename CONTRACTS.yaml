@@ -643,6 +643,12 @@ contracts:
       descuento del Token Plan; lo decide orca_limits con la hora de cada
       intento. 0, ausente o basura = rige siempre proveedores.alibaba. Sin
       .vN+1: aditivo. Pinned by tests/test_orca_limits_contract.py.
+      2026-12-24 (DGX-2501, Dani): orca_limites.modelos admite ademas como
+      clave un nombre que sigue al perfil (PROFILE_TARGETS: local-flash,
+      local-flash-uncensored): cuenta por el nombre PEDIDO, no por el modelo
+      que sirve, asi que cada uno tiene su tope; la peticion sigue contando
+      tambien en el de su modelo final. Sin .vN+1: aditivo. Pinned by
+      tests/test_orca_limits_contract.py.
       Con DGX-1099 tambien cambia lo que hace session_plans[sid]=claude (y
       default_plan/sticky=claude): si la key de la peticion tiene cuentas en
       claude_accounts, el residente se reescribe a SESSION_ROUTER_CLAUDE_PLAN_MODEL
