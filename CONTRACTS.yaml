@@ -1812,7 +1812,8 @@ contracts:
       (alias en minusculas) en los topes de Orca aunque no traiga x-orca-mesa
       (dgx.orca.mesa-header.v1). Un bot fuera de esa env solo cuenta por la
       cabecera. tests/test_orca_limits_contract.py exige que la env sea
-      exactamente este value.
+      exactamente este value y, detras, `orca-pods-test` (INFRA-1951): la key del
+      Orca de pruebas, que no es un bot, cuenta en los topes hasta que se borre.
   - id: dgx.litellm.virtual-key.gate-imagen.v1
     # kind allowlist: alias de la key virtual de la puerta gate-imagen en LITELLM_CHATGPT_ALLOWED_KEYS
     # (casa, OVH y la plantilla del canario).

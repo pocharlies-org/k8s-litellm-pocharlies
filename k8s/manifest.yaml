@@ -17303,7 +17303,9 @@ spec:
             # traiga x-orca-mesa, para que una mesa no se salte su tope quitandose la cabecera. Un
             # bot nuevo con key propia entra aqui ademas de en las dos puertas de arriba.
             # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1
-            - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria" }
+            # INFRA-1951 (Dani 24-12): `orca-pods-test`, la del Orca de pruebas, cuenta como una mesa mas; solo en esta lista
+            # (no es un bot del contrato). Sale al borrarse la key, cuando cierre INFRA-1776.
+            - { name: LITELLM_ORCA_MESA_KEYS, value: "pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,orca-pods-test" }
             - { name: CODEX_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
             # INFRA-1789 (Dani 14-12): el fork reintenta en el proxy un `server_is_overloaded` de la
             # suscripcion ChatGPT que llega antes de cualquier salida (misma cuenta y modelo, respeta el
@@ -18620,7 +18622,7 @@ spec:
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
-          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,orca-pods-test
         - name: CODEX_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         # INFRA-1789: igual que la celda de casa (ver allí).
