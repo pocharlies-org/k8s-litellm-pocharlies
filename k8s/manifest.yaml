@@ -2074,15 +2074,16 @@ data:
     # >>> orvoz — INFRA-2005: voces de pago de OpenRouter, TEMPORALES, para la comparativa
     # de INFRA-2001. Se RETIRAN al acabar la prueba. Gate propio y fail-closed en el hook
     # (`_orvoz_access_denied`, LITELLM_ORVOZ_ALLOWED_KEYS): NO van bajo `or-*`, que heredarian
-    # las keys de esa lista. Gastan saldo real de la cuenta: tope = max_budget de la virtual key
-    # `infra-2001-voz` (6 USD). LiteLLM no tiene precio de estos slugs, asi que se declara aqui
+    # las keys de esa lista. Gastan saldo real de la cuenta: usan su propia key de OpenRouter
+    # (`OPENROUTER_ORVOZ_API_KEY`, limite 6 USD sin reinicio, caduca 31-12-2026) y la virtual key
+    # `infra-2001-voz` lleva ademas max_budget 6. LiteLLM no tiene precio de estos slugs, asi que se declara aqui
     # por CARACTER (catalogo de OpenRouter, 24-12-2026; sin el, el gasto seria 0 y el tope no
     # mordería). Gemini cobra por token y fish por byte: su precio va redondeado hacia arriba.
     # Sin fallbacks, sin reintentos y sin sondeo de fondo (cada sondeo se pagaria).
     - model_name: orvoz-eleven-v4
       litellm_params:
         model: openrouter/elevenlabs/eleven-v4
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.00008
         timeout: 600
         num_retries: 0
@@ -2094,7 +2095,7 @@ data:
     - model_name: orvoz-eleven-v3
       litellm_params:
         model: openrouter/elevenlabs/eleven-v3
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.00008
         timeout: 600
         num_retries: 0
@@ -2106,7 +2107,7 @@ data:
     - model_name: orvoz-gemini-25-pro
       litellm_params:
         model: openrouter/google/gemini-2.5-pro-tts
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.00006
         timeout: 600
         num_retries: 0
@@ -2118,7 +2119,7 @@ data:
     - model_name: orvoz-inworld-tts-2
       litellm_params:
         model: openrouter/inworld/inworld-tts-2
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.00002
         timeout: 600
         num_retries: 0
@@ -2130,7 +2131,7 @@ data:
     - model_name: orvoz-seed-tts-3
       litellm_params:
         model: openrouter/bytedance-seed/seed-tts-3-0
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.00002
         timeout: 600
         num_retries: 0
@@ -2142,7 +2143,7 @@ data:
     - model_name: orvoz-voxtral-31
       litellm_params:
         model: openrouter/mistralai/voxtral-mini-tts-3-1
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.000013
         timeout: 600
         num_retries: 0
@@ -2154,7 +2155,7 @@ data:
     - model_name: orvoz-fish-drama-3
       litellm_params:
         model: openrouter/fish-audio/drama-3
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.000012
         timeout: 600
         num_retries: 0
@@ -2166,7 +2167,7 @@ data:
     - model_name: orvoz-fish-s3-pro
       litellm_params:
         model: openrouter/fish-audio/s3-pro
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0.000018
         timeout: 600
         num_retries: 0
@@ -2178,7 +2179,7 @@ data:
     - model_name: orvoz-fish-s3-pro-free
       litellm_params:
         model: openrouter/fish-audio/s3-pro:free
-        api_key: os.environ/OPENROUTER_API_KEY
+        api_key: os.environ/OPENROUTER_ORVOZ_API_KEY
         input_cost_per_character: 0
         timeout: 600
         num_retries: 0
@@ -5192,6 +5193,9 @@ data:
         esquivan el prefijo del alias, pero no la marca de su `model_info`."""
         if (kwargs.get("model_info") or {}).get("access_gate") != "orvoz":
             return False
+        # Sin su key con tope, LiteLLM caeria a OPENROUTER_API_KEY (la de la casa, sin limite).
+        if not os.environ.get("OPENROUTER_ORVOZ_API_KEY"):
+            return True
         meta = kwargs.get("metadata") or kwargs.get("litellm_metadata") or {}
         return meta.get("user_api_key_alias") not in ORVOZ_ALLOWED_KEY_ALIASES
 
@@ -17025,6 +17029,28 @@ spec:
 # NUNCA `op item edit --template`: el template JSON reemplaza la lista de campos
 # del item y borraria LITELLM_MASTER_KEY (ver el aviso en el ExternalSecret
 # litellm-secrets).
+# INFRA-2005 (temporal): key de OpenRouter propia de las voces `orvoz-*`, con limite de 6 USD.
+# ExternalSecret aparte para que su retirada o un fallo no toquen `litellm-secrets`.
+# sync-wave -1: el env se lee al arrancar el pod, el secret tiene que estar antes.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-orvoz
+  namespace: litellm
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: 24h
+  secretStoreRef:
+    name: onepassword
+    kind: ClusterSecretStore
+  target:
+    name: litellm-orvoz
+    creationPolicy: Owner
+  data:
+    - secretKey: OPENROUTER_ORVOZ_API_KEY
+      remoteRef: { key: litellm/OPENROUTER_ORVOZ_API_KEY }
+---
 # sync-wave -1: el initContainer seed-xai-oauth necesita el secret ANTES de que
 # el Deployment cree el pod nuevo en el mismo sync.
 apiVersion: external-secrets.io/v1
@@ -17274,7 +17300,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b3f724ddf82d
+        config.k8s.e-dani.com/revision: config-5b7fdfdfdc9d
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17457,6 +17483,8 @@ spec:
             # sale a Internet; el model_list lo consume como `os.environ/`.
             - name: OPENROUTER_API_KEY
               valueFrom: { secretKeyRef: { name: litellm-secrets, key: OPENROUTER_API_KEY } }
+            - name: OPENROUTER_ORVOZ_API_KEY
+              valueFrom: { secretKeyRef: { name: litellm-orvoz, key: OPENROUTER_ORVOZ_API_KEY, optional: true } }
             # DGX-1826: key de la pasarela LiteLLM de CloudBlue para los alias deepseek-*
             # (api_base del puente de mac-cb); el model_list la consume como `os.environ/`.
             - name: CLOUDBLUE_LITELLM_KEY
@@ -18356,7 +18384,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b3f724ddf82d
+        config.k8s.e-dani.com/revision: config-5b7fdfdfdc9d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18699,7 +18727,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b3f724ddf82d
+        config.k8s.e-dani.com/revision: config-5b7fdfdfdc9d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18857,6 +18885,12 @@ spec:
             secretKeyRef:
               name: litellm-secrets
               key: OPENROUTER_API_KEY
+        - name: OPENROUTER_ORVOZ_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-orvoz
+              key: OPENROUTER_ORVOZ_API_KEY
+              optional: true
         - name: CLOUDBLUE_LITELLM_KEY
           valueFrom:
             secretKeyRef:
@@ -19095,7 +19129,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b3f724ddf82d
+        config.k8s.e-dani.com/revision: config-5b7fdfdfdc9d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
