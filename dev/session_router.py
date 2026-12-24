@@ -2728,7 +2728,7 @@ CODEX_CUENTA_DEFECTO = {"salto_7d": 90.0, "salto_5h": 90.0, "salto_fable": 100.0
 
 
 async def codex_account_filter(model, deployments, request_kwargs):
-    if not deployments or str(model).startswith(("gpt-image-", "gpt-live-")):
+    if not deployments or str(model).startswith(("gpt-image-", "gpt-live-", "gpt-realtime")):
         return deployments
     profiles = codex_profiles()
     by_account = {}
