@@ -18772,8 +18772,10 @@ spec:
         - name: tracking
           mountPath: /shared/tracking
         resources:
+          # INFRA-1988: atlantic llega a load 150 y con 150m este contenedor esperaba CPU el 30 % del tiempo
+          # (PSI); ahi empezaban los «Valkey no responde». El request es el peso de CPU bajo contencion.
           requests:
-            cpu: 150m
+            cpu: 400m
             memory: 2Gi
           limits:
             memory: 6Gi
@@ -19126,10 +19128,11 @@ spec:
         - containerPort: 6379
         resources:
           requests:
-            cpu: 50m
+            # INFRA-1988: la comparten los cuatro pods; con 50m, en atlantic saturado no la planificaban a tiempo.
+            cpu: 250m
             memory: 64Mi
           limits:
-            cpu: 200m
+            cpu: 500m
             memory: 256Mi
         readinessProbe:
           tcpSocket:
