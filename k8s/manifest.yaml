@@ -2071,6 +2071,114 @@ data:
         max_input_tokens: 196608
         max_output_tokens: 176947
     # <<< openrouter-free — FIN DEL BLOQUE DE ALIAS `or-*` (mantenido a mano en este fichero)
+    # >>> orvoz — INFRA-2005: voces de pago de OpenRouter, TEMPORALES, para la comparativa
+    # de INFRA-2001. Se RETIRAN al acabar la prueba. Gate propio y fail-closed en el hook
+    # (`_orvoz_access_denied`, LITELLM_ORVOZ_ALLOWED_KEYS): NO van bajo `or-*`, que heredarian
+    # las keys de esa lista. Gastan saldo real de la cuenta: tope = max_budget de la virtual key
+    # `infra-2001-voz` (6 USD). LiteLLM no tiene precio de estos slugs, asi que se declara aqui
+    # por CARACTER (catalogo de OpenRouter, 24-12-2026; sin el, el gasto seria 0 y el tope no
+    # mordería). Gemini cobra por token y fish por byte: su precio va redondeado hacia arriba.
+    # Sin fallbacks, sin reintentos y sin sondeo de fondo (cada sondeo se pagaria).
+    - model_name: orvoz-eleven-v4
+      litellm_params:
+        model: openrouter/elevenlabs/eleven-v4
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.00008
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.00008
+        disable_background_health_check: true
+    - model_name: orvoz-eleven-v3
+      litellm_params:
+        model: openrouter/elevenlabs/eleven-v3
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.00008
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.00008
+        disable_background_health_check: true
+    - model_name: orvoz-gemini-25-pro
+      litellm_params:
+        model: openrouter/google/gemini-2.5-pro-tts
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.00006
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.00006
+        disable_background_health_check: true
+    - model_name: orvoz-inworld-tts-2
+      litellm_params:
+        model: openrouter/inworld/inworld-tts-2
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.00002
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.00002
+        disable_background_health_check: true
+    - model_name: orvoz-seed-tts-3
+      litellm_params:
+        model: openrouter/bytedance-seed/seed-tts-3-0
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.00002
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.00002
+        disable_background_health_check: true
+    - model_name: orvoz-voxtral-31
+      litellm_params:
+        model: openrouter/mistralai/voxtral-mini-tts-3-1
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.000013
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.000013
+        disable_background_health_check: true
+    - model_name: orvoz-fish-drama-3
+      litellm_params:
+        model: openrouter/fish-audio/drama-3
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.000012
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.000012
+        disable_background_health_check: true
+    - model_name: orvoz-fish-s3-pro
+      litellm_params:
+        model: openrouter/fish-audio/s3-pro
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0.000018
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0.000018
+        disable_background_health_check: true
+    - model_name: orvoz-fish-s3-pro-free
+      litellm_params:
+        model: openrouter/fish-audio/s3-pro:free
+        api_key: os.environ/OPENROUTER_API_KEY
+        input_cost_per_character: 0
+        timeout: 120
+        num_retries: 0
+      model_info:
+        mode: audio_speech
+        input_cost_per_character: 0
+        disable_background_health_check: true
+    # <<< orvoz — FIN
     # ── Grok (xAI) por CUENTA (OAuth): imagen, video y sonda ──────────────────
     # 2026-09-09/10. Sin API key de console.x.ai: el token OAuth de la cuenta
     # (me@e-dani.com) vive en 1Password (item litellm, campo XAI_OAUTH_AUTH_JSON), sembrado con
@@ -5021,6 +5129,30 @@ data:
             "requested": requested,
             "key": key_label,
             "allowed": sorted(OPENROUTER_ALLOWED_KEY_ALIASES),
+        }
+
+    # INFRA-2005: gate de las voces de pago `orvoz-*`. Por prefijo y fail-closed, como
+    # los de `or-*` y `grok-*`: sin LITELLM_ORVOZ_ALLOWED_KEYS nadie pasa, ni la master.
+    # Mira tambien los fallbacks que el cliente mande en el body: con `models: []` una key
+    # llegaria a una voz pidiendo otro TTS y poniendo `orvoz-*` de respaldo.
+    ORVOZ_ALIAS_PREFIX = "orvoz-"
+
+    ORVOZ_ALLOWED_KEY_ALIASES = frozenset(
+        alias.strip()
+        for alias in os.environ.get("LITELLM_ORVOZ_ALLOWED_KEYS", "").split(",")
+        if alias.strip()
+    )
+
+    def _orvoz_access_denied(data, key_label):
+        """(bool, detalle) si esta key NO puede alcanzar un alias `orvoz-*`."""
+        wanted = repr([data.get(k) for k in (
+            "model", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks")])
+        if ORVOZ_ALIAS_PREFIX not in wanted or key_label in ORVOZ_ALLOWED_KEY_ALIASES:
+            return False, None
+        return True, {
+            "error": "this key may not request the paid OpenRouter voices",
+            "requested": data.get("model"),
+            "key": key_label,
         }
 
     # 10-09-2026: gate de la cuenta Grok (alias `grok-*`). Mismo patron que or-*:
@@ -9670,6 +9802,14 @@ data:
             if _denied:
                 router_log.warning(
                     "openrouter: key %r pidio %r y no esta en la lista",
+                    _detail["key"], _detail["requested"])
+                raise HTTPException(status_code=403, detail=_detail)
+
+            # INFRA-2005: voces de pago de OpenRouter, solo la key temporal.
+            _denied, _detail = _orvoz_access_denied(data, _resolve_key_label(user_api_key_dict))
+            if _denied:
+                router_log.warning(
+                    "orvoz: key %r pidio %r y no esta en la lista",
                     _detail["key"], _detail["requested"])
                 raise HTTPException(status_code=403, detail=_detail)
 
@@ -17079,7 +17219,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eb8adcdaabd2
+        config.k8s.e-dani.com/revision: config-21afe439bee7
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17340,6 +17480,8 @@ spec:
             # Falla CERRADO como el de OpenRouter: vacia = nadie, ni la master.
             # `grok-account` lleva el saldo (max_budget) y `grok-probe` solo la sonda.
             - { name: LITELLM_GROK_ALLOWED_KEYS, value: "grok-account,grok-probe" }
+            # INFRA-2005: unica key que alcanza las voces `orvoz-*` (temporal).
+            - { name: LITELLM_ORVOZ_ALLOWED_KEYS, value: "infra-2001-voz" }
             # DGX-1053: los alias `gpt-*` (cuenta ChatGPT Plus de Dani). Las keys de maquina
             # de Dani entran por su alias (`claude-atlantic` Paseo, `claude-atlantic-compania`
             # compania asincrona, `claude-mac`); Hermes por `hermes`; los motores de imagen
@@ -18159,7 +18301,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eb8adcdaabd2
+        config.k8s.e-dani.com/revision: config-21afe439bee7
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18502,7 +18644,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-eb8adcdaabd2
+        config.k8s.e-dani.com/revision: config-21afe439bee7
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18691,6 +18833,8 @@ spec:
           value: /var/run/xai-oauth
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
+        - name: LITELLM_ORVOZ_ALLOWED_KEYS
+          value: infra-2001-voz
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
           value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
@@ -18896,7 +19040,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-eb8adcdaabd2
+        config.k8s.e-dani.com/revision: config-21afe439bee7
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
