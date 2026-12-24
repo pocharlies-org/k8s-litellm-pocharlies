@@ -19173,6 +19173,9 @@ spec:
       annotations:
         config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
+      # INFRA-1939: la red del cluster tarda ~12 s en enterarse de un pod nuevo o de uno que
+      # se va: el nuevo no entra en el Service hasta los 20 s y el que se va sigue 20 s abierto.
+      terminationGracePeriodSeconds: 55
       nodeSelector:
         kubernetes.io/hostname: atlantic
       securityContext:
@@ -19191,6 +19194,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          lifecycle:
+            preStop:
+              sleep: { seconds: 20 }
           ports:
             - name: proxy
               containerPort: 3128
@@ -19208,7 +19214,7 @@ spec:
             periodSeconds: 30
           readinessProbe:
             tcpSocket: { port: proxy }
-            initialDelaySeconds: 3
+            initialDelaySeconds: 20
             periodSeconds: 10
           resources:
             requests: { cpu: 50m, memory: 128Mi }
@@ -19238,6 +19244,9 @@ spec:
       annotations:
         config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
+      # INFRA-1939: la red del cluster tarda ~12 s en enterarse de un pod nuevo o de uno que
+      # se va: el nuevo no entra en el Service hasta los 20 s y el que se va sigue 20 s abierto.
+      terminationGracePeriodSeconds: 55
       tolerations:
         - { key: role, operator: Equal, value: edge, effect: NoSchedule }
       affinity:
@@ -19264,6 +19273,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          lifecycle:
+            preStop:
+              sleep: { seconds: 20 }
           ports:
             - name: proxy
               containerPort: 3128
@@ -19281,7 +19293,7 @@ spec:
             periodSeconds: 30
           readinessProbe:
             tcpSocket: { port: proxy }
-            initialDelaySeconds: 3
+            initialDelaySeconds: 20
             periodSeconds: 10
           resources:
             requests: { cpu: 50m, memory: 128Mi }
