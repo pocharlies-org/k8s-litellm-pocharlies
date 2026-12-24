@@ -5087,6 +5087,7 @@ data:
     # INFRA-1990: la Realtime API es de PAGO, no la suscripcion ChatGPT, aunque el alias empiece
     # por `gpt-`: no hereda LITELLM_CHATGPT_ALLOWED_KEYS. Por prefijo, para que un alias futuro
     # nazca cerrado. Solo el websocket /v1/realtime: client_secrets y calls no pasan.
+    # CONTRACT: dgx.litellm.realtime-allowlist.v1
     REALTIME_ALIAS_PREFIX = "gpt-realtime"
 
     REALTIME_ALLOWED_KEY_ALIASES = frozenset(
@@ -17054,7 +17055,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-11cf67a46b3e
+        config.k8s.e-dani.com/revision: config-d6719b13f2cc
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18134,7 +18135,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-11cf67a46b3e
+        config.k8s.e-dani.com/revision: config-d6719b13f2cc
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18477,7 +18478,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-11cf67a46b3e
+        config.k8s.e-dani.com/revision: config-d6719b13f2cc
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18871,7 +18872,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-11cf67a46b3e
+        config.k8s.e-dani.com/revision: config-d6719b13f2cc
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
