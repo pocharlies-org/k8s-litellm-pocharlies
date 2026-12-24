@@ -623,6 +623,7 @@ DEFAULT_CONFIG = {
     "bot_keys": list(DEFAULT_BOT_KEYS),
     "claude_accounts": {},
     "orca_limites": _sanitize_orca_limites(None),
+    "priority_by_alias": {},
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -841,6 +842,20 @@ def _sanitize_account_weights(raw):
     return out if sum(out.values()) > 0 else {}
 
 
+def _sanitize_priority(raw):
+    """DGX-2502: `priority_by_alias` de /config, lo cambiado en el panel: alias -> solo los niveles
+    `default`/`company` que sean enteros (un 0 vale: devuelve esa key al default de vLLM)."""
+    out = {}
+    for alias, levels in (raw.items() if isinstance(raw, dict) else ()):
+        if not isinstance(levels, dict):
+            continue
+        ok = {k: levels[k] for k in ("default", "company")
+              if isinstance(levels.get(k), int) and not isinstance(levels.get(k), bool)}
+        if ok:
+            out[str(alias).strip().lower()] = ok
+    return out
+
+
 def _sanitize(raw):
     """El panel manda el deseado; nada de confiar en tipos. Campo inválido =>
     default, nunca excepción (el panel ya proyecta estricto, esto es la segunda
@@ -897,6 +912,7 @@ def _sanitize(raw):
         if not isinstance(scoped, dict) or alias in scoped
     }
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
+    config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
     return config
 
 
@@ -3588,26 +3604,29 @@ def _priority_targets_resident(model, model_list):
 def apply_priority(data):
     """Inyecta `priority` (int) en data["extra_body"], SOLO si el destino
     resuelto es el residente. El nivel sale de `priority_by_alias` (entero, o
-    mapa por clase de sesion con `default`); `priority_uncensored` manda sobre
+    mapa por clase de sesion con `default`), con lo cambiado en el panel
+    (`priority_by_alias` de /config, DGX-2502) encima nivel a nivel; `priority_uncensored` manda sobre
     el mapa (DGX-601): lo abliterado no se puede servir en otro proveedor. Sin
     alias, alias no mappeado, nivel 0 o destino cloud => no se añade el campo.
     Nunca lanza. Llamado desde litellm_strip_params.async_pre_call_hook justo
     despues del pin de afinidad, donde data["model"] ya es el destino real."""
     try:
         pmap, model_list, uncensored = _priority_config()
-        if not pmap and uncensored is None:
+        panel = _config_cache["config"].get("priority_by_alias") or {}
+        if not pmap and not panel and uncensored is None:
             return
         if not _priority_targets_resident(data.get("model"), model_list):
             return
         if uncensored is not None and _is_uncensored(data.get("model")):
             prio = uncensored
         else:
-            if not pmap:
-                return
             alias = _key_alias(data)
             if not alias:
                 return
-            prio = pmap.get(alias)
+            prio = (pmap or {}).get(alias)
+            if alias in panel:
+                base = prio if isinstance(prio, dict) else {} if prio is None else {"default": prio}
+                prio = {**base, **panel[alias]}
             if isinstance(prio, dict):
                 # Alias con niveles por clase: la que estampa el lanzador de la
                 # compania; `default` para el resto (uso personal, claves sin
@@ -3617,7 +3636,7 @@ def apply_priority(data):
                     prio = prio[cls]
                 else:
                     prio = prio.get("default")
-            if not isinstance(prio, int) or isinstance(prio, bool):
+            if not isinstance(prio, int) or isinstance(prio, bool) or prio == 0:
                 return
         body = data.get("extra_body")
         if not isinstance(body, dict):
