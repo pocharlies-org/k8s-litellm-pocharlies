@@ -73,7 +73,7 @@ def start_proxy(workdir: Path, allowed: str):
     (workdir / "config.yaml").write_text(yaml.safe_dump({
         "model_list": [model],
         "litellm_settings": {"callbacks": ["litellm_strip_params.proxy_handler_instance"]},
-        "general_settings": {"custom_auth": "test_auth.user_api_key_auth"},
+        "general_settings": {"master_key": "sk-test-master", "custom_auth": "test_auth.user_api_key_auth"},
     }))
     env = dict(os.environ, OPENAI_REALTIME_API_KEY="sk-fake", LITELLM_REALTIME_ALLOWED_KEYS=allowed,
                LITELLM_CHATGPT_ALLOWED_KEYS="hermes", PYTHONPATH=str(workdir),
