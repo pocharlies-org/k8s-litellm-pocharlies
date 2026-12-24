@@ -2,9 +2,10 @@
 
 El hook `session_router.apply_priority` (EMBED del ConfigMap `litellm-config`,
 fuente de verdad del modulo) inyecta `priority` en `extra_body` SOLO hacia el
-residente (`*.llm.svc.cluster.local`) y SOLO para alias listados en el mapa
-top-level `priority_by_alias` de config.yaml. El mapa vive en CONFIG, no en
-codigo: reordenar la cola es editar el manifest, no este modulo.
+residente (`*.llm.svc.cluster.local`) y SOLO para alias con nivel en el mapa
+top-level `priority_by_alias` de config.yaml o en el del panel (DGX-2502), que
+manda. El mapa vive en CONFIG, no en codigo: reordenar la cola no es editar
+este modulo.
 
 Misma tecnica que tests/test_alibaba_account_affinity.py: el modulo se carga
 del EMBED del manifest, no de dev/ (dev/ es solo la copia leible).
@@ -385,3 +386,23 @@ def test_el_hook_llama_apply_priority_despues_del_pin_de_afinidad():
     trozo = src[src.rindex("if session_router is not None:", 0, src.index(call)):]
     assert "session_router is not None" in trozo.split(call)[0], \
         "la llamada va gateada por session_router is not None"
+
+
+def test_el_panel_manda_sobre_el_mapa_de_git_nivel_a_nivel(tmp_path):
+    """DGX-2502: `priority_by_alias` de /config encima del de config.yaml; un 0 quita el campo."""
+    mod, _ = _mod_with_config(tmp_path)
+    mod._config_cache["config"] = mod._sanitize({"priority_by_alias": {
+        "hermes": {"default": -40}, "claude-atlantic-compania": {"company": -15}, "nueva": {"default": 3},
+        "hermes-batch": {"default": 0}, "open-webui-v3": {"default": True}}})
+
+    def prio(alias, cls=None):
+        d = _data("qwen38-flash-next", alias, cls)
+        mod.apply_priority(d)
+        return (d.get("extra_body") or {}).get("priority")
+
+    assert prio("hermes") == -40
+    assert prio("claude-atlantic-compania") == -5
+    assert prio("claude-atlantic-compania", "company") == -15
+    assert prio("nueva") == 3
+    assert prio("hermes-batch") is None
+    assert prio("open-webui-v3") == -10
