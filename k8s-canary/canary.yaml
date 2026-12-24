@@ -198,7 +198,7 @@ spec:
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
-          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,orca-pods-test
         - name: CODEX_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         - name: CHATGPT_TOKEN_DIR

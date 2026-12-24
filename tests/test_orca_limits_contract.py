@@ -665,8 +665,15 @@ def test_el_deployment_monta_el_modulo_y_la_lista_de_mesas():
     env = {e["name"]: e.get("value") for e in c["env"]}
     contratos = yaml.safe_load((MANIFEST.parents[1] / "CONTRACTS.yaml").read_text())["contracts"]
     bots = next(e for e in contratos if e["id"] == "dgx.litellm.virtual-key.orca-bots.v1")
-    # Las mesas con key propia son exactamente los bots del contrato.
-    assert env["LITELLM_ORCA_MESA_KEYS"].split(",") == bots["value"].split(",")
+    # Las mesas con key propia son exactamente los bots del contrato, y el Orca de pruebas (INFRA-1951) en las dos celdas.
+    assert env["LITELLM_ORCA_MESA_KEYS"].split(",") == bots["value"].split(",") + ["orca-pods-test"]
+    ovh = next(c for c in named("Deployment", "litellm-ovh")["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
+    assert {e["name"]: e.get("value") for e in ovh["env"]}["LITELLM_ORCA_MESA_KEYS"] == env["LITELLM_ORCA_MESA_KEYS"]
+    mod = _pod([None], {}, env["LITELLM_ORCA_MESA_KEYS"])
+    assert mod.mesa_de(_req(), "orca-pods-test") == "orca-pods-test"
+    topes = {"por_mesa": 2, "orca_total": 16, "proveedores": {"alibaba": 1}}
+    claves = {d[1] for d in mod._dimensiones(topes, "orca-pods-test", "alibaba-ds41f1214", "alibaba")}
+    assert {"orca-limites:total", "orca-limites:mesa:orca-pods-test", "orca-limites:proveedor:alibaba"} <= claves
     cabecera = next(e for e in contratos if e["id"] == "dgx.orca.mesa-header.v1")
     assert cabecera["value"] == "x-orca-mesa" and cabecera["status"] == "active"
     assert 'MESA_HEADER = "x-orca-mesa"' in ORCA_SRC
