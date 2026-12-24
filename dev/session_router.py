@@ -3512,13 +3512,14 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
 
 
 # DGX-453 (29-09-2026): prioridad de cola del RESIDENTE segun el alias de la
-# virtual key. El mapa vive en /config/config.yaml (`priority_by_alias`,
-# top-level) y NO en este modulo: se reordena la cola sin tocar codigo.
+# virtual key. El mapa base vive en /config/config.yaml (`priority_by_alias`,
+# top-level) y NO en este modulo, con lo del panel encima (DGX-2502): se
+# reordena la cola sin tocar codigo.
 # DGX-601 (octubre 2026, Dani): un alias puede valer ENTERO o MAPA por CLASE de
 # sesion (`x-claude-class`, con `default` para quien no la trae), y el config
 # gana un `priority_uncensored` que manda sobre el mapa entero: lo abliterado no
 # tiene proveedor de alternativa, si espera no se sirve en otro sitio.
-# Fail-open TOTAL: cualquier fallo (fichero ausente, yaml roto, forma rara)
+# Fail-open TOTAL: cualquier fallo (fichero ausente, yaml roto)
 # => no se inyecta nada y la peticion sale con la prioridad default de vLLM.
 # Solo hacia `*.llm.svc.cluster.local`: Alibaba y OpenRouter no conocen el
 # campo y devolverian 400.

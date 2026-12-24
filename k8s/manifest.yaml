@@ -4372,7 +4372,7 @@ data:
         # grupo en el model_list.
     # DGX-453 (29-09-2026): prioridad de cola del residente (campo `priority` en
     # extra_body, menor = mas urgente, default 0) segun el ALIAS de la virtual key,
-    # decidido AQUI y no en codigo: se reordena la cola sin tocar el hook.
+    # con la base AQUI y lo del panel encima (DGX-2502): se reordena la cola sin tocar el hook.
     # session_router.apply_priority lo inyecta SOLO si el destino resuelto es el
     # residente (`*.llm.svc.cluster.local`) -- Alibaba y OpenRouter no conocen el
     # campo y devolverian 400. Vive top-level porque el parser real del proxy
@@ -9962,7 +9962,7 @@ data:
                 session_router.stamp_resident_session_affinity(data)
 
             # DGX-453: prioridad de cola hacia el residente segun el alias de la
-            # clave (mapa `priority_by_alias` en config.yaml, no en codigo). Aqui
+            # clave (`priority_by_alias` de config.yaml con lo del panel encima). Aqui
             # data["model"] ya es el destino real (tras la red final y el pin de
             # afinidad): apply_priority solo inyecta si el api_base es del
             # residente y es fail-open total (nunca lanza, nunca 400 a un cloud).
@@ -14108,13 +14108,14 @@ data:
 
 
     # DGX-453 (29-09-2026): prioridad de cola del RESIDENTE segun el alias de la
-    # virtual key. El mapa vive en /config/config.yaml (`priority_by_alias`,
-    # top-level) y NO en este modulo: se reordena la cola sin tocar codigo.
+    # virtual key. El mapa base vive en /config/config.yaml (`priority_by_alias`,
+    # top-level) y NO en este modulo, con lo del panel encima (DGX-2502): se
+    # reordena la cola sin tocar codigo.
     # DGX-601 (octubre 2026, Dani): un alias puede valer ENTERO o MAPA por CLASE de
     # sesion (`x-claude-class`, con `default` para quien no la trae), y el config
     # gana un `priority_uncensored` que manda sobre el mapa entero: lo abliterado no
     # tiene proveedor de alternativa, si espera no se sirve en otro sitio.
-    # Fail-open TOTAL: cualquier fallo (fichero ausente, yaml roto, forma rara)
+    # Fail-open TOTAL: cualquier fallo (fichero ausente, yaml roto)
     # => no se inyecta nada y la peticion sale con la prioridad default de vLLM.
     # Solo hacia `*.llm.svc.cluster.local`: Alibaba y OpenRouter no conocen el
     # campo y devolverian 400.
@@ -17074,7 +17075,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-726f8dc73dae
+        config.k8s.e-dani.com/revision: config-290eef6d3db2
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18154,7 +18155,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-726f8dc73dae
+        config.k8s.e-dani.com/revision: config-290eef6d3db2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18497,7 +18498,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-726f8dc73dae
+        config.k8s.e-dani.com/revision: config-290eef6d3db2
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18891,7 +18892,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-726f8dc73dae
+        config.k8s.e-dani.com/revision: config-290eef6d3db2
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

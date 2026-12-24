@@ -2,9 +2,10 @@
 
 El hook `session_router.apply_priority` (EMBED del ConfigMap `litellm-config`,
 fuente de verdad del modulo) inyecta `priority` en `extra_body` SOLO hacia el
-residente (`*.llm.svc.cluster.local`) y SOLO para alias listados en el mapa
-top-level `priority_by_alias` de config.yaml. El mapa vive en CONFIG, no en
-codigo: reordenar la cola es editar el manifest, no este modulo.
+residente (`*.llm.svc.cluster.local`) y SOLO para alias con nivel en el mapa
+top-level `priority_by_alias` de config.yaml o en el del panel (DGX-2502), que
+manda. El mapa vive en CONFIG, no en codigo: reordenar la cola no es editar
+este modulo.
 
 Misma tecnica que tests/test_alibaba_account_affinity.py: el modulo se carga
 del EMBED del manifest, no de dev/ (dev/ es solo la copia leible).
