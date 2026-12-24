@@ -54,3 +54,52 @@ def test_exactly_the_nine_voices_priced_and_without_probes():
         assert price > 0 or m["litellm_params"]["model"].endswith(":free"), m["model_name"]
         assert m["model_info"]["disable_background_health_check"] is True
         assert m["litellm_params"]["num_retries"] == 0
+
+
+def _hook():
+    return _gate_of(
+        {"LITELLM_ORVOZ_ALLOWED_KEYS": KEY, "LITELLM_CHATGPT_ALLOWED_KEYS": "hermes"},
+        {"_orvoz_sanitize", "_orvoz_deployment_denied", "_orvoz_live_allowed"},
+        {"ORVOZ_ALIAS_PREFIX", "ORVOZ_ALLOWED_KEY_ALIASES", "ORVOZ_STRIPPED_FIELDS",
+         "ORVOZ_MAX_INPUT_CHARS"},
+    )
+
+
+def test_the_deployment_is_closed_under_its_real_name_and_id():
+    """`model: openrouter/...` o el id del deployment no llevan el prefijo `orvoz-`."""
+    gate = _hook()
+    for voice in _voices():
+        info = voice["model_info"]
+        for bucket in ("metadata", "litellm_metadata"):
+            assert gate._orvoz_deployment_denied({"model_info": info, bucket: {"user_api_key_alias": "hermes"}})
+            assert not gate._orvoz_deployment_denied({"model_info": info, bucket: {"user_api_key_alias": KEY}})
+        assert gate._orvoz_deployment_denied({"model_info": info})
+    assert not gate._orvoz_deployment_denied({"model_info": {}})
+
+
+def test_client_fields_that_dodge_the_ledger_are_stripped_and_input_is_capped():
+    gate = _hook()
+    data = {"model": "orvoz-eleven-v4", "input": "hola", "voice": "george", "timeout": 0.5,
+            "extra_body": {"models": ["x"]}, "provider": {}, "num_retries": 9, "fallbacks": ["x"]}
+    assert gate._orvoz_sanitize(data) is None
+    assert data == {"model": "orvoz-eleven-v4", "input": "hola", "voice": "george", "disable_fallbacks": True}
+    assert gate._orvoz_sanitize({"input": "a" * 5000}) is None
+    assert gate._orvoz_sanitize({"input": "a" * 4000, "instructions": "b" * 1001})
+
+
+def test_the_temporary_key_gets_gpt_live_and_no_other_gpt_alias():
+    gate = _hook()
+    assert gate._orvoz_live_allowed("gpt-live-1-codex", KEY)
+    assert not gate._orvoz_live_allowed("gpt-5.6-sol", KEY)
+    assert not gate._orvoz_live_allowed("gpt-live-1-codex", "synapse")
+    live = next(m for m in _config()[1]["model_list"] if m["model_name"] == "gpt-live-1-codex")
+    # la suscripcion, nunca el saldo de OpenRouter: ni coste en el ledger ni su API key
+    assert live["litellm_params"]["model"].startswith("chatgpt/")
+    assert "openrouter" not in str(live).lower()
+    assert KEY not in _chatgpt_env(), "no entra en la lista general"
+
+
+def _chatgpt_env():
+    dep = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
+    return next(e["value"] for c in dep["spec"]["template"]["spec"]["containers"]
+                for e in c.get("env", []) if e["name"] == "LITELLM_CHATGPT_ALLOWED_KEYS").split(",")
