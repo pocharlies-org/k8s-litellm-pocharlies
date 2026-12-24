@@ -19083,8 +19083,12 @@ spec:
 # Es la config de casa-egress (INFRA-1353) MAS un padre: cada peticion intenta
 # primero casa-egress (el tunel residencial del x86, IP de casa) y, si el padre
 # falla o no responde, sale directa por atlantic (149.202.64.152). Dani 13-12:
-# la IP de salida es SIEMPRE la de casa y, si casa cae, SIEMPRE la misma de OVH;
-# por eso las dos replicas van a atlantic y ninguna a sauvage (otra IP).
+# la IP de salida es SIEMPRE la de casa y, si casa cae, SIEMPRE la misma de OVH.
+#
+# INFRA-1939: para no depender de un solo nodo hay una segunda replica fuera de
+# atlantic (`squid-ovh-respaldo`, hoy sauvage) con un padre mas, el Squid de
+# atlantic: casa -> atlantic -> directa. Asi, con atlantic vivo, la IP sigue
+# siendo la de arriba; solo sin atlantic sale con la de su nodo.
 #
 # Dos cosas que hacian que el padre no se usara nunca (medido 13-12: la celda
 # salia alternando 149.202.64.152 / 57.129.17.172):
@@ -19146,11 +19150,13 @@ data:
     cache_log /dev/stderr
 
     pinger_enable off
+  # El orden de los `cache_peer` es el de preferencia: casa va en el include.
+  respaldo.conf: |
+    include /etc/squid-conf/squid.conf
+    cache_peer squid-ovh-atlantic.litellm.svc.cluster.local parent 3128 0 no-query
 ---
-# Dos replicas, las dos en atlantic: la directa de respaldo sale con la IP de
-# su nodo y tiene que ser siempre la misma (arriba). Si el proxy se queda sin
-# endpoints litellm-ovh no sale a Internet (sin bypass); con atlantic caido
-# sirve la celda de casa detras del mismo Service.
+# La replica de atlantic: su directa es la IP fija de OVH (arriba). Si el Service
+# se queda sin endpoints litellm-ovh no sale a Internet (sin bypass).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19159,13 +19165,13 @@ metadata:
   labels:
     app: squid-ovh
 spec:
-  replicas: 2
+  replicas: 1
   selector: { matchLabels: { app: squid-ovh } }
   template:
     metadata:
-      labels: { app: squid-ovh }
+      labels: { app: squid-ovh, salida: atlantic }
       annotations:
-        config.k8s.e-dani.com/revision: squid-97ccf4a38c07
+        config.k8s.e-dani.com/revision: squid-23bd2de0eb96
     spec:
       nodeSelector:
         kubernetes.io/hostname: atlantic
@@ -19215,6 +19221,77 @@ spec:
         - name: spool
           emptyDir: {}
 ---
+# INFRA-1939: la replica fuera de atlantic (arriba).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: litellm
+  name: squid-ovh-respaldo
+  labels:
+    app: squid-ovh
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: squid-ovh, salida: respaldo } }
+  template:
+    metadata:
+      labels: { app: squid-ovh, salida: respaldo }
+      annotations:
+        config.k8s.e-dani.com/revision: squid-23bd2de0eb96
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: topology, operator: In, values: [ovh, remote] }
+                  - { key: workload, operator: In, values: [cpu] }
+                  - { key: kubernetes.io/hostname, operator: NotIn, values: [atlantic] }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 13
+        runAsGroup: 13
+        fsGroup: 13
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: squid
+          image: public.ecr.aws/ubuntu/squid:6.6-24.04_beta@sha256:ac4358927ea33611986df9a2f6df8f33955f7b40d1de6c34a4c4befd5739bfeb
+          command: ["/usr/sbin/squid", "-N", "-f", "/etc/squid-conf/respaldo.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: proxy
+              containerPort: 3128
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/squid-conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: spool
+              mountPath: /var/spool/squid
+          livenessProbe:
+            tcpSocket: { port: proxy }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket: { port: proxy }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: conf
+          configMap: { name: squid-ovh-conf }
+        - name: tmp
+          emptyDir: {}
+        - name: spool
+          emptyDir: {}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -19223,6 +19300,18 @@ metadata:
   labels: { app: squid-ovh }
 spec:
   selector: { app: squid-ovh }
+  ports:
+    - { name: proxy, port: 3128, targetPort: proxy }
+---
+# El padre de `squid-ovh-respaldo`: solo la replica de atlantic.
+apiVersion: v1
+kind: Service
+metadata:
+  name: squid-ovh-atlantic
+  namespace: litellm
+  labels: { app: squid-ovh }
+spec:
+  selector: { app: squid-ovh, salida: atlantic }
   ports:
     - { name: proxy, port: 3128, targetPort: proxy }
 ---
