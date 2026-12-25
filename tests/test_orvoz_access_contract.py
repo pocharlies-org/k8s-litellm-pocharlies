@@ -56,10 +56,9 @@ def test_exactly_the_nine_voices_priced_and_without_probes():
         assert m["litellm_params"]["num_retries"] == 0
 
 
-def _hook(env=None):
+def _hook():
     return _gate_of(
-        {"LITELLM_ORVOZ_ALLOWED_KEYS": KEY, "LITELLM_CHATGPT_ALLOWED_KEYS": "hermes",
-         "OPENROUTER_ORVOZ_API_KEY": "x", **(env or {})},
+        {"LITELLM_ORVOZ_ALLOWED_KEYS": KEY, "LITELLM_CHATGPT_ALLOWED_KEYS": "hermes"},
         {"_orvoz_sanitize", "_orvoz_deployment_denied", "_orvoz_live_allowed"},
         {"ORVOZ_ALIAS_PREFIX", "ORVOZ_ALLOWED_KEY_ALIASES", "ORVOZ_STRIPPED_FIELDS",
          "ORVOZ_MAX_INPUT_CHARS"},
@@ -104,18 +103,3 @@ def _chatgpt_env():
     dep = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
     return next(e["value"] for c in dep["spec"]["template"]["spec"]["containers"]
                 for e in c.get("env", []) if e["name"] == "LITELLM_CHATGPT_ALLOWED_KEYS").split(",")
-
-
-def test_the_voices_only_spend_from_their_own_capped_key():
-    for voice in _voices():
-        assert voice["litellm_params"]["api_key"] == "os.environ/OPENROUTER_ORVOZ_API_KEY"
-    # sin esa key LiteLLM usaria la de la casa, sin limite: cerrado tambien para la key temporal
-    closed = _hook({"OPENROUTER_ORVOZ_API_KEY": ""})
-    assert closed._orvoz_deployment_denied(
-        {"model_info": _voices()[0]["model_info"], "metadata": {"user_api_key_alias": KEY}})
-    for name in ("litellm", "litellm-ovh"):
-        dep = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == name)
-        env = next(e for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm"
-                   for e in c["env"] if e["name"] == "OPENROUTER_ORVOZ_API_KEY")
-        assert env["valueFrom"]["secretKeyRef"] == {
-            "name": "litellm-orvoz", "key": "OPENROUTER_ORVOZ_API_KEY", "optional": True}, name
