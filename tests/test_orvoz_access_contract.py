@@ -47,7 +47,11 @@ def test_both_cells_ship_the_allowlist():
 
 def test_exactly_the_nine_voices_priced_and_without_probes():
     voices = _voices()
-    assert {m["litellm_params"]["model"] for m in voices} == {f"openrouter/{s}" for s in SLUGS}
+    assert {m["litellm_params"]["model"] for m in voices} == {f"openai/{s}" for s in SLUGS}
+    for m in voices:
+        # el fork desplegado no tiene TTS en `openrouter/`: va por `openai/` contra su API, sin reintentos
+        assert m["litellm_params"]["api_base"] == "https://openrouter.ai/api/v1", m["model_name"]
+        assert m["litellm_params"]["max_retries"] == 0, m["model_name"]
     for m in voices:
         price = m["litellm_params"]["input_cost_per_character"]
         # precio 0 = gasto 0 en el ledger y el max_budget de la key no muerde
