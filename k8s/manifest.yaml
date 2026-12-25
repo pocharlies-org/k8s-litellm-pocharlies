@@ -17817,23 +17817,10 @@ metadata:
     # INFRA-1746: se aplica despues de que los Deployments (ola 0) hayan
     # rodado con la etiqueta comun; ver el comentario del selector.
     argocd.argoproj.io/sync-wave: "1"
-  labels:
-    app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  # INFRA-1746: dos celdas detras del MISMO Service (contrato
-  # litellm.litellm.svc:4000: nombre y puerto intactos). Un Service solo admite
-  # selectores de igualdad (spec.selector es map[string]string: matchExpressions
-  # lo rechaza el API server), asi que las plantillas de pod de las dos celdas
-  # llevan la etiqueta comun `litellm-proxy: "true"`; los Deployments mantienen
-  # selectores disjuntos por `app` (dos Deployment con selectores solapados se
-  # disputan los pods). sync-wave "1": los Deployments (ola 0) acaban de rodar
-  # con la etiqueta antes de que este Service cambie de selector; si cambiara
-  # antes, se quedaria sin endpoints mientras renuevan los pods de casa.
-  # trafficDistribution es GA desde v1.31 (clúster v1.36.2+k3s1): cada cliente
-  # prefiere las réplicas de su zona y cae a la otra zona cuando no hay ninguna
-  # Ready — no es un filtro duro.
-  selector: { litellm-proxy: "true" }
-  trafficDistribution: PreferSameZone
+  # INFRA-2046: el nginx litellm-failover (casa; los masters solo de reserva). Cada cliente usa el de su nodo.
+  selector: { app: litellm-failover }
+  trafficDistribution: PreferSameNode
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
     - { name: active, port: 4001, targetPort: 4001 }
@@ -17866,8 +17853,8 @@ metadata:
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
-  # INFRA-1746: las dos celdas; el sidecar agrega tambien a las replicas OVH.
-  selector: { litellm-proxy: "true" }
+  # INFRA-2046: todas las celdas (casa, OVH y reserva).
+  selector: { litellm-celda: "true" }
   ports:
     - { name: active, port: 4001, targetPort: 4001 }
 ---
@@ -17895,12 +17882,10 @@ metadata:
     # rodado con la etiqueta comun; ver el comentario del selector.
     argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
-  labels:
-    app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector: { litellm-proxy: "true" }
-  trafficDistribution: PreferSameZone
+  # INFRA-2046: el nginx litellm-failover (casa; los masters solo de reserva). Cada cliente usa el de su nodo.
+  selector: { app: litellm-failover }
+  trafficDistribution: PreferSameNode
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -17918,12 +17903,10 @@ metadata:
     # rodado con la etiqueta comun; ver el comentario del selector.
     argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
-  labels:
-    app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector: { litellm-proxy: "true" }
-  trafficDistribution: PreferSameZone
+  # INFRA-2046: el nginx litellm-failover (casa; los masters solo de reserva). Cada cliente usa el de su nodo.
+  selector: { app: litellm-failover }
+  trafficDistribution: PreferSameNode
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -17942,12 +17925,10 @@ metadata:
     # rodado con la etiqueta comun; ver el comentario del selector.
     argocd.argoproj.io/sync-wave: "1"
   namespace: litellm
-  labels:
-    app: litellm   # lo selecciona el VMServiceScrape `litellm` (INFRA-882)
 spec:
-  # INFRA-1746: alias de las DOS celdas (mismo selector que `litellm`).
-  selector: { litellm-proxy: "true" }
-  trafficDistribution: PreferSameZone
+  # INFRA-2046: el nginx litellm-failover (casa; los masters solo de reserva). Cada cliente usa el de su nodo.
+  selector: { app: litellm-failover }
+  trafficDistribution: PreferSameNode
   ports:
     - { name: http, port: 4000, targetPort: 4000 }
 ---
@@ -18555,6 +18536,7 @@ spec:
       services:
         - name: litellm
           port: 4000
+          nativeLB: true
   tls:
     store: { name: default, namespace: traefik-lan }
 ---
@@ -20126,6 +20108,7 @@ kind: Service
 metadata:
   name: litellm-casa
   namespace: litellm
+  labels: { app: litellm }   # lo raspa el VMServiceScrape `litellm`
   annotations: { argocd.argoproj.io/sync-wave: "1" }
 spec:
   selector: { app: litellm }
@@ -20138,6 +20121,7 @@ kind: Service
 metadata:
   name: litellm-reserva
   namespace: litellm
+  labels: { app: litellm }   # lo raspa el VMServiceScrape `litellm`
   annotations: { argocd.argoproj.io/sync-wave: "1" }
 spec:
   selector: { app: litellm-reserva }

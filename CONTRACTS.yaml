@@ -465,6 +465,8 @@ contracts:
       ADITIVO (INFRA-2046, 2026-12-25): hay una tercera celda, `litellm-reserva` (una copia por master, solo
       reserva detras del nginx `litellm-failover`), con el mismo ConfigMap, las mismas puertas por alias de key y la
       misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
+      INFRA-2046 (parte 2): los Services `litellm`, `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` eligen
+      el nginx `litellm-failover` en vez de la etiqueta de celda; el scrape elige `litellm-casa` y `litellm-reserva`.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config

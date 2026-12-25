@@ -55,17 +55,18 @@ ROUTED = ["litellm", "litellm-openrouter", "litellm-alibaba", "litellm-chatgpt",
           "plan-gateway"]
 
 
-@pytest.mark.parametrize("svc", ROUTED)
-def test_services_cubren_las_dos_celdas_y_prefieren_zona(svc):
+def test_plan_gateway_cubre_las_dos_celdas_y_prefiere_zona():
+    spec = named("Service", "plan-gateway")["spec"]
+    assert spec["selector"] == {CELL_LABEL["plan-gateway"]: "true"}
+    assert spec["trafficDistribution"] == "PreferSameZone"
+
+
+@pytest.mark.parametrize("svc", [s for s in ROUTED if s != "plan-gateway"])
+def test_las_entradas_de_litellm_van_al_nginx(svc):
+    """INFRA-2046: ningun Service de entrada elige pods LiteLLM; si no, los masters recibirian trafico con x86 sano."""
     spec = named("Service", svc)["spec"]
-    label = CELL_LABEL["plan-gateway"] if "plan-gateway" in svc else CELL_LABEL["litellm"]
-    assert spec["selector"] == {label: "true"}, (
-        "el selector tiene que ser de igualdad sobre la etiqueta comun de celda: "
-        "un Service con matchExpressions lo rechaza el API server")
-    assert spec["trafficDistribution"] == "PreferSameZone", (
-        "sin PreferSameZone, cuando INFRA-1754 ponga zonas el reparto seguiria "
-        "cruzando la WAN; con el manifest.yaml ya preparado, no hay que tocar "
-        "nada mas para activarlo")
+    assert spec["selector"] == {"app": "litellm-failover"}
+    assert spec["trafficDistribution"] == "PreferSameNode"
 
 
 @pytest.mark.parametrize("dep,label", [("litellm", "litellm-proxy"),
@@ -92,6 +93,12 @@ def test_services_que_cambian_de_selector_van_en_sync_wave_uno(svc):
     sin endpoints mientras se renuevan los pods de casa."""
     ann = named("Service", svc)["metadata"].get("annotations") or {}
     assert ann.get("argocd.argoproj.io/sync-wave") == "1"
+
+
+def test_los_pares_son_todas_las_celdas():
+    assert named("Service", "litellm-active-peers")["spec"]["selector"] == {"litellm-celda": "true"}
+    for dep in ("litellm", "litellm-ovh", "litellm-reserva"):
+        assert named("Deployment", dep)["spec"]["template"]["metadata"]["labels"]["litellm-celda"] == "true"
 
 
 def test_el_headless_de_pares_no_prefiere_zona():
