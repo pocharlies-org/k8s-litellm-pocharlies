@@ -144,10 +144,17 @@ def test_ac1_el_volumen_tracking_es_empty_dir_y_no_queda_rastro_del_nodo():
     assert "hostPath" not in raw
     assert "dgx-tracking" not in raw
 
-    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
-    volumes = {v["name"]: v for v in deployment["spec"]["template"]["spec"]["volumes"]}
-    assert volumes["tracking"] == {"name": "tracking", "emptyDir": {}}
+    # INFRA-1988: en RAM en todos los que lo montan; en disco, escribirlo paraba el bucle del proxy.
+    tracking = {
+        d["metadata"]["name"]: v
+        for d in _docs() if d.get("kind") == "Deployment"
+        for v in d["spec"]["template"]["spec"].get("volumes", []) if v["name"] == "tracking"
+    }
+    assert set(tracking) == {"litellm", "litellm-ovh"}
+    for volume in tracking.values():
+        assert volume == {"name": "tracking", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
 
+    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
     containers = {c["name"]: c for c in deployment["spec"]["template"]["spec"]["containers"]}
     litellm_mounts = {m["name"]: m for m in containers["litellm"]["volumeMounts"]}
     sidecar_mounts = {m["name"]: m for m in containers["active-requests-api"]["volumeMounts"]}
