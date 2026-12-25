@@ -1,5 +1,7 @@
 """DGX-2319: la cadena de fallback de Qwen4 con el Router REAL de la imagen pineada.
 
+INFRA-2030: `qwen4-35b` es el Splash del MacBook y `qwen4-35b-uncensored` el Infernix de dgx3: dos motores.
+
 model_list, `fallbacks`, `num_retries` y retry policy salen del manifiesto. Solo se cambia el destino de cada
 deployment: Qwen4 apunta a un puerto cerrado (motor caido: `Connection refused`, como un Service sin endpoints) o
 contesta con `mock_response` (motor en pie); el residente contesta o lanza el `RateLimitError` de su semaforo lleno;

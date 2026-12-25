@@ -116,7 +116,8 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 
 **MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
 `glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
-`connect_timeout_seconds` de su `model_info` sin recortar la lectura.
+`connect_timeout_seconds` de su `model_info` sin recortar la lectura. `qwen4-35b` es su Qwen4 en el Splash del 8704
+(INFRA-2030): mismo corte, y con el Mac dormido cae a `qwen38-flash-next` y luego a `deepseek-v41-flash`.
 
 ## 3. Stack
 
@@ -166,7 +167,7 @@ texto libre). El deployment que lo rechaza lo declara en su `model_info` con
 `correo-clasificador-ds`), y el hook por deployment manda TODAS las herramientas custom con gramática de
 esa petición como `format: text` sin mirar el nombre ni la sintaxis (DGX-2318, generaliza el DGX-2305);
 vLLM las devuelve como `custom_tool_call`. Las herramientas `function` no se tocan. El desborde a Alibaba
-y el resto de residentes que admiten gramática (Infernix `qwen4-35b`) conservan la petición original; el
+y el resto de residentes que admiten gramática (Infernix `qwen4-35b-uncensored`, Splash `qwen4-35b`) conservan la petición original; el
 catálogo sigue anunciando la herramienta nativa, y las herramientas custom sin gramática no cambian.
 
 **Semántica del tope `max_parallel_requests` (SC-2917 + DGX-2381):** el excedente sobre el tope
