@@ -66,8 +66,25 @@ def _hook(env=None):
          "OPENROUTER_ORVOZ_API_KEY": "x", **(env or {})},
         {"_orvoz_sanitize", "_orvoz_deployment_denied", "_orvoz_live_allowed"},
         {"ORVOZ_ALIAS_PREFIX", "ORVOZ_ALLOWED_KEY_ALIASES", "ORVOZ_STRIPPED_FIELDS",
-         "ORVOZ_MAX_INPUT_CHARS"},
+         "ORVOZ_MAX_INPUT_CHARS", "ORVOZ_API_BASE"},
     )
+
+
+def _sent(info, **extra):
+    """Los kwargs de la llamada tal como llegan al hook de deployment."""
+    return {"model_info": info, "api_key": "x", "api_base": "https://openrouter.ai/api/v1", **extra}
+
+
+@pytest.mark.parametrize("override", [
+    {"api_key": ""}, {"api_key": None}, {"api_key": "otra"},
+    {"api_base": "https://otro.example/v1"}, {"custom_llm_provider": "chatgpt"},
+])
+def test_no_other_credential_or_destination_gets_through(override):
+    """`custom_llm_provider: chatgpt` + `api_key: ""` mandaba el token OAuth a openrouter.ai."""
+    info = _voices()[0]["model_info"]
+    meta = {"user_api_key_alias": KEY}
+    assert not _hook()._orvoz_deployment_denied(_sent(info, metadata=meta))
+    assert _hook()._orvoz_deployment_denied(_sent(info, metadata=meta, **override))
 
 
 def test_the_deployment_is_closed_under_its_real_name_and_id():
@@ -76,9 +93,9 @@ def test_the_deployment_is_closed_under_its_real_name_and_id():
     for voice in _voices():
         info = voice["model_info"]
         for bucket in ("metadata", "litellm_metadata"):
-            assert gate._orvoz_deployment_denied({"model_info": info, bucket: {"user_api_key_alias": "hermes"}})
-            assert not gate._orvoz_deployment_denied({"model_info": info, bucket: {"user_api_key_alias": KEY}})
-        assert gate._orvoz_deployment_denied({"model_info": info})
+            assert gate._orvoz_deployment_denied(_sent(info, **{bucket: {"user_api_key_alias": "hermes"}}))
+            assert not gate._orvoz_deployment_denied(_sent(info, **{bucket: {"user_api_key_alias": KEY}}))
+        assert gate._orvoz_deployment_denied(_sent(info))
     assert not gate._orvoz_deployment_denied({"model_info": {}})
 
 
@@ -116,7 +133,7 @@ def test_the_voices_only_spend_from_their_own_capped_key():
     # sin esa key LiteLLM usaria la de la casa, sin limite: cerrado tambien para la key temporal
     closed = _hook({"OPENROUTER_ORVOZ_API_KEY": ""})
     assert closed._orvoz_deployment_denied(
-        {"model_info": _voices()[0]["model_info"], "metadata": {"user_api_key_alias": KEY}})
+        _sent(_voices()[0]["model_info"], metadata={"user_api_key_alias": KEY}))
     for name in ("litellm", "litellm-ovh"):
         dep = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == name)
         env = next(e for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm"

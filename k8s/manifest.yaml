@@ -5228,6 +5228,7 @@ data:
         "trace",
     )
     ORVOZ_MAX_INPUT_CHARS = 5000
+    ORVOZ_API_BASE = "https://openrouter.ai/api/v1"
 
     def _orvoz_sanitize(data):
         """Limpia la peticion de una voz; devuelve el error si el texto pasa del limite."""
@@ -5245,8 +5246,13 @@ data:
         esquivan el prefijo del alias, pero no la marca de su `model_info`."""
         if (kwargs.get("model_info") or {}).get("access_gate") != "orvoz":
             return False
-        # Sin su key con tope, LiteLLM caeria a OPENROUTER_API_KEY (la de la casa, sin limite).
-        if not os.environ.get("OPENROUTER_ORVOZ_API_KEY"):
+        # Lo que se va a ENVIAR tiene que ser la key con tope, a OpenRouter y por `openai`: el body
+        # puede traer `api_key: ""` o `custom_llm_provider: chatgpt`, que mandarian alli otra
+        # credencial de la casa (security, PR 547).
+        key = os.environ.get("OPENROUTER_ORVOZ_API_KEY")
+        if (not key or kwargs.get("api_key") != key
+                or kwargs.get("api_base") != ORVOZ_API_BASE
+                or kwargs.get("custom_llm_provider") not in (None, "openai")):
             return True
         meta = kwargs.get("metadata") or kwargs.get("litellm_metadata") or {}
         return meta.get("user_api_key_alias") not in ORVOZ_ALLOWED_KEY_ALIASES
@@ -17396,7 +17402,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8ef1f8b8a214
+        config.k8s.e-dani.com/revision: config-e914c4506a54
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18480,7 +18486,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8ef1f8b8a214
+        config.k8s.e-dani.com/revision: config-e914c4506a54
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18823,7 +18829,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8ef1f8b8a214
+        config.k8s.e-dani.com/revision: config-e914c4506a54
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19227,7 +19233,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8ef1f8b8a214
+        config.k8s.e-dani.com/revision: config-e914c4506a54
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
