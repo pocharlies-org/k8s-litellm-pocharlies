@@ -198,6 +198,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 - `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+- De `ci.yml`: En el tronco no se cancela la ejecución en marcha; queda como mucho una pendiente, que la fusión siguiente sustituye (sale `cancelled`). La tanda de un fallo es `git log <sha del push anterior cuya ejecución de ese workflow acabó en success o failure>..<sha que falla>` (INFRA-2082).
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
