@@ -9531,6 +9531,24 @@ data:
         _slm["session_title"] = str(titulo)
         return True
 
+    def _stamp_orca_mesa(data, mesa) -> bool:
+        """Sella spend_logs_metadata.orca_mesa: la mesa (bot) de Orca, `worker` o `(chat)`, según
+        orca_limits.mesa_de. Sin mesa (no es de Orca) no se escribe nada. True si sello."""
+        if not mesa or not isinstance(data, dict):
+            return False
+        _mvar = "litellm_metadata" if "litellm_metadata" in data else "metadata"
+        _meta = data.get(_mvar)
+        if not isinstance(_meta, dict):
+            _meta = {}
+            data[_mvar] = _meta
+        _slm = _meta.get("spend_logs_metadata")
+        if not isinstance(_slm, dict):
+            _slm = {}
+            _meta["spend_logs_metadata"] = _slm
+        # CONTRACT: dgx.litellm.spendlogs-orca-mesa.v1
+        _slm["orca_mesa"] = str(mesa)
+        return True
+
     def _stamp_fallback_hop(kwargs, hop, motivo) -> bool:
         """Sella los CUATRO campos del salto del Router dentro de
         spend_logs_metadata de la fila (INFRA-269, C1-fila): `fallback_motivo`,
@@ -10266,6 +10284,13 @@ data:
                 _stamp_session_title(data, _session_title_header(data))
             except Exception as e:
                 log.warning("session title stamp error: %s", e)
+            # DGX-2521: la mesa de Orca, con la misma regla que los topes (key propia o x-orca-mesa).
+            _mesa = None
+            try:
+                _mesa = orca_limits.mesa_de(data, key_alias) if orca_limits is not None else None
+                _stamp_orca_mesa(data, _mesa)
+            except Exception as e:
+                log.warning("orca mesa stamp error: %s", e)
             try:
                 _route_meta = data.get("metadata")
                 if not isinstance(_route_meta, dict):
@@ -10299,6 +10324,7 @@ data:
                     claude_class=session_router._claude_class(data) if session_router is not None else None,
                     # Título del chat de Orca/Paseo en la fila en vivo (DGX-2282).
                     session_title=_session_title_header(data),
+                    orca_mesa=_mesa,
                     # Que harness pide (DGX-2520): el panel lo clasifica.
                     user_agent=_user_agent_header(data),
                     priority=(data.get("extra_body") or {}).get("priority") if isinstance(data.get("extra_body"), dict) else None,
@@ -14805,6 +14831,7 @@ data:
             profile: Any = None,
             claude_class: Any = None,
             session_title: Any = None,
+            orca_mesa: Any = None,
             user_agent: Any = None,
             priority: Any = None,
         ) -> Dict[str, Any]:
@@ -14839,6 +14866,8 @@ data:
                     # Título del chat de Orca/Paseo (x-claude-session-title, DGX-2282):
                     # etiqueta normalizada del cliente, nunca recorte del prompt.
                     "session_title": " ".join(str(session_title).split())[:120] if session_title else None,
+                    # Mesa (bot) de Orca, `worker` o `(chat)` (DGX-2521); None = no es de Orca.
+                    "orca_mesa": str(orca_mesa) if orca_mesa else None,
                     # DGX-2520: el User-Agent del cliente, para que el panel sepa
                     # que harness hace la peticion. None = sin cabecera.
                     "user_agent": " ".join(str(user_agent).split())[:160] if user_agent else None,
@@ -15553,6 +15582,7 @@ data:
                     "profile": raw.get("profile"),
                     "claude_class": raw.get("claude_class"),
                     "session_title": raw.get("session_title"),
+                    "orca_mesa": raw.get("orca_mesa"),
                     "user_agent": raw.get("user_agent"),
                     "priority": raw.get("priority"),
                     "prompt_tokens": raw.get("prompt_tokens"),
@@ -17298,7 +17328,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18379,7 +18409,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18722,7 +18752,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19119,7 +19149,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
