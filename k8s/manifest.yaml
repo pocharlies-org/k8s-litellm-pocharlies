@@ -5116,13 +5116,19 @@ data:
             "allowed": sorted(CHATGPT_ALLOWED_KEY_ALIASES),
         }
 
-    def _infra2001_live_allowed(requested, key_label, call_type):
+    def _infra2001_live_allowed(requested, key_label, call_type, data):
         """INFRA-2005 (temporal): la key exclusiva de la sesion de voz INFRA-2001 llega SOLO a
         GPT-Live por /v1/realtime/calls (suscripcion ChatGPT, sin OpenRouter), sin entrar en la
-        lista general de `gpt-*`. Se retira al borrar la key."""
+        lista general de `gpt-*`. Se retira al borrar la key.
+
+        Cada llamada pasa dos veces: la del cliente y la del observador con el que el proxy la mide
+        (`_arealtime`, con el id de la llamada y sin websocket de cliente). El websocket que abra el
+        propio cliente sigue cerrado."""
         # CONTRACT: dgx.litellm.infra2001-live.v1
+        observer = (call_type == "_arealtime" and "chatgpt_realtime_call_id" in data
+                    and "websocket" not in data)
         return (requested == "gpt-live-1-codex" and key_label == "infra-2001-live"
-                and call_type == "arealtime_calls")
+                and (call_type == "arealtime_calls" or observer))
 
     # INFRA-1990: la Realtime API es de PAGO, no la suscripcion ChatGPT, aunque el alias empiece
     # por `gpt-`: no hereda LITELLM_CHATGPT_ALLOWED_KEYS. Por prefijo, para que un alias futuro
@@ -9761,7 +9767,7 @@ data:
                     requested_model, _resolve_key_label(user_api_key_dict)
                 )
                 if _denied and _infra2001_live_allowed(
-                        requested_model, _resolve_key_label(user_api_key_dict), call_type):
+                        requested_model, _resolve_key_label(user_api_key_dict), call_type, data):
                     _denied = False
                     data["disable_fallbacks"] = True
             if _denied:
@@ -17272,7 +17278,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-591d2e928274
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18352,7 +18358,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-591d2e928274
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18695,7 +18701,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-591d2e928274
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19091,7 +19097,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-591d2e928274
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

@@ -2661,12 +2661,13 @@ contracts:
   - id: dgx.litellm.infra2001-live.v1
     kind: allowlist
     value: infra-2001-live
-    anchor: 'def _infra2001_live_allowed(requested, key_label, call_type):'
+    anchor: 'def _infra2001_live_allowed(requested, key_label, call_type, data):'
     role: provider
     files:
       - k8s/manifest.yaml
     status: active
     note: >-
       INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
-      `gpt-live-1-codex` con call_type `arealtime_calls`; no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
+      `gpt-live-1-codex` por la llamada (`arealtime_calls`) y el observador interno que la mide
+      (`_arealtime` con id de llamada y sin websocket de cliente); no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
       Se retira al acabar la prueba de INFRA-2001 (key, item de 1Password y excepcion).
