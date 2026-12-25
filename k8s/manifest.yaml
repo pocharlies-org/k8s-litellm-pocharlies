@@ -6713,7 +6713,8 @@ data:
                 )
                 for name in ("api_base", "base_url"):
                     api_base = value.get(name)
-                    if resolve_server_id(model, api_base):
+                    # sin base no hay backend: no se paga urlparse+regex por cada nodo del payload
+                    if api_base and resolve_server_id(model, api_base):
                         return model, api_base
                 for nested in value.values():
                     if isinstance(nested, (dict, list, tuple)):
@@ -6754,6 +6755,10 @@ data:
                 api_base=api_base,
             )
 
+        _update_usage_from_response(tracking_id, response_obj, force_flush=force_flush)
+        return tracking_id
+
+    def _update_usage_from_response(tracking_id, response_obj, *, force_flush=False):
         prompt_tokens, completion_tokens = usage_from_response(response_obj)
         if prompt_tokens is not None or completion_tokens is not None:
             request_tracker.update_usage(
@@ -6763,7 +6768,6 @@ data:
                 force_flush=force_flush,
                 cached_tokens=cached_from_response(response_obj),
             )
-        return tracking_id
 
     def _track_end_from_payload(payload, source, *, model=None):
         for tracking_id in _tracking_id_candidates(payload):
@@ -10476,12 +10480,18 @@ data:
             # sella al recibirlo, ANTES de pedir el siguiente: es entonces cuando
             # el wrapper aun no ha dado el stream por cerrado.
             _probe_done = False
+            # INFRA-1988: request_data lleva los mensajes enteros; buscar en él el id y el backend
+            # en cada chunk paraba el bucle. Una vez por stream, como _track_live_chunk.
+            _tid, _buscado = None, False
             try:
                 async for chunk in response:
                     if not _probe_done:
                         _probe_done = _stamp_refusal_probe(request_data, chunk)
                     try:
-                        _tid = _update_tracking_from_payload(request_data, chunk)
+                        if not _buscado:
+                            _tid, _buscado = _update_tracking_from_payload(request_data, chunk), True
+                        elif _tid:
+                            _update_usage_from_response(_tid, chunk)
                         # DGX-1863: la estimacion por caracteres vive AQUI y no
                         # en el CustomStreamWrapper, porque este si es el unico
                         # punto que ve los chunks de TODOS los proveedores: el
@@ -17328,7 +17338,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cfa4a80011d9
+        config.k8s.e-dani.com/revision: config-a07ea1c5f626
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18409,7 +18419,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cfa4a80011d9
+        config.k8s.e-dani.com/revision: config-a07ea1c5f626
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18752,7 +18762,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cfa4a80011d9
+        config.k8s.e-dani.com/revision: config-a07ea1c5f626
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19149,7 +19159,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cfa4a80011d9
+        config.k8s.e-dani.com/revision: config-a07ea1c5f626
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
