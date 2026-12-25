@@ -328,7 +328,7 @@ def test_claude_readings_retry_once(pool):
 def test_an_image_request_rotates_like_codex_and_charges_the_serving_account(pool):
     """INFRA-2064: imagen con la misma lista y topes que Codex; 429 y cuota van a la cuenta que sirvio."""
     module, store = pool
-    callback = _module({'session_router': module}).proxy_handler_instance
+    callback = _module(store).proxy_handler_instance
     deps = [{'model_info': {'id': f'gpt-acct-{name}-image-2'}} for name in PROFILES]
 
     def image():
