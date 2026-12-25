@@ -102,6 +102,7 @@
 # refresca en background con último-bueno; Valkey y sidecar con timeout duro de
 # 0,1 s). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
+import gc
 import hashlib
 import json
 import logging
@@ -109,6 +110,8 @@ import math
 import os
 import random
 import re
+import sys
+import threading
 import time
 import uuid
 from functools import lru_cache
@@ -657,6 +660,106 @@ def _warn_throttled(key, mensaje):
         _warn_state[key] = (now, 0)
     else:
         _warn_state[key] = (prev[0], prev[1] + 1)
+
+
+# INFRA-1988: los «Valkey no responde» salen con la Valkey sana: el proceso del proxy se para y vencen los
+# plazos. El vigía mide cada pausa del bucle asyncio y dónde estaba. Solo mide: de la pila, fichero, línea y función.
+LOOP_BEAT_S = 0.1
+LOOP_STALL_S = 0.5
+LOOP_STACK_EVERY_S = 30.0
+LOOP_REPORT_EVERY_S = 60.0
+LOOP_OTHER_THREADS = 10
+# Cima de pila de un hilo que solo espera trabajo.
+_IDLE_TOPS = frozenset({("threading.py", "wait"), ("thread.py", "_worker"), ("queue.py", "get"),
+                        ("selectors.py", "select"), ("threading.py", "_wait_for_tstate_lock")})
+_loop_watch = None            # (hilo, Event de parada)
+_gc_pause = [0.0, 0.0]        # inicio de la recogida en curso, mayor pausa desde el último latido
+
+
+def _gc_timer(phase, _info):
+    if phase == "start":
+        _gc_pause[0] = time.perf_counter()
+    else:
+        _gc_pause[1] = max(_gc_pause[1], time.perf_counter() - _gc_pause[0])
+
+
+def _frames(frame, depth=12):
+    out = []
+    while frame is not None and len(out) < depth:
+        out.append(f"{frame.f_code.co_filename}:{frame.f_lineno} {frame.f_code.co_name}")
+        frame = frame.f_back
+    return " < ".join(out)
+
+
+def _stall_stacks(loop_ident):
+    """Pila del hilo del bucle y de hasta LOOP_OTHER_THREADS que no estén esperando trabajo."""
+    frames = sys._current_frames()
+    out = [f"bucle: {_frames(frames.pop(loop_ident, None))}"]
+    frames.pop(threading.get_ident(), None)
+    for frame in frames.values():
+        if len(out) > LOOP_OTHER_THREADS:
+            break
+        if (os.path.basename(frame.f_code.co_filename), frame.f_code.co_name) not in _IDLE_TOPS:
+            out.append(f"hilo: {_frames(frame)}")
+    return " || ".join(out)
+
+
+def _watch_loop(loop, loop_ident, stop):
+    """Hilo demonio. Cada LOOP_BEAT_S pide un latido al bucle; si tarda LOOP_STALL_S o más, lo cuenta con la
+    CPU que gastó el hilo del bucle (alta = Python ocupado; baja = espera de IO o de lock), el retraso del
+    propio vigía (alto = se paró el proceso entero) y la mayor pausa de GC."""
+    cpu_clock = time.pthread_getcpuclockid(loop_ident)
+    lags, next_stack = [], 0.0
+    report_at, report_cpu = time.monotonic() + LOOP_REPORT_EVERY_S, time.clock_gettime(cpu_clock)
+    while True:
+        slept = time.monotonic()
+        if stop.wait(LOOP_BEAT_S):
+            return
+        t0 = time.monotonic()
+        own_delay = t0 - slept - LOOP_BEAT_S
+        cpu0, _gc_pause[1] = time.clock_gettime(cpu_clock), 0.0
+        beat = threading.Event()
+        try:
+            loop.call_soon_threadsafe(beat.set)
+        except RuntimeError:  # bucle cerrado
+            return
+        stacks = None
+        if not beat.wait(LOOP_STALL_S):
+            own_delay = max(own_delay, time.monotonic() - t0 - LOOP_STALL_S)
+            if t0 >= next_stack:
+                next_stack = t0 + LOOP_STACK_EVERY_S
+                stacks = _stall_stacks(loop_ident)
+            while not beat.wait(LOOP_BEAT_S):
+                if stop.is_set() or loop.is_closed():
+                    return
+        now = time.monotonic()
+        lags.append(now - t0)
+        if lags[-1] >= LOOP_STALL_S:
+            log.warning("session_router: bucle parado %.2f s (cpu del hilo %.2f s, retraso del vigía %.2f s, "
+                        "GC máx %.2f s)", lags[-1], time.clock_gettime(cpu_clock) - cpu0, own_delay, _gc_pause[1])
+        if stacks:
+            log.warning("session_router: bucle parado, pilas: %s", stacks)
+        if now >= report_at:
+            lags.sort()
+            cpu = time.clock_gettime(cpu_clock)
+            log.warning("session_router: bucle en %.0f s: retraso máx %.3f s, p99 %.3f s, cpu del hilo %.1f s, "
+                        "%d hilos", LOOP_REPORT_EVERY_S, lags[-1], lags[int(len(lags) * 0.99)], cpu - report_cpu,
+                        threading.active_count())
+            lags, report_at, report_cpu = [], now + LOOP_REPORT_EVERY_S, cpu
+
+
+def vigilar_bucle():
+    """Arranca el vigía una vez. Lo llama el hook del proxy desde su bucle, nunca el import."""
+    global _loop_watch
+    if _loop_watch is not None and _loop_watch[0].is_alive():
+        return
+    if _gc_timer not in gc.callbacks:
+        gc.callbacks.append(_gc_timer)
+    stop = threading.Event()
+    thread = threading.Thread(target=_watch_loop, name="vigia-bucle", daemon=True,
+                              args=(asyncio.get_running_loop(), threading.get_ident(), stop))
+    thread.start()
+    _loop_watch = (thread, stop)
 
 
 def _is_uncensored(name):
