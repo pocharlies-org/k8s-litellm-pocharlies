@@ -619,7 +619,7 @@ data:
           id: qwen38-flash-next-tp2
           mode: chat
           backend: dgx1+dgx2
-          max_input_tokens: 500000
+          max_input_tokens: 262144
           max_output_tokens: 16384
           supports_function_calling: true
           supports_vision: true
@@ -846,7 +846,7 @@ data:
         id: qwen38-flash-next-uncensored-tp2
         mode: chat
         backend: dgx1+dgx2
-        max_input_tokens: 500000
+        max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
         supports_vision: true
