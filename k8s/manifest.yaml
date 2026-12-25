@@ -10248,8 +10248,8 @@ data:
             # data["model"] ya es el FINAL (tras session_router) y el hueco se apunta con el
             # _tracking_id que los hooks de exito, fin de stream y fallo usan para soltarlo. Y
             # ANTES del tracker a proposito: una peticion que espera turno no esta en vuelo, y la
-            # valvula del residente (session_router._inflight_resident) cuenta sus filas. Sin
-            # cabecera x-orca-mesa ni key de mesa no hace nada. Lleno => espera turno; agotada
+            # valvula del residente (session_router._inflight_resident) cuenta sus filas. Quien
+            # cuenta lo decide orca_limits.mesa_de (y `siempre`). Lleno => espera turno; agotada
             # la espera, 429 diciendo que tope la freno.
             if orca_limits is not None:
                 _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract, siempre=local_first_local)
@@ -16671,7 +16671,8 @@ data:
     #      sin key propia o `worker` para los workers que lanzan las mesas (van con `orca-atlantic`).
     #   3. sin las dos, la key del pod (`orca-atlantic`) es un chat de Dani o un subagente suyo: solo cuenta y
     #      espera en el tope de Alibaba, donde acaban al desviarse del local lleno (INFRA-1907).
-    #   Lo demás no es Orca (Paseo, Hermes…): ni cuenta ni espera, y sin I/O.
+    #   Lo demás no es Orca (Paseo, Hermes…): ni cuenta ni espera, y sin I/O, salvo por un `local-primero-*`
+    #   (INFRA-2074), que cuenta en local como un chat.
     # QUÉ TOPES: `orca_limites` de /api/model-routing/config (campo ADITIVO de
     #   dgx.model-routing.config.v2, saneado en session_router._sanitize_orca_limites):
     #     por_mesa      en vuelo de CADA mesa (`worker` no es mesa);
@@ -17467,7 +17468,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-89b16dbac5ee
+        config.k8s.e-dani.com/revision: config-c62f3bc74c21
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18549,7 +18550,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-89b16dbac5ee
+        config.k8s.e-dani.com/revision: config-c62f3bc74c21
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18892,7 +18893,7 @@ spec:
         litellm-proxy: "true"
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-89b16dbac5ee
+        config.k8s.e-dani.com/revision: config-c62f3bc74c21
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19289,7 +19290,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-89b16dbac5ee
+        config.k8s.e-dani.com/revision: config-c62f3bc74c21
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19890,7 +19891,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-89b16dbac5ee
+        config.k8s.e-dani.com/revision: config-c62f3bc74c21
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
