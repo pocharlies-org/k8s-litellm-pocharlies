@@ -271,12 +271,16 @@ def test_timeouts_del_camino_de_peticion_hasta_100ms(router_src):
     filters = {node.name: node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)}
     for name in ("claude_account_filter", "codex_account_filter"):
         assert "await _select_subscription(" in ast.get_source_segment(router_src, filters[name])
-    assert ast.get_source_segment(router_src, filters["codex_account_filter"]).count("CLAUDE_REDIS_TIMEOUT_SECONDS") == 1
+    assert "await _quota_mget(" in ast.get_source_segment(router_src, filters["codex_account_filter"])
     src_filtro = ast.get_source_segment(router_src, filters["_select_subscription"])
     assert src_filtro.count("CLAUDE_REDIS_TIMEOUT_SECONDS") == 2 and "REDIS_OP_TIMEOUT_SECONDS" not in src_filtro
     lecturas = next(n for n in ast.walk(tree)
                     if isinstance(n, ast.AsyncFunctionDef) and n.name == "_claude_readings")
-    assert "CLAUDE_REDIS_TIMEOUT_SECONDS" in ast.get_source_segment(router_src, lecturas)
+    assert "await _quota_mget(" in ast.get_source_segment(router_src, lecturas)
+    cuotas = next(n for n in tree.body
+                  if isinstance(n, ast.AsyncFunctionDef) and n.name == "_quota_mget")
+    assert "CLAUDE_REDIS_TIMEOUT_SECONDS" in ast.get_source_segment(router_src, cuotas)
+    assert "STICKY_WRITE_TIMEOUT_SECONDS" in ast.get_source_segment(router_src, cuotas)
     sticky_set = next(n for n in tree.body
                       if isinstance(n, ast.AsyncFunctionDef) and n.name == "_sticky_set")
     src_sticky_set = ast.get_source_segment(router_src, sticky_set)

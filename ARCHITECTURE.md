@@ -50,7 +50,9 @@ mayor margen semanal por hora, afinidad hasta el tope de 5 h o 7 d o un 429, sin
 se comprueban con la lectura más reciente de cabeceras o `chatgpt:usage:<perfil>` (sin borrar el enfriamiento del 429), no son una reserva de consumo; una lectura de más de 10 min
 (`CODEX_READING_STALE_SECONDS`) ya no aparca, porque una cuenta aparcada no recibe respuestas que la rehagan ni
 OpenAI avisa de un reset manual: la siguiente respuesta la rehace y un 429 la vuelve a aparcar. Por defecto solo personal;
-si ninguna es apta o falla la lectura de Valkey no se elige ninguna. La key `nova` queda fijada en código a
+si ninguna es apta no se elige ninguna. La lectura de cuotas (Claude y Codex) se
+reintenta con 2 s tras el plazo de 0,5 s (`_quota_mget`, DGX-2424); si Codex sigue sin lectura usa la última buena
+de esa key de menos de 60 s (`CODEX_LAST_READ_MAX_SECONDS`) y sin ella no elige ninguna. La key `nova` queda fijada en código a
 `personal` para los GPT de texto (`CODEX_CUENTAS_FIJAS`), diga lo que diga `codex_accounts` o `codex_accounts_by_key`;
 si `personal` no está disponible o pasa su salto, se queda sin cuenta y no salta a CloudBlue, speedo ni correo.
 Un 429 aparca la cuenta solo para la key que lo recibió (`chatgpt:park:<perfil>:<alias>`, INFRA-1795): `hindsight` 300 s,
@@ -109,6 +111,10 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
   `dgx.model-routing.config.v1/v2`, `dgx.litellm.active-requests.v1`, `dgx.hermes.profile-header.v1`, `dgx.litellm.virtual-key.*`,
   `litellm.reasoning-effort.v1`…): nunca renombrar, solo `.vN+1` con `Contract-Change:`.
 - **ArgoCD** `litellm`: repo `pocharlies-org/k8s-litellm-pocharlies`, path `k8s`, tronco **`main`**.
+
+**MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
+`glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
+`connect_timeout_seconds` de su `model_info` sin recortar la lectura.
 
 ## 3. Stack
 
