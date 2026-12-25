@@ -273,3 +273,53 @@ def test_nova_sin_personal_disponible_o_sin_cuota_falla_sin_saltar_de_cuenta(poo
     # sin el perfil personal (no disponible) tampoco cae en otra cuenta
     (tmp_path / PROFILES['personal']).unlink()
     assert pick(module, alias='nova') == []
+
+
+class ValkeyParada:
+    """Envuelve la FakeValkey: el primer `mget` de cada tanda sufre una parada del bucle asyncio."""
+
+    def __init__(self, store, stall):
+        self.store, self.stall, self.calls = store, stall, 0
+
+    async def mget(self, keys):
+        self.calls += 1
+        if self.calls == 1:
+            time.sleep(self.stall)  # bloquea el bucle: la respuesta ya no llega dentro del plazo
+            await asyncio.sleep(0.05)
+        return await self.store.mget(keys)
+
+    def __getattr__(self, name):
+        return getattr(self.store, name)
+
+
+def test_a_stalled_loop_does_not_leave_codex_without_account(pool):
+    module, store = pool
+    slow = ValkeyParada(store, 0.7)
+
+    async def client():
+        return slow
+
+    module.codex_redis = client
+    assert pick(module) == ['personal']
+    assert slow.calls >= 2
+
+
+def test_last_good_reading_covers_a_short_outage_only(pool):
+    module, store = pool
+    assert pick(module) == ['personal']
+    store.down = True
+    assert pick(module) == ['personal']
+    for alias in ('nova', 'opensky-mac'):
+        with pytest.raises(ConnectionError):
+            pick(module, alias=alias)
+    module.CODEX_LAST_READ_MAX_SECONDS = -1
+    with pytest.raises(ConnectionError):
+        pick(module)
+
+
+def test_claude_readings_retry_once(pool):
+    module, store = pool
+    store.data[f'{module.CLAUDE_QUOTA_PREFIX}:info'] = '{"a": 1}'
+    slow = ValkeyParada(store, 0.7)
+    assert asyncio.run(module._claude_readings(slow, ['info'])) == {'info': {'a': 1}}
+    assert slow.calls == 2
