@@ -42,7 +42,7 @@ def test_local_vllm_resident_declares_it_rejects_custom_tool_grammar(deployment_
     _, infos = deployment_hook
     for name in NO_GRAMMAR_BACKENDS:
         assert infos[name].get("supports_custom_tool_grammar") is False, name
-    # Infernix (qwen4-35b) sí admite `format: grammar`: no se declara false.
+    # `qwen4-35b` (Splash del MacBook) conserva la gramática: no se declara false.
     assert infos["qwen4-35b"].get("supports_custom_tool_grammar") is not False
 
 

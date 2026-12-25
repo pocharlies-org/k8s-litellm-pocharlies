@@ -1028,8 +1028,8 @@ data:
     # mlp_out de las 40 capas con esa fuerza, solo para esta peticion.
     # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
     # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
-    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): el alias censurado conserva su cache
-    # intacta y este paga el prefijo en cada peticion.
+    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): este alias paga el prefijo en cada
+    # peticion.
     # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
     # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
     # DGX-2319: sin fallback; con el motor caido da error visible (el sello nunca sale de casa).
@@ -4354,8 +4354,8 @@ data:
       # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
-      # OWU-165: si Qwen4 de dgx3 no responde, intenta Qwen3.8 local y después DeepSeek local.
-      # En llm-ds, los dos Services Qwen quedan sin endpoints y DeepSeek es el residente.
+      # OWU-165: si `qwen4-35b` (el MacBook) no responde, intenta Qwen3.8 local y después DeepSeek local.
+      # En llm-ds, el Service de Qwen3.8 queda sin endpoints y DeepSeek es el residente.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -7804,7 +7804,7 @@ data:
     # tal cual: quien lo pide sabe a que habla.
     SWAPPABLE_ALIASES = frozenset({
         "tooling", "high", "max",
-        # DGX-2066 (04-12): los dos nombres del motor de dgx3, arrastrados por THINKING_TIERS igual que
+        # DGX-2066 (04-12): los dos nombres de Qwen4, arrastrados por THINKING_TIERS igual que
         # `deepseek-v4-flash-0731`: `test_los_tres_tiers_son_swappable` exige que todo tier este aqui, o
         # `_apply_family_sampling` sale por el return temprano y le manda a Qwen4 el sampling de otra familia.
         # Consecuencia honesta: estos dos alias dejan de respetar el sampling del cliente y reciben
@@ -7890,9 +7890,9 @@ data:
         # Sin esta linea el default seria el del servidor, que segun la model
         # card es el xhigh de fabrica: pensar al maximo sin que nadie lo pida.
         "qwen38-flash-next": "low",
-        # DGX-2066 (04-12): los dos nombres del motor de dgx3, con el mismo default que su hermano de
+        # DGX-2066 (04-12): los dos nombres de Qwen4, con el mismo default que su hermano de
         # qwen38. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
-        # del SERVIDOR: el motor arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
+        # del SERVIDOR: el motor de dgx3 arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
         # presupuesto pensando (es exactamente el fallo que cazó el 25-08 con DeepSeek). Con `low` el censurado
         # y el abliterado piensan igual.
         "qwen4-35b": "low",
@@ -16490,7 +16490,7 @@ data:
     #     orca_total    en vuelo de todo Orca (mesas + workers);
     #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router), por alias pedido;
     #     modelos       {modelo_final: n}: en vuelo de Orca con ese modelo que SIRVE (DGX-2149), cualquier proveedor y
-    #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos.
+    #                   local incluido; los alias de un mismo backend (qwen38-flash-next y -uncensored) cuentan juntos.
     #                   Con la clave de un nombre que sigue al perfil (local-flash, local-flash-uncensored,
     #                   DGX-2501) frena solo a las peticiones que PIDEN ese nombre, sirva lo que sirva;
     #     proveedores  {proveedor: n}: en vuelo de Orca con ese proveedor del modelo final (SC-7607);
@@ -17263,7 +17263,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b4210ff910ac
+        config.k8s.e-dani.com/revision: config-76bcc29d4aa0
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18343,7 +18343,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b4210ff910ac
+        config.k8s.e-dani.com/revision: config-76bcc29d4aa0
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18686,7 +18686,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b4210ff910ac
+        config.k8s.e-dani.com/revision: config-76bcc29d4aa0
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19082,7 +19082,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b4210ff910ac
+        config.k8s.e-dani.com/revision: config-76bcc29d4aa0
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
