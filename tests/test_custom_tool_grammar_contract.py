@@ -29,6 +29,7 @@ def deployment_hook():
                   if isinstance(node, ast.AsyncFunctionDef)
                   and node.name == "async_pre_call_deployment_hook")
     namespace = {"_resample_on_fallback_hop": lambda kwargs: kwargs.get("resampled", False),
+                 "_bound_connect_timeout": lambda kwargs: False,
                  "_orvoz_deployment_denied": lambda kwargs: False}
     exec(compile(ast.Module(body=[method], type_ignores=[]), "<deployment hook>", "exec"), namespace)
     models = yaml.safe_load(config["config.yaml"])["model_list"]

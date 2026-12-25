@@ -37,6 +37,9 @@ docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELL
 # DGX-2319: Qwen4 censurado caido cae al residente local; el abliterado no usa fallback y falla visible.
 docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/qwen4_fallback_chain.py
+# INFRA-1991: con el Mac dormido la peticion a `glimmer-1.5MBPRO` falla pronto; un turno lento no se corta.
+docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
+  /repo/tests/integration/mac_splash_connect_timeout.py
 # INFRA-1990: rutas Realtime del proxy de esta imagen contra un OpenAI falso. Sin red: no puede gastar.
 docker run --rm --network none -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e MODEL_ROUTING_CONFIG_STREAM=off \
   --entrypoint python "$IMAGE" /repo/tests/integration/realtime_gate.py
