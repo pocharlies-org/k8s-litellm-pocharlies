@@ -9526,8 +9526,8 @@ data:
         return True
 
     def _stamp_orca_mesa(data, mesa) -> bool:
-        """Sella spend_logs_metadata.orca_mesa: de qué mesa (bot) de Orca es la petición, o `worker`,
-        según orca_limits.mesa_de. Sin mesa (no es de Orca) no se escribe nada. True si sello."""
+        """Sella spend_logs_metadata.orca_mesa: la mesa (bot) de Orca, `worker` o `(chat)`, según
+        orca_limits.mesa_de. Sin mesa (no es de Orca) no se escribe nada. True si sello."""
         if not mesa or not isinstance(data, dict):
             return False
         _mvar = "litellm_metadata" if "litellm_metadata" in data else "metadata"
@@ -14860,7 +14860,7 @@ data:
                     # Título del chat de Orca/Paseo (x-claude-session-title, DGX-2282):
                     # etiqueta normalizada del cliente, nunca recorte del prompt.
                     "session_title": " ".join(str(session_title).split())[:120] if session_title else None,
-                    # Mesa (bot) de Orca o `worker` (DGX-2521); None = no es de Orca.
+                    # Mesa (bot) de Orca, `worker` o `(chat)` (DGX-2521); None = no es de Orca.
                     "orca_mesa": str(orca_mesa) if orca_mesa else None,
                     # DGX-2520: el User-Agent del cliente, para que el panel sepa
                     # que harness hace la peticion. None = sin cabecera.
@@ -17322,7 +17322,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f4bfefe45be
+        config.k8s.e-dani.com/revision: config-de7075556b8e
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18403,7 +18403,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8f4bfefe45be
+        config.k8s.e-dani.com/revision: config-de7075556b8e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18746,7 +18746,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f4bfefe45be
+        config.k8s.e-dani.com/revision: config-de7075556b8e
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19143,7 +19143,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8f4bfefe45be
+        config.k8s.e-dani.com/revision: config-de7075556b8e
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
