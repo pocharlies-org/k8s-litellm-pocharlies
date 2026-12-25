@@ -43,6 +43,9 @@ docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELL
 # INFRA-1990: rutas Realtime del proxy de esta imagen contra un OpenAI falso. Sin red: no puede gastar.
 docker run --rm --network none -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e MODEL_ROUTING_CONFIG_STREAM=off \
   --entrypoint python "$IMAGE" /repo/tests/integration/realtime_gate.py
+# INFRA-2005: una llamada GPT-Live entera (cliente y observador) con la key temporal, contra un ChatGPT falso.
+docker run --rm --network none -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e MODEL_ROUTING_CONFIG_STREAM=off \
+  --entrypoint python "$IMAGE" /repo/tests/integration/live_call_gate.py
 # SC-7587: topes de concurrencia de Orca contra la Valkey REAL: los Lua a la vez en dos replicas,
 # el aviso por pub/sub entre ellas, la caducidad de un pod muerto y la renovacion.
 docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
