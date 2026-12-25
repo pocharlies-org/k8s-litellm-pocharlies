@@ -17738,7 +17738,8 @@ spec:
           #
           # La suma global la hace el sidecar por HTTP entre replicas
           # (active_requests_api.py), no el sistema de ficheros.
-          emptyDir: {}
+          # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }
 ---
 apiVersion: v1
 kind: Service
@@ -19056,7 +19057,8 @@ spec:
           optional: true
           defaultMode: 256
       - name: tracking
-        emptyDir: {}
+        # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
+        emptyDir: { medium: Memory, sizeLimit: 64Mi }
 ---
 apiVersion: apps/v1
 kind: Deployment
