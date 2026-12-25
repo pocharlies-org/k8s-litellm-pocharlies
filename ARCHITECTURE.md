@@ -121,7 +121,7 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 **MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
 `glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
 `connect_timeout_seconds` de su `model_info` sin recortar la lectura. `qwen4-35b` es su Qwen4 en el Splash del 8704
-(INFRA-2030): mismo corte, y con el Mac dormido cae a `qwen38-flash-next` y luego a `deepseek-v41-flash`.
+(INFRA-2030): mismo corte, sin fallback: con el Mac dormido da error (INFRA-2040).
 
 ## 3. Stack
 
