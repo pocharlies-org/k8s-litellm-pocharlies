@@ -35,7 +35,8 @@ cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `mod
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, la key `orca-atlantic` es un chat de Dani o un subagente
-suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. Concesiones caducables en
+suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
+Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
 reintenta; solo tras 30 s seguidos sin respuesta pasa sin tope (INFRA-1905).

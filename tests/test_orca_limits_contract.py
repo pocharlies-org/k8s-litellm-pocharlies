@@ -313,6 +313,13 @@ def test_alibaba_tiene_otro_tope_en_horas_de_descuento(monkeypatch, hora, descue
         assert bool(solo) is (maximo == descuento)
 
 
+def test_la_voz_de_jarvis_no_hace_cola():
+    pod = _pod([None], {})
+    topes = {"por_mesa": 1, "orca_total": 1, "proveedores": {"local": 1, "alibaba": 1}}
+    assert pod._dimensiones(topes, "jarvis", "m", "local") == []
+    assert pod._dimensiones(topes, "cto", "m", "local")
+
+
 def test_los_chats_de_dani_solo_cuentan_en_el_tope_de_alibaba():
     """INFRA-1907: sus subagentes piden local-flash y, con el local lleno, van a Alibaba."""
     async def run():
