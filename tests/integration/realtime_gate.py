@@ -63,33 +63,39 @@ async def upstream(ws):
                 "type": "server_error", "code": "boom", "message": "fake provider failure"}}))
 
 
-def start_proxy(workdir: Path, allowed: str):
+def launch_proxy(workdir: Path, model: dict, port: int, extra_env: dict):
+    """Arranca el proxy de la imagen con el hook del manifiesto y un solo modelo; lo comparte live_call_gate.py."""
     for name, content in manifest_data().items():
         if name.endswith(".py"):
             (workdir / name).write_text(content)
     (workdir / "test_auth.py").write_text(AUTH)
-    model = entry()
-    model["litellm_params"]["api_base"] = f"http://127.0.0.1:{UPSTREAM}"
     (workdir / "config.yaml").write_text(yaml.safe_dump({
         "model_list": [model],
         "litellm_settings": {"callbacks": ["litellm_strip_params.proxy_handler_instance"]},
         "general_settings": {"master_key": "sk-test-master", "custom_auth": "test_auth.user_api_key_auth"},
     }))
-    env = dict(os.environ, OPENAI_REALTIME_API_KEY="sk-fake", LITELLM_REALTIME_ALLOWED_KEYS=allowed,
-               LITELLM_CHATGPT_ALLOWED_KEYS="hermes", PYTHONPATH=str(workdir),
-               LITELLM_LOCAL_MODEL_COST_MAP="True")
-    proc = subprocess.Popen(
-        ["litellm", "--config", "config.yaml", "--port", str(PROXY)], cwd=workdir, env=env)
+    env = dict(os.environ, **extra_env, LITELLM_LOCAL_MODEL_COST_MAP="True",
+               PYTHONPATH=os.pathsep.join([str(workdir), os.environ.get("PYTHONPATH", "")]))
+    command = os.environ.get("LITELLM_COMMAND", "litellm").split()
+    proc = subprocess.Popen([*command, "--config", "config.yaml", "--port", str(port)], cwd=workdir, env=env)
     for _ in range(120):
         assert proc.poll() is None, "el proxy no arranca"
         try:
-            if httpx.get(f"http://127.0.0.1:{PROXY}/health/liveliness", timeout=2).status_code == 200:
+            if httpx.get(f"http://127.0.0.1:{port}/health/liveliness", timeout=2).status_code == 200:
                 return proc
         except httpx.HTTPError:
             pass
         time.sleep(1)
     proc.kill()
     raise AssertionError("el proxy no contesta")
+
+
+def start_proxy(workdir: Path, allowed: str):
+    model = entry()
+    model["litellm_params"]["api_base"] = f"http://127.0.0.1:{UPSTREAM}"
+    return launch_proxy(workdir, model, PROXY, {
+        "OPENAI_REALTIME_API_KEY": "sk-fake", "LITELLM_REALTIME_ALLOWED_KEYS": allowed,
+        "LITELLM_CHATGPT_ALLOWED_KEYS": "hermes"})
 
 
 async def session(key):

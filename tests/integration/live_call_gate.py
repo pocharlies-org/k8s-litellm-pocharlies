@@ -7,7 +7,6 @@ otra puerta. Sin red ni coste: el proveedor es local.
 import asyncio
 import base64
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -20,20 +19,12 @@ import uvicorn
 import websockets
 import yaml
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from realtime_gate import launch_proxy, manifest_data
 
-REPO = Path(os.environ.get("REPO", "."))
 MODEL = "gpt-live-1-codex"
 KEY = "infra-2001-live"
 DENIED = "may not request the ChatGPT account aliases"
 PROXY, UPSTREAM = 4113, 4114
-
-AUTH = """
-from litellm.proxy._types import UserAPIKeyAuth
-
-async def user_api_key_auth(request, api_key):
-    alias = api_key.removeprefix("Bearer ").removeprefix("sk-")
-    return UserAPIKeyAuth(api_key=api_key, key_alias=alias, models=[])
-"""
 
 upstream_seen: list[str] = []
 fake = FastAPI()
@@ -60,13 +51,6 @@ async def sideband(websocket: WebSocket, path: str):
         pass
 
 
-def manifest_data():
-    return next(
-        d for d in yaml.safe_load_all((REPO / "k8s/manifest.yaml").read_text())
-        if d and d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "litellm-config"
-    )["data"]
-
-
 def fake_token():
     def part(obj):
         return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
@@ -76,10 +60,6 @@ def fake_token():
 
 
 def start_proxy(workdir: Path):
-    for name, content in manifest_data().items():
-        if name.endswith(".py"):
-            (workdir / name).write_text(content)
-    (workdir / "test_auth.py").write_text(AUTH)
     token = fake_token()
     (workdir / "auth.json").write_text(json.dumps({
         "access_token": token, "id_token": token, "refresh_token": "fake",
@@ -87,28 +67,9 @@ def start_proxy(workdir: Path):
     config = yaml.safe_load(manifest_data()["config.yaml"])
     model = next(m for m in config["model_list"] if m["model_name"] == MODEL)
     model["litellm_params"]["api_base"] = f"http://127.0.0.1:{UPSTREAM}"
-    (workdir / "config.yaml").write_text(yaml.safe_dump({
-        "model_list": [model],
-        "litellm_settings": {"callbacks": ["litellm_strip_params.proxy_handler_instance"]},
-        "general_settings": {"master_key": "sk-test-master", "custom_auth": "test_auth.user_api_key_auth"},
-    }))
-    env = dict(os.environ, CHATGPT_TOKEN_DIR=str(workdir), CHATGPT_AUTH_FILE="auth.json",
-               LITELLM_CHATGPT_ALLOWED_KEYS="hermes", PYTHONPATH=os.pathsep.join(
-                   [str(workdir), os.environ.get("PYTHONPATH", "")]),
-               LITELLM_LOCAL_MODEL_COST_MAP="True")
-    command = os.environ.get("LITELLM_COMMAND", "litellm").split()
-    proc = subprocess.Popen(
-        [*command, "--config", "config.yaml", "--port", str(PROXY)], cwd=workdir, env=env)
-    for _ in range(120):
-        assert proc.poll() is None, "el proxy no arranca"
-        try:
-            if httpx.get(f"http://127.0.0.1:{PROXY}/health/liveliness", timeout=2).status_code == 200:
-                return proc
-        except httpx.HTTPError:
-            pass
-        time.sleep(1)
-    proc.kill()
-    raise AssertionError("el proxy no contesta")
+    return launch_proxy(workdir, model, PROXY, {
+        "CHATGPT_TOKEN_DIR": str(workdir), "CHATGPT_AUTH_FILE": "auth.json",
+        "LITELLM_CHATGPT_ALLOWED_KEYS": "hermes"})
 
 
 def call(key, model=MODEL):
