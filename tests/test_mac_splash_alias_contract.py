@@ -69,3 +69,11 @@ def test_el_resto_de_destinos_no_se_toca():
     kwargs = {"model_info": {"mode": "chat"}, "timeout": 600}
     assert _bound(kwargs) is False
     assert kwargs["timeout"] == 600
+
+
+def test_todo_corte_de_conexion_configurado_es_un_numero_positivo():
+    """El hook hace float() en cada llamada: un valor no numerico en el ConfigMap tumbaria ese destino."""
+    for entrada in _config()["model_list"]:
+        connect = (entrada.get("model_info") or {}).get("connect_timeout_seconds")
+        if connect is not None:
+            assert type(connect) in (int, float) and connect > 0, entrada["model_name"]
