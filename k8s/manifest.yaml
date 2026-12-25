@@ -5116,6 +5116,14 @@ data:
             "allowed": sorted(CHATGPT_ALLOWED_KEY_ALIASES),
         }
 
+    def _infra2001_live_allowed(requested, key_label, call_type):
+        """INFRA-2005 (temporal): la key exclusiva de la sesion de voz INFRA-2001 llega SOLO a
+        GPT-Live por /v1/realtime/calls (suscripcion ChatGPT, sin OpenRouter), sin entrar en la
+        lista general de `gpt-*`. Se retira al borrar la key."""
+        # CONTRACT: dgx.litellm.infra2001-live.v1
+        return (requested == "gpt-live-1-codex" and key_label == "infra-2001-live"
+                and call_type == "arealtime_calls")
+
     # INFRA-1990: la Realtime API es de PAGO, no la suscripcion ChatGPT, aunque el alias empiece
     # por `gpt-`: no hereda LITELLM_CHATGPT_ALLOWED_KEYS. Por prefijo, para que un alias futuro
     # nazca cerrado. Solo el websocket /v1/realtime: client_secrets y calls no pasan.
@@ -9750,6 +9758,10 @@ data:
                 _denied, _detail = _chatgpt_access_denied(
                     requested_model, _resolve_key_label(user_api_key_dict)
                 )
+                if _denied and _infra2001_live_allowed(
+                        requested_model, _resolve_key_label(user_api_key_dict), call_type):
+                    _denied = False
+                    data["disable_fallbacks"] = True
             if _denied:
                 router_log.warning(
                     "chatgpt/realtime: key %r pidio %r y no esta en la lista",
@@ -17155,7 +17167,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41f458aaf8be
+        config.k8s.e-dani.com/revision: config-754069b57f2a
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18235,7 +18247,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41f458aaf8be
+        config.k8s.e-dani.com/revision: config-754069b57f2a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18578,7 +18590,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41f458aaf8be
+        config.k8s.e-dani.com/revision: config-754069b57f2a
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18974,7 +18986,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41f458aaf8be
+        config.k8s.e-dani.com/revision: config-754069b57f2a
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
