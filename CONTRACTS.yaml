@@ -1159,6 +1159,10 @@ contracts:
       (own bot key or x-orca-mesa); null when it is not Orca. Same value as
       spend_logs_metadata.orca_mesa (dgx.litellm.spendlogs-orca-mesa.v1). The panel filters
       requests by bot with it. Pinned by tests/test_active_request_orca_mesa_contract.py.
+      Since 2026-12-25 (DGX-2520) each row also carries the additive `user_agent`: the client's
+      User-Agent header, whitespace collapsed and capped at 160, null when the request has
+      none. The dgx-infra panel reads the harness (Claude CLI, Codex, DeepSeek harness,
+      OpenCode) from its prefix. Pinned by tests/test_active_request_user_agent_contract.py.
       Since 2026-10-05 no field or value changed: the body walk that feeds
       `prompt_tokens_estimate` (prompt_chars in active_request_tracking.py,
       mirrored in session_router._estimate_prompt_tokens) skipped a node whose
