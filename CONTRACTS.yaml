@@ -1311,6 +1311,8 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
+      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
+      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
       cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
