@@ -1154,6 +1154,11 @@ contracts:
       spend_logs_metadata.session_title, served on the live row so the /vivo and
       /inferencia panels paint it next to the key and model. Pinned by
       tests/test_active_request_session_title_contract.py.
+      Since 2026-12-25 (DGX-2521) each row also carries the additive `orca_mesa`: the Orca
+      desk (bot) the request belongs to, or `worker`, as orca_limits.mesa_de resolves it
+      (own bot key or x-orca-mesa); null when it is not Orca. Same value as
+      spend_logs_metadata.orca_mesa (dgx.litellm.spendlogs-orca-mesa.v1). The panel filters
+      requests by bot with it. Pinned by tests/test_active_request_orca_mesa_contract.py.
       Since 2026-10-05 no field or value changed: the body walk that feeds
       `prompt_tokens_estimate` (prompt_chars in active_request_tracking.py,
       mirrored in session_router._estimate_prompt_tokens) skipped a node whose
@@ -1529,6 +1534,20 @@ contracts:
       titulos del x86 no conoce el sid -- sesiones cuyo transcript vive en otra
       maquina). Aditivo. Pinned by
       tests/test_spendlogs_session_title_contract.py.
+  - id: dgx.litellm.spendlogs-orca-mesa.v1
+    # Clave que el hook escribe en spend_logs_metadata de LiteLLM_SpendLogs y que lee por SQL
+    # el panel (filtro por bot de Orca en Peticiones).
+    kind: schema
+    value: orca_mesa
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      2026-12-25 (DGX-2521). El pre-call hook de strip_params sella spend_logs_metadata.orca_mesa =
+      orca_limits.mesa_de(data, key_alias): la mesa (key propia del bot o cabecera x-orca-mesa,
+      dgx.orca.mesa-header.v1) o `worker`; sin ser de Orca no se escribe nada. Consumido por
+      dgx-infra services/dashboard. Aditivo. Pinned by tests/test_active_request_orca_mesa_contract.py.
   - id: dgx.litellm.spendlogs-fallback-motivo.v1
     # Cuatro claves que el hook escribe juntas en spend_logs_metadata de
     # LiteLLM_SpendLogs cuando el Router salta de grupo, y que lee el endpoint
