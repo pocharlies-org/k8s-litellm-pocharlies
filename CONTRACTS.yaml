@@ -462,6 +462,9 @@ contracts:
       (`litellm-valkey-ovh`, misma afinidad que `litellm-ovh`); la clave no se
       comparte entre celdas. Valor, Service y puerto no cambian. El minimo de
       orders se calcula solo entre declarados, por eso el -k1 declara 1.
+      ADITIVO (INFRA-2046, 2026-12-25): hay una tercera celda, `litellm-reserva` (una copia por master, solo
+      reserva detras del nginx `litellm-failover`), con el mismo ConfigMap, las mismas puertas por alias de key y la
+      misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config
