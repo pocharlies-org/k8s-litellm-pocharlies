@@ -144,10 +144,17 @@ def test_ac1_el_volumen_tracking_es_empty_dir_y_no_queda_rastro_del_nodo():
     assert "hostPath" not in raw
     assert "dgx-tracking" not in raw
 
-    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
-    volumes = {v["name"]: v for v in deployment["spec"]["template"]["spec"]["volumes"]}
-    assert volumes["tracking"] == {"name": "tracking", "emptyDir": {}}
+    # INFRA-1988: en RAM en todos los que lo montan; en disco, escribirlo paraba el bucle del proxy.
+    tracking = {
+        d["metadata"]["name"]: v
+        for d in _docs() if d.get("kind") == "Deployment"
+        for v in d["spec"]["template"]["spec"].get("volumes", []) if v["name"] == "tracking"
+    }
+    assert set(tracking) == {"litellm", "litellm-ovh"}
+    for volume in tracking.values():
+        assert volume == {"name": "tracking", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
 
+    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
     containers = {c["name"]: c for c in deployment["spec"]["template"]["spec"]["containers"]}
     litellm_mounts = {m["name"]: m for m in containers["litellm"]["volumeMounts"]}
     sidecar_mounts = {m["name"]: m for m in containers["active-requests-api"]["volumeMounts"]}
@@ -694,6 +701,10 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
         for row in shape_new.get("active") or []:
             assert "session_title" in row, "falta session_title en la fila"
             row.pop("session_title")
+        # Y para `user_agent` (25-12, DGX-2520): el User-Agent del cliente, del que el panel saca el harness. ADITIVA.
+        for row in shape_new.get("active") or []:
+            assert "user_agent" in row, "falta user_agent en la fila"
+            row.pop("user_agent")
         assert _shape(body_old) == shape_new, (
             f"la forma cambio:\nantes: {json.dumps(_shape(body_old))}\n"
             f"ahora: {json.dumps(shape_new)}"

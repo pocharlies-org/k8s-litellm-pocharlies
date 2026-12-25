@@ -9488,6 +9488,28 @@ data:
                 continue
         return None
 
+    def _user_agent_header(data):
+        """El User-Agent del cliente, o None (DGX-2520). Mismas tres fuentes que
+        _hermes_profile. Solo etiqueta la fila en vuelo; fail-open: nunca lanza."""
+        try:
+            sources = [
+                data.get("headers"),
+                (data.get("metadata") or {}).get("headers"),
+                (data.get("litellm_metadata") or {}).get("headers"),
+            ]
+        except AttributeError:
+            return None
+        for source in sources:
+            if not isinstance(source, dict):
+                continue
+            try:
+                for key, value in source.items():
+                    if isinstance(key, str) and key.lower() == "user-agent" and value:
+                        return str(value)
+            except (AttributeError, TypeError):
+                continue
+        return None
+
     def _stamp_session_title(data, titulo) -> bool:
         """Sella spend_logs_metadata.session_title: la etiqueta que el cliente mandó
         por cabecera, para el HISTÓRICO — el índice de títulos del x86 no ve las
@@ -10277,6 +10299,8 @@ data:
                     claude_class=session_router._claude_class(data) if session_router is not None else None,
                     # Título del chat de Orca/Paseo en la fila en vivo (DGX-2282).
                     session_title=_session_title_header(data),
+                    # Que harness pide (DGX-2520): el panel lo clasifica.
+                    user_agent=_user_agent_header(data),
                     priority=(data.get("extra_body") or {}).get("priority") if isinstance(data.get("extra_body"), dict) else None,
                 )
             except Exception as e:
@@ -14781,6 +14805,7 @@ data:
             profile: Any = None,
             claude_class: Any = None,
             session_title: Any = None,
+            user_agent: Any = None,
             priority: Any = None,
         ) -> Dict[str, Any]:
             now = self.clock()
@@ -14814,6 +14839,9 @@ data:
                     # Título del chat de Orca/Paseo (x-claude-session-title, DGX-2282):
                     # etiqueta normalizada del cliente, nunca recorte del prompt.
                     "session_title": " ".join(str(session_title).split())[:120] if session_title else None,
+                    # DGX-2520: el User-Agent del cliente, para que el panel sepa
+                    # que harness hace la peticion. None = sin cabecera.
+                    "user_agent": " ".join(str(user_agent).split())[:160] if user_agent else None,
                     # Prioridad de vLLM que apply_priority sello en extra_body
                     # (DGX-589): el panel ordena con ella la cola estimada del
                     # motor. None = sin prioridad (0) o destino que no es el
@@ -15525,6 +15553,7 @@ data:
                     "profile": raw.get("profile"),
                     "claude_class": raw.get("claude_class"),
                     "session_title": raw.get("session_title"),
+                    "user_agent": raw.get("user_agent"),
                     "priority": raw.get("priority"),
                     "prompt_tokens": raw.get("prompt_tokens"),
                     "prompt_tokens_estimate": raw.get("prompt_tokens_estimate"),
@@ -17269,7 +17298,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-fdb4a619e4e2
+        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17744,7 +17773,8 @@ spec:
           #
           # La suma global la hace el sidecar por HTTP entre replicas
           # (active_requests_api.py), no el sistema de ficheros.
-          emptyDir: {}
+          # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }
 ---
 apiVersion: v1
 kind: Service
@@ -18349,7 +18379,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-fdb4a619e4e2
+        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18692,7 +18722,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-fdb4a619e4e2
+        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19062,7 +19092,8 @@ spec:
           optional: true
           defaultMode: 256
       - name: tracking
-        emptyDir: {}
+        # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
+        emptyDir: { medium: Memory, sizeLimit: 64Mi }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -19088,7 +19119,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-fdb4a619e4e2
+        config.k8s.e-dani.com/revision: config-23d9e4cf82aa
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
