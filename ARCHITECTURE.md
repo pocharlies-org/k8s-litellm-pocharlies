@@ -22,7 +22,7 @@ cuando INFRA-1754 las etiquete, el reparto deja de cruzar la WAN sin tocar nada 
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
-Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
+Los clientes del router (Claude CLI del x86, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
 
 **Bots de Orca** (DGX-2093): cada bot pide con su key (alias = nombre del bot) y los casos y agentes sueltos con
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
@@ -108,7 +108,7 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 - **Depende de** — `k8s-ai-pocharlies` (modelos vLLM locales en `llm`, pools `tooling`…), Alibaba (tres cuentas del Token Plan, afinidad por
   sesión), OpenRouter y otros proveedores de pago, Postgres compartido, `gpu-arbiter-state` (admisión por compute mode),
   Langfuse (callbacks), 1Password/ExternalSecrets.
-- **Dependen de él** — todo el estate: sesiones de la compañía (router local de Claude), Hermes, document-intake, auto-reply,
+- **Dependen de él** — todo el estate: sesiones de la compañía (router local de Claude), document-intake, auto-reply,
   dashboards. **`CONTRACTS.yaml`** publica ~23 contratos (`dgx.claude.class-header.v1`, `dgx.session-router.*`,
   `dgx.model-routing.config.v1/v2`, `dgx.litellm.active-requests.v1`, `dgx.hermes.profile-header.v1`, `dgx.litellm.virtual-key.*`,
   `litellm.reasoning-effort.v1`…): nunca renombrar, solo `.vN+1` con `Contract-Change:`.
@@ -133,13 +133,13 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 | concepto | pieza canónica | ruta | quién la usa |
 |---|---|---|---|
 | Lista de modelos | bloque `model_name:` | `k8s/manifest.yaml` (**citar, no copiar**) | todo el estate |
-| Contratos del router | registry | `CONTRACTS.yaml` | session-router, Hermes, dashboard |
+| Contratos del router | registry | `CONTRACTS.yaml` | session-router, dashboard |
 | Afinidad Alibaba por cuenta | `tests/integration/alibaba_account_affinity_router.py` | ídem | CI |
 | **Selector de cuenta Alibaba** (UNA fórmula; la época de ventana = TTL del pin entra en el hash, DGX-639) | `session_router.preferred_account` + el seam `draw_account(accounts)`/`warm_config()` | `dev/session_router.py` = embed de `litellm-config` (`tests/test_session_router_dev_copy_contract.py` los iguala; manda el manifiesto) | chat sin sid (`alibaba_account_filter`) y `plan-gateway`: nadie define otra fórmula (`tests/test_plan_gateway_contract.py`, test AST) |
 | Gateway de media del plan | `plan_gateway.py` | `k8s/manifest.yaml`, ConfigMap `plan-gateway-config` (inline, sin copia en `dev/`) | Studio, omnivoice |
 | Compatibilidad Anthropic | `doc/anthropic-compat.md` | ídem | Claude CLI |
 | Cuota de la cuenta ChatGPT (última lectura de las cabeceras `x-codex-*`, DGX-1078) | `chatgpt_quota.py` (callback CustomLogger) + clave Valkey `chatgpt:quota` en `litellm-valkey`, TTL 8 d (`dgx.litellm.chatgpt-quota.v1`) | `k8s/manifest.yaml`, ConfigMap `litellm-config` (inline, sin copia en `dev/`) | dashboard de dgx-infra (`/api/chatgpt/quota`, `codex_quota` de `/api/activity`, /cuentas) |
-| Puertas al proxy por lane (alias del Service `litellm`, mismo selector y puerto; Hermes pinta una fila por host) | Services `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` (DGX-1053, `dgx.litellm.service-alias.chatgpt.v1`) | `k8s/manifest.yaml` | Hermes (`extraProviders`) |
+| Puertas al proxy por lane (alias del Service `litellm`, mismo selector y puerto) | Services `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` (DGX-1053, `dgx.litellm.service-alias.chatgpt.v1`) | `k8s/manifest.yaml` | Hermes (`extraProviders`) |
 
 ## 5. Cómo se construye aquí
 
