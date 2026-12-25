@@ -340,7 +340,7 @@ def test_los_chats_de_dani_solo_cuentan_en_el_tope_de_alibaba():
 
 def test_cuenta_por_modelo_final_compartido_entre_alias():
     """DGX-2149: `modelos` indexa por el modelo que SIRVE, así que los alias de un mismo backend
-    (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) comparten el hueco; otro backend entra."""
+    comparten el hueco; otro backend entra."""
     async def run():
         box = _valkey()
         pod = _pod(box, {"modelos": {"qwen4-35b-a3b": 1}})

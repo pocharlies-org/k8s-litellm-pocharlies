@@ -585,6 +585,12 @@ contracts:
       abliterated alias has a fallback edge, `qwen4-35b-uncensored` included: its
       engine down gives a visible error. A dashboard that shows "degradable" per
       alias must read `fallbacks`, not infer it from the name.
+      2026-12-25 (INFRA-2030, Dani): `qwen4-35b` is now served by Splash on
+      Dani's MacBook (`pocharlies/Qwen4-35B-A3B-NVFP4-MLX`, id
+      `qwen4-35b-macbook`, backend `mac-casa`, `max_parallel_requests` 4 per pod);
+      same name, same keys, same fallbacks (`qwen38-flash-next`, then
+      `deepseek-v41-flash`). `qwen4-35b-uncensored` stays on the dgx3 engine, so
+      the two aliases no longer share a server.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -630,7 +636,7 @@ contracts:
       litellm_params.model del primer deployment del alias, sin prefijo de
       proveedor (openai/qwen4-35b-a3b -> qwen4-35b-a3b), mismo despliegue que
       mira proveedores (get_model_list). Asi los alias de un mismo backend
-      (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b; qwen38-flash-next y
+      (qwen38-flash-next y
       qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Claves
       [a-z0-9._-] con entero > 0; otra clave, un bool, un negativo, un float o
       basura = sin tope; ausente = sin tope. Lo sanea
@@ -638,6 +644,11 @@ contracts:
       orca_limits.modelo_final_de sobre la misma dimension caducable de
       Valkey (orca-limites:final:<modelo_final>). Sin .vN+1: aditivo. Productor:
       dgx-infra (panel). Pinned by tests/test_orca_limits_contract.py.
+      2026-12-25 (INFRA-2030): `qwen4-35b` sale a un host fuera del cluster
+      (Splash del MacBook). Su modelo final es `pocharlies/Qwen4-35B-A3B-NVFP4-MLX`,
+      que no cabe en las claves [a-z0-9._-]: un tope `qwen4-35b-a3b` ya solo cubre
+      `qwen4-35b-uncensored`, y su proveedor no resuelve (no cuenta en
+      `proveedores.local`).
       2026-12-22 (DGX-2443, Dani): campo ADITIVO orca_limites.alibaba_descuento
       = n: sustituye a proveedores.alibaba de 14:00 a 24:00 UTC, las horas de
       descuento del Token Plan; lo decide orca_limits con la hora de cada
@@ -914,6 +925,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-2030 (2026-12-25): `qwen4-35b` (Splash on the MacBook) advertises
+      [none, low, high, xhigh]; `medium` is withdrawn from its menu only and is
+      still accepted. `qwen4-35b-uncensored` keeps [none, low, medium, xhigh].
       INFRA-1791 (2026-12-14), additive: the image's core (v1.115) builds the group menu
       (/model_group/info, Codex catalog) from `model_info.reasoning_effort_levels`, not from
       `supported_reasoning_efforts`; off-map deployments (local qwen, Alibaba) declared only
@@ -1201,6 +1215,9 @@ contracts:
       to `qwen38-flash-next-uncensored` (its own seal `refusal:1.0`) when the engine did not
       answer; since 2026-12-17 (DGX-2319) no abliterated alias uses fallback: it fails
       visibly and never reaches Alibaba. Additive: no field renamed or removed.
+      2026-12-25 (INFRA-2030): `qwen4-35b` moves to Splash on Dani's MacBook and
+      carries no seal any more (a client `cache_salt` on it no longer abliterates
+      or restores anything); `qwen4-35b-uncensored` is unchanged.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema
