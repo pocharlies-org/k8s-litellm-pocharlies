@@ -2675,3 +2675,15 @@ contracts:
       pasan las keys de LITELLM_REALTIME_ALLOWED_KEYS (sin la env, nadie) y solo por el websocket
       /v1/realtime. Activar exige la decision de Dani: LiteLLM no ofrece corte estricto de
       presupuesto dentro de una sesion.
+  - id: dgx.litellm.infra2001-live.v1
+    kind: allowlist
+    value: infra-2001-live
+    anchor: 'def _infra2001_live_allowed(requested, key_label, call_type):'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
+      `gpt-live-1-codex` con call_type `arealtime_calls`; no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
+      Se retira al acabar la prueba de INFRA-2001 (key, item de 1Password y excepcion).
