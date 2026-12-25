@@ -56,8 +56,7 @@ ALIAS_LOCALES = {
     "correo-clasificador",
     # DGX-2264 C9: el clasificador con llm-ds; su `model_info` sale por ancla del DeepSeek. Alias de TEXTO, como arriba.
     "correo-clasificador-ds",
-    # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3, con los dos sellos.
-    "qwen4-35b",
+    # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3.
     "qwen4-35b-uncensored",
     # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds), los dos sellos. Su motor arranca con
     # `--limit-mm-per-prompt '{"image":67}'` (ConfigMap ds41f-tp3-serve de k8s-ai); sin medir una imagen contra el pod.
@@ -120,9 +119,10 @@ def test_qwen38_flash_next_declara_que_ve():
 
 
 def test_qwen4_declara_que_ve():
-    # DGX-2156: los dos alias son el mismo motor; el sin censura tambien ve.
+    # DGX-2156 / INFRA-2030: ven los dos, el del MacBook y el abliterado de dgx3.
+    infos = {e["model_name"]: e.get("model_info") or {} for e in _config()["model_list"]}
     for alias in ("qwen4-35b", "qwen4-35b-uncensored"):
-        assert _alias_locales()[alias]["supports_vision"] is True, alias
+        assert infos[alias]["supports_vision"] is True, alias
 
 
 def test_todo_alias_local_declara_vision_explicitamente():
