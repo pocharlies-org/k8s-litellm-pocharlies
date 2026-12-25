@@ -4242,6 +4242,11 @@ data:
         # ver alli; lo vigila test_local_model_alias_contract). No es un puente: no caduca.
         local-flash: qwen38-flash-next
         local-flash-uncensored: qwen38-flash-next-uncensored
+        # INFRA-2074: «local primero». El hook reescribe el nombre antes de enrutar; esto solo los anuncia y, si el
+        # hook no los resolviera, los sirve el residente.
+        local-primero-claude: qwen38-flash-next
+        local-primero-chatgpt: qwen38-flash-next
+        local-primero-alibaba: qwen38-flash-next
         alibaba-qwen38-max: alibaba-q38-max
         alibaba-qwen38-flash: alibaba-q38-flash
         alibaba-qwen37-plus: alibaba-q37-plus
@@ -6613,7 +6618,27 @@ data:
     # mismo destino que su chat y pasa la misma puerta de keys de la ablacion. El conteo no corre
     # async_pre_call_hook: el fork llama al `async_token_count_model_hook` de cada CustomLogger antes de resolver el
     # alias fijo del Router (pocharlies-org/litellm#19), y sin el `local-flash` contaria contra qwen38 con llm-ds.
+    async def _local_first(data, alias, key_alias, call_type, tracking_id):
+        """INFRA-2074: el respaldo de un `local-primero-*`, o None si va al residente (con la plaza ya cogida)."""
+        local = await _local_model_target("local-flash")
+        ready, _ = _compute_mode_allows_local(await _compute_mode_state(), local)
+        for campo in ("metadata", "litellm_metadata"):  # si el pre-call falla, el hook de fallo suelta la plaza
+            meta = data.setdefault(campo, {}) if campo == "metadata" else data.get(campo)
+            if isinstance(meta, dict):
+                meta["_tracking_id"] = tracking_id
+
+        async def intentar():
+            if orca_limits is None:
+                return None
+            return await orca_limits.adquirir({**data, "model": local}, key_alias, call_type, tracking_id,
+                                              "local-flash", siempre=True, esperar=False)
+
+        return await session_router.local_first(data, alias, ready, intentar)
+
+
     async def _token_count_target(model, user_api_key_dict):
+        if str(model).startswith("local-primero-"):
+            model = "local-flash"
         if model not in PROFILE_TARGETS:
             return None
         target = await _local_model_target(model)
@@ -9727,6 +9752,18 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
+            # INFRA-2074: «local primero» se decide aquí y sigue como un nombre normal. En local va sellada: la
+            # conversación no salta después ni por fallback ni por session_router.
+            local_first_local = False
+            local_first_id = None
+            if session_router is not None and requested_model in session_router.LOCAL_FIRST_ALIASES:
+                local_first_id = str(uuid.uuid4())
+                respaldo = await _local_first(
+                    data, requested_model, _resolve_key_label(user_api_key_dict), call_type, local_first_id)
+                local_first_local = respaldo is None
+                if local_first_local:
+                    data["disable_fallbacks"] = True
+                requested_model = data["model"] = respaldo or "local-flash"
             # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
             local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
             if local_abstract:
@@ -10180,6 +10217,8 @@ data:
                 if _stream_usage_extra:
                     _preserve_uncensored_seal(data)
             tracking_id = str(uuid.uuid4())
+            if local_first_local:  # la plaza ya está apuntada con ese id
+                tracking_id = local_first_id
             data.setdefault("metadata", {})
             data["metadata"]["_tracking_id"] = tracking_id
             # /v1/messages: la metadata de LiteLLM va en `litellm_metadata`;
@@ -10213,7 +10252,7 @@ data:
             # cabecera x-orca-mesa ni key de mesa no hace nada. Lleno => espera turno; agotada
             # la espera, 429 diciendo que tope la freno.
             if orca_limits is not None:
-                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)
+                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract, siempre=local_first_local)
                 if _orca_tope is not None:
                     raise HTTPException(status_code=429, detail=_orca_tope)
 
@@ -10901,6 +10940,15 @@ data:
         "deepseek-v41-flash-uncensored",
     } | {OVERFLOW_MODEL}
 
+    # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
+    # nueva va al residente si hay plaza bajo orca_limites; si no, al `sonnet` de su familia en `subagentes_familias` del
+    # panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+    # CONTRACT: dgx.litellm.local-first-alias.v1
+    LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
+    LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
+    LOCAL_FIRST_TTL_SECONDS = 86400
+    _local_first_pins = {}
+
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
         "redis://litellm-valkey.litellm.svc.cluster.local:6379/0",
@@ -11348,6 +11396,7 @@ data:
         "claude_accounts": {},
         "orca_limites": _sanitize_orca_limites(None),
         "priority_by_alias": {},
+        "subagentes_familias": {},
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -11737,6 +11786,11 @@ data:
         }
         config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
         config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
+        familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
+        config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
+            k: v["sonnet"].strip() for k, v in familias.items()
+            if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
+        }
         return config
 
 
@@ -14017,6 +14071,63 @@ data:
         except Exception as exc:
             _warn_throttled("company_policy", f"apply_company_policy falló ({exc}); fail-open")
             return False, None
+
+
+    def _local_first_key(data, alias):
+        """Identidad de la conversación: id de sesión y primer turno de usuario. El id solo no vale: un subagente puede
+        compartirlo con su padre, pero no su primer mensaje. El system queda fuera porque puede cambiar a media charla."""
+        items = data.get("messages") or data.get("input")
+        primero = [items] if isinstance(items, str) else []
+        for item in items if isinstance(items, list) else []:
+            role = item.get("role") if isinstance(item, dict) else None
+            if role == "user":
+                primero.append(_sin_cache_control(item.get("content")))
+            elif role not in ("system", "developer") and primero:
+                break
+        partes = [alias, str(_key_alias(data)), str(_session_id(data)),
+                  json.dumps(primero, ensure_ascii=False, sort_keys=True, default=str)[:AFFINITY_CHARS]]
+        return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
+
+
+    async def local_first(data, alias, local_ready, intentar):
+        """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
+        plaza local sin esperar turno (None = cogida; un dict = lo que la frena)."""
+        config = await _config()
+        familia = LOCAL_FIRST_ALIASES[alias]
+        respaldo = config.get("subagentes_familias", {}).get(familia)
+        sin_respaldo = None
+        if not respaldo:
+            sin_respaldo = "sin_tabla_de_familias"
+        elif familia == "claude" and not _claude_plan_allowed(config, data):
+            sin_respaldo = "sin_cuentas_claude"
+        elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
+              and (config.get("company") or {}).get("alibaba", True) is False):
+            sin_respaldo = "alibaba_apagado"
+        key = _local_first_key(data, alias)
+        client = pin = None
+        try:
+            client = await _redis()
+            if client is not None:
+                pin = await _pin_get(client, key)
+        except Exception as exc:
+            _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
+        pin = pin or _local_pin(key, _local_first_pins)
+        if sin_respaldo:
+            destino, motivo = "local", sin_respaldo
+        elif pin in ("local", "respaldo"):
+            destino, motivo = pin, "conversacion_empezada"
+        elif not local_ready:
+            destino, motivo = "respaldo", "residente_no_ready"
+        else:
+            freno = await intentar()
+            destino, motivo = ("respaldo", "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
+        _remember_pin(key, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+        if client is not None:
+            _schedule(client.set(key, destino, ex=LOCAL_FIRST_TTL_SECONDS))
+        modelo = respaldo if destino == "respaldo" else None
+        log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                    _session_id(data) or "-", modelo or "local", motivo)
+        return modelo
 
 
     async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
@@ -16767,7 +16878,7 @@ data:
         return time.gmtime().tm_hour >= 14
 
 
-    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None, pedido=None):
+    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None, pedido=None, siempre=False):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
         total = topes.get("orca_total") or 0
@@ -16778,6 +16889,10 @@ data:
             prov = {**prov, "alibaba": topes["alibaba_descuento"]}
         if mesa in SIN_COLA:
             return []
+        if mesa == CHAT and siempre and proveedor == "local":  # INFRA-2074: «local primero» siempre cuenta en local
+            dims = [("proveedores[local]", f"{PREFIJO}proveedor:local", prov.get("local", 0))]
+            dims += [(f"modelos[{c}]", f"{PREFIJO}final:{c}", modelos.get(c, 0)) for c in (final, pedido) if c]
+            return dims if any(tope for _, _, tope in dims) else []
         if mesa == CHAT:
             tope = prov.get("alibaba") if proveedor == "alibaba" else 0
             return [("proveedores[alibaba]", f"{PREFIJO}proveedor:alibaba", tope)] if tope else []
@@ -16938,14 +17053,16 @@ data:
         return nombre, int(n), maximo, max(int(ms), 0)
 
 
-    async def adquirir(data, key_alias, call_type, request_id, pedido=None):
+    async def adquirir(data, key_alias, call_type, request_id, pedido=None, siempre=False, esperar=True):
         """Coge el hueco de la petición, esperando turno si hace falta. None = sigue (contada, sin
-        tope o fail-open); un dict = el detalle del 429 (la espera se agotó)."""
+        tope o fail-open); un dict = el detalle del 429 (la espera se agotó).
+        INFRA-2074: `siempre` cuenta en local aunque no sea de Orca; con `esperar=False`, un tope que no sea el de la
+        mesa o el total (que frenan igual en el respaldo) devuelve el dict al instante."""
         if call_type not in CALL_TYPES or not request_id:
             return None
         dims = []
         try:
-            mesa = mesa_de(data, key_alias)
+            mesa = mesa_de(data, key_alias) or (CHAT if siempre else None)
             if mesa is None:
                 return None
             modelo = str(data.get("model") or "")
@@ -16957,9 +17074,11 @@ data:
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
-                dims = _dimensiones(topes, mesa, modelo, proveedor, final, pedido)
+                dims = _dimensiones(topes, mesa, modelo, proveedor, final, pedido, siempre)
                 res = await _intentar(request_id, dims) if dims else None
                 if res is REINTENTA:
+                    if not esperar:
+                        return {"tope": "valkey"}
                     await asyncio.sleep(pausa * (1 + random.random()))
                     pausa = min(pausa * 2, REINTENTO_MAX_S)
                     continue
@@ -16970,6 +17089,8 @@ data:
                                     time.monotonic() - t0, mesa, modelo, key_alias)
                     return None
                 nombre, n, maximo, ms = res
+                if not esperar and nombre not in ("orca_total", "por_mesa"):
+                    return {"tope": nombre, "en_vuelo": n, "maximo": maximo}
                 esperado = time.monotonic() - t0
                 if not esperando:
                     esperando = True
@@ -17346,7 +17467,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
+        config.k8s.e-dani.com/revision: config-89b16dbac5ee
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18428,7 +18549,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
+        config.k8s.e-dani.com/revision: config-89b16dbac5ee
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18771,7 +18892,7 @@ spec:
         litellm-proxy: "true"
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
+        config.k8s.e-dani.com/revision: config-89b16dbac5ee
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19168,7 +19289,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
+        config.k8s.e-dani.com/revision: config-89b16dbac5ee
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19769,7 +19890,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-89b16dbac5ee
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

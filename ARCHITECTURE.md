@@ -28,6 +28,12 @@ Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, 
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
+**Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
+`orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca); si no, al `sonnet` de su
+familia en `subagentes_familias` del panel. Se fija por id de sesión + primer turno de usuario (un subagente decide solo)
+en `session-router:localprimero:*` (24 h); en local va sellada (ni fallback ni desborde). Sin tabla del panel o sin
+cuentas de Claude, se queda en local.
+
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
