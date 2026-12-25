@@ -306,3 +306,13 @@ def test_squid_ovh_solo_alcanzable_desde_litellm():
     [rule] = np["ingress"]
     assert rule["from"] == [{"namespaceSelector": {
         "matchLabels": {"kubernetes.io/metadata.name": "litellm"}}}]
+
+
+def test_la_celda_ovh_tiene_cpu_reservada_para_no_quedarse_sin_valkey():
+    """INFRA-1988: en un nodo saturado el request es el peso de CPU. Con 150m el proxy y con 50m la
+    Valkey no se planificaban a tiempo, los topes de Orca caducaban y pasaban sin contar."""
+    proxy = next(c for c in named("Deployment", "litellm-ovh")["spec"]["template"]["spec"]["containers"]
+                 if c["name"] == "litellm")
+    valkey = named("Deployment", "litellm-valkey-ovh")["spec"]["template"]["spec"]
+    assert proxy["resources"]["requests"]["cpu"] == "400m"
+    assert valkey["containers"][0]["resources"]["requests"]["cpu"] == "250m"

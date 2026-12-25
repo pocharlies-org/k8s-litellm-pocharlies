@@ -37,6 +37,8 @@ suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni es
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
 reintenta; solo tras 30 s seguidos sin respuesta pasa sin tope (INFRA-1905).
+Esos avisos salen sobre todo por falta de CPU (INFRA-1988): con `atlantic` saturado, ni el proxy ni la Valkey se
+planifican a tiempo. Por eso `litellm-ovh` reserva 400m y `litellm-valkey-ovh` 250m.
 
 **GPT Realtime, apagado** (INFRA-1990). `gpt-realtime-2.1` es API de pago de OpenAI, no suscripción: puerta propia `LITELLM_REALTIME_ALLOWED_KEYS` (sin la env, nadie), solo `/v1/realtime`, sin credencial (`OPENAI_REALTIME_API_KEY`) ni health check. No activar sin la decisión de Dani: LiteLLM cobra por respuesta ya iniciada y comprueba el presupuesto al conectar, así que no corta de forma estricta una sesión abierta ni varias a la vez.
 
@@ -107,6 +109,10 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
   `dgx.model-routing.config.v1/v2`, `dgx.litellm.active-requests.v1`, `dgx.hermes.profile-header.v1`, `dgx.litellm.virtual-key.*`,
   `litellm.reasoning-effort.v1`…): nunca renombrar, solo `.vN+1` con `Contract-Change:`.
 - **ArgoCD** `litellm`: repo `pocharlies-org/k8s-litellm-pocharlies`, path `k8s`, tronco **`main`**.
+
+**MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
+`glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
+`connect_timeout_seconds` de su `model_info` sin recortar la lectura.
 
 ## 3. Stack
 

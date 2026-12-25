@@ -200,13 +200,16 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         que el guard de x86_64 de mas abajo sigue valiendo. No hay motivo de red
         en esta eleccion — los contratos de este fichero se leen de los YAML del
         repo, no salen a la red.
+
+        INFRA-1996: arc-k8s-light (tambien sauvage, amd64), con 20 min porque alli la
+        CPU es mas lenta.
         """
         workflow = yaml.safe_load(WORKFLOW.read_text())
         job = workflow["jobs"]["litellm-contracts"]
         steps = job["steps"]
 
-        self.assertEqual(job["runs-on"], "arc-k8s")
-        self.assertEqual(job["timeout-minutes"], 10)
+        self.assertEqual(job["runs-on"], "arc-k8s-light")
+        self.assertEqual(job["timeout-minutes"], 20)
         checkout = next(step for step in steps if step.get("uses") == CHECKOUT_ACTION)
         self.assertEqual(checkout["with"], {"persist-credentials": False})
         action_uses = [step["uses"] for step in steps if "uses" in step]
