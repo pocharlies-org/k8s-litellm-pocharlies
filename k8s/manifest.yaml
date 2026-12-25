@@ -4419,6 +4419,8 @@ data:
       # INFRA-1251, 10-11, key propia); `voz-duplex`, las pruebas de voz full-duplex de mac-casa.
       nova: -30
       voz-duplex: -30
+      # DGX-2518 (25-12-2026, Dani: «dale prioridad de voz a jarvis»): Jarvis (Echo, web, reloj, app y su bot de Orca).
+      jarvis: -30
       # DGX-601 (06-10-2026, Dani): un alias puede valer ENTERO (lo de siempre) o
       # MAPA por clase de sesion (`x-claude-class`, que estampa el lanzador de la
       # compania). Las keys de maquina de Dani comparten la misma key para el Claude
@@ -16607,6 +16609,9 @@ data:
     CHAT = "(chat)"  # con paréntesis para que ninguna cabecera pueda decirlo (_MESA_RE)
     # CONTRACT: dgx.litellm.virtual-key.orca-atlantic.v1 — la key del pod, la de los chats de Dani.
     CHAT_KEY = "orca-atlantic"
+    # DGX-2518: voz. Una persona espera hablando, así que el bot `jarvis` no hace cola en ningún tope de Orca (la cola
+    # es por orden de llegada y la prioridad del residente no la salta). Sigue saliendo como mesa en el panel.
+    SIN_COLA = frozenset({"jarvis"})
     _MESA_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
     # CONTRACT: dgx.litellm.virtual-key.orca-bots.v1 — las keys propias de las mesas (env del Deployment).
     MESA_KEYS = frozenset(
@@ -16771,6 +16776,8 @@ data:
         prov = topes.get("proveedores") or {}
         if topes.get("alibaba_descuento") and _en_descuento():
             prov = {**prov, "alibaba": topes["alibaba_descuento"]}
+        if mesa in SIN_COLA:
+            return []
         if mesa == CHAT:
             tope = prov.get("alibaba") if proveedor == "alibaba" else 0
             return [("proveedores[alibaba]", f"{PREFIJO}proveedor:alibaba", tope)] if tope else []
@@ -17338,7 +17345,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18419,7 +18426,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18762,7 +18769,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19159,7 +19166,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-bf1fdadcc07f
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
