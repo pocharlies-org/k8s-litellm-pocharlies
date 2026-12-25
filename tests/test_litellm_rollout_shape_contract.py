@@ -52,11 +52,9 @@ def test_replicas_keep_HA_without_over_provisioning():
     unico de fallo con cola. Por que no mas de 4: decision del owner (19-08, "4 era
     sobre-arquitectura") con 5-6m de CPU real por pod y concurrencia media 6,68.
     """
-    # 22-12: la celda de casa esta a 0; el trafico lo lleva la OVH.
-    replicas = _named("Deployment", "litellm-ovh")["spec"]["replicas"]
-    assert 2 <= replicas <= 4, (
-        f"{replicas} replicas: por debajo de 2 no hay HA frente a la caida de un "
-        f"pod; por encima de 4 es sobre-aprovisionar un proxy async I/O-bound")
+    # INFRA-2046 (Dani, 25-12): 2 en x86 atienden, 1 por master de reserva.
+    assert _named("Deployment", "litellm")["spec"]["replicas"] == 2
+    assert _named("Deployment", "litellm-reserva")["spec"]["replicas"] == 3
 
 
 def test_the_PDB_cannot_block_a_node_drain(deploy):
@@ -230,3 +228,61 @@ def test_lives_only_on_x86(deploy):
     assert "e-dani.com/vuelve-a-x86" not in labels, (
         "el opt-in del descheduler no se usa: sin descheduler desplegado es "
         "ruido (INFRA-1746, dictamen: no descheduler)")
+
+
+# --------------------------------------------------------------------------
+# INFRA-2046: reserva en los masters y nginx de conmutacion (condiciones de security).
+# --------------------------------------------------------------------------
+
+
+def _hardened(c, read_only):
+    sc = c["securityContext"]
+    assert sc["allowPrivilegeEscalation"] is False and sc["capabilities"] == {"drop": ["ALL"]}, c["name"]
+    assert sc.get("readOnlyRootFilesystem", False) is read_only, c["name"]
+
+
+def test_reserva_one_per_master_without_touching_etcd():
+    spec = _named("Deployment", "litellm-reserva")["spec"]
+    pod = spec["template"]["spec"]
+    # Sin `litellm-proxy`: ningun Service de entrada la elige.
+    assert spec["template"]["metadata"]["labels"] == {"app": "litellm-reserva", "litellm-celda": "true"}
+    assert pod["nodeSelector"] == {"node-pool": "ks5-nvme"}
+    assert spec["strategy"]["rollingUpdate"] == {"maxSurge": 0, "maxUnavailable": 1}
+    assert [c["topologyKey"] for c in pod["topologySpreadConstraints"]] == ["kubernetes.io/hostname"]
+    assert [t for t in pod["tolerations"] if not t.get("key")] == []
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["securityContext"] == {"seccompProfile": {"type": "RuntimeDefault"}}
+    assert "priorityClassName" not in pod
+    init, = pod["initContainers"]
+    proxy, sidecar = pod["containers"]
+    _hardened(init, True)
+    _hardened(proxy, False)
+    _hardened(sidecar, True)
+    assert proxy["resources"]["limits"] == {"cpu": "2", "memory": "6Gi"}
+
+
+def test_failover_nginx_never_repeats_a_sent_request():
+    conf = _named("ConfigMap", "litellm-failover-nginx")["data"]["nginx.conf"]
+    directives = "\n".join(l.split("#")[0] for l in conf.splitlines())
+    assert directives.count(" backup;") == 2
+    assert "proxy_next_upstream error timeout;" in directives
+    assert "non_idempotent" not in directives and "http_5" not in directives
+    assert "proxy_buffering off;" in directives
+    assert "underscores_in_headers on;" in directives
+    assert "error_log /dev/stderr crit;" in directives
+    log = directives[directives.index("log_format"):directives.index("access_log")]
+    assert "$uri" in log and "$request " not in log and "$args" not in log and "$http_" not in log
+
+
+def test_failover_runs_on_x86_and_masters_without_secrets():
+    pod = _named("DaemonSet", "litellm-failover")["spec"]["template"]["spec"]
+    terms = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms == CASA_TERMS + [{"matchExpressions": [
+        {"key": "node-role.kubernetes.io/control-plane", "operator": "Exists"}]}]
+    assert pod["automountServiceAccountToken"] is False and pod["enableServiceLinks"] is False
+    nginx, = pod["containers"]
+    assert "env" not in nginx and "envFrom" not in nginx
+    assert "@sha256:" in nginx["image"] and nginx["securityContext"]["runAsNonRoot"] is True
+    _hardened(nginx, True)
+    assert nginx["resources"]["limits"]["memory"]
+    assert {v["name"] for v in pod["volumes"]} == {"conf", "tmp"}

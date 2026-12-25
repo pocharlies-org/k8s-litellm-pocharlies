@@ -108,22 +108,19 @@ def test_celda_ovh_al_nodo_cpu_y_repartida():
             "ks5 (workload=core) y los Sparks no son elegibles")
         spread = _spec(dep)["topologySpreadConstraints"]
         assert [s["topologyKey"] for s in spread] == ["kubernetes.io/hostname"]
-    # 22-12: la celda OVH sirve sola; litellm-ovh lleva los 4 procesos que habia entre las dos.
-    assert named("Deployment", "litellm-ovh")["spec"]["replicas"] == 4
+    # INFRA-2046: 2 mientras convive con casa (4 procesos entre las dos).
+    assert named("Deployment", "litellm-ovh")["spec"]["replicas"] == 2
     assert named("Deployment", "plan-gateway-ovh")["spec"]["replicas"] == 2
 
 
-def test_la_celda_de_casa_esta_apagada_y_nada_depende_de_ella():
-    """21-12: el x86 se apago con la luz y con el cayo el camino a LiteLLM.
-
-    Casa queda a 0 (espejo para los contratos) y el Service `litellm-valkey`, que es
-    contrato para el router y los paneles, lo sirve la Valkey de OVH.
-    """
-    for dep in ("litellm", "plan-gateway", "litellm-valkey"):
-        d = named("Deployment", dep)
-        assert d["spec"]["replicas"] == 0
-        assert d["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2", (
-            f"{dep}: se apaga despues de que la celda OVH (ola 0) este sana")
+def test_casa_enciende_antes_de_que_ovh_baje():
+    """INFRA-2046: casa (ola 2) esta Ready antes de que litellm-ovh (ola 3) baje de 4 a 2. El resto de la
+    casa sigue apagado y la Valkey `litellm-valkey`, contrato para router y paneles, la sirve la de OVH."""
+    wave = lambda d: named("Deployment", d)["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]
+    assert named("Deployment", "litellm")["spec"]["replicas"] == 2
+    assert (wave("litellm"), wave("litellm-ovh")) == ("2", "3")
+    for dep in ("plan-gateway", "litellm-valkey"):
+        assert named("Deployment", dep)["spec"]["replicas"] == 0
     svc = named("Service", "litellm-valkey")
     assert svc["spec"]["selector"] == {"app": "litellm-valkey-ovh"}
     assert svc["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1"
@@ -203,6 +200,15 @@ def test_sin_deriva_de_entorno_entre_celdas(casa, ovh):
     # Y la de la Valkey apunta de verdad a la Valkey de su celda.
     if casa == "litellm":
         assert "litellm-valkey-ovh" in o["SESSION_ROUTER_REDIS_URL"]["value"]
+
+
+def test_la_reserva_no_deriva_de_casa():
+    """INFRA-2046: la reserva de los masters es la casa mas la salida por squid-ovh; misma imagen, misma Valkey."""
+    env = lambda d: {e["name"]: e for e in _spec(d)["containers"][0]["env"]}
+    casa, reserva = env("litellm"), env("litellm-reserva")
+    assert set(reserva) - set(casa) == PROXY_VARS
+    assert {k for k in casa if casa[k] != reserva.get(k)} == set()
+    assert [c["image"] for c in _spec("litellm")["containers"]] == [c["image"] for c in _spec("litellm-reserva")["containers"]]
 
 
 def test_pdb_de_la_celda_ovh():
