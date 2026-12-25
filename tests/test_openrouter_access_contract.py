@@ -61,10 +61,6 @@ def _deployment_env():
 
 
 def _gate(env):
-    return _gate_of(env, WANT_FN, WANT_CONST)
-
-
-def _gate_of(env, want_fn, want_const):
     """Reejecuta las constantes del hook con un os.environ controlado.
 
     Hace falta porque OPENROUTER_ALLOWED_KEY_ALIASES se calcula EN IMPORT desde
@@ -75,11 +71,11 @@ def _gate_of(env, want_fn, want_const):
     tree = ast.parse(cm["data"]["litellm_strip_params.py"])
     keep = [
         n for n in tree.body
-        if (isinstance(n, ast.FunctionDef) and n.name in want_fn)
+        if (isinstance(n, ast.FunctionDef) and n.name in WANT_FN)
         or (isinstance(n, ast.Assign)
-            and any(getattr(t, "id", "") in want_const for t in n.targets))
+            and any(getattr(t, "id", "") in WANT_CONST for t in n.targets))
     ]
-    missing = want_fn - {n.name for n in keep if isinstance(n, ast.FunctionDef)}
+    missing = WANT_FN - {n.name for n in keep if isinstance(n, ast.FunctionDef)}
     assert not missing, f"el hook ya no define: {sorted(missing)}"
     mod = types.ModuleType("openroutergate")
     fake_os = types.SimpleNamespace(environ=dict(env))
