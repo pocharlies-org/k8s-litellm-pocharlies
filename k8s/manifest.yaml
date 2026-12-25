@@ -17289,7 +17289,8 @@ spec:
   # y tumbo Orca. Sirve solo la celda OVH, que sale con la IP de casa por casa-egress (dgx3).
   # Queda a 0 y no borrada porque los contratos la usan de espejo de la OVH; reencenderla es
   # subir las replicas. Ola 2: se apaga cuando la OVH (ola 0) ya esta sana.
-  replicas: 0
+  # INFRA-2046: casa atiende todo el trafico; la reserva es litellm-reserva (masters).
+  replicas: 2
   # maxSurge 1 / maxUnavailable 0 (2026-08-19). Esto es EXACTAMENTE lo contrario de
   # lo que habia, y lo que antes lo mataba ya no aplica -- pero la razon por la que
   # murio en 08-14 sigue siendo verdad y hay que respetarla, asi que se anota:
@@ -17337,7 +17338,7 @@ spec:
   selector: { matchLabels: { app: litellm } }
   template:
     metadata:
-      labels: { app: litellm, litellm-proxy: "true" }
+      labels: { app: litellm, litellm-proxy: "true", litellm-celda: "true" }
       annotations:
         # The request-policy hook lives in the mounted ConfigMap and is imported at
         # process start, so every material hook change must roll this pod.
@@ -17356,6 +17357,7 @@ spec:
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
+      priorityClassName: inferencia-critica
       # INFRA-1746 (12-12): celda de casa = zona `casa` sin GPU. Sustituye el pin
       # por nombre `ubuntu` de DGX-1090 (historial del failover roto del 18-10 en
       # doc/node-affinity-ubuntu.md, que sigue vigente como motivo). Hoy `ubuntu`
@@ -17698,7 +17700,7 @@ spec:
             # 920m devueltos, que es lo que hace que el surge quepa de sobra.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
-            requests: { cpu: 150m, memory: 2Gi }
+            requests: { cpu: 300m, memory: 2Gi }
             limits:   { memory: 6Gi }
           lifecycle:
             preStop:
@@ -18742,12 +18744,11 @@ kind: Deployment
 metadata:
   name: litellm-ovh
   namespace: litellm
+  # INFRA-2046: ola 3, o sea despues de que casa (ola 2) este Ready: baja de 4 a 2 sin quedarse corta.
+  annotations: { argocd.argoproj.io/sync-wave: "3" }
 spec:
-  # 22-12-2026: de 2 a 4 al apagar la celda de casa, para conservar los 4 procesos que habia.
-  # Medido 19..22-12: 4,15 nucleos p95 entre los cuatro y cada proceso topa en ~1 (un event loop);
-  # con 2 no cabe esa carga. El topologySpread (maxSkew 1) las deja 2 en atlantic y 2 en sauvage:
-  # si cae un nodo quedan dos sirviendo.
-  replicas: 4
+  # INFRA-2046: 2 mientras convive con casa; se retira al mover el trafico al nginx.
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -18768,6 +18769,7 @@ spec:
       labels:
         app: litellm-ovh
         litellm-proxy: "true"
+        litellm-celda: "true"
       annotations:
         config.k8s.e-dani.com/revision: config-bf1fdadcc07f
         active-requests-api/revision: 20260726-request-history-trace
@@ -19729,3 +19731,573 @@ subjects:
 - kind: ServiceAccount
   name: arc-k8s-sauvage-gha-rs-no-permission
   namespace: arc-runners
+---
+# ══════════════════════════════════════════════════════════════════════════
+# INFRA-2046 · activo y reserva: casa (ubuntu) atiende; los masters solo si casa no esta.
+# ══════════════════════════════════════════════════════════════════════════
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: litellm-reserva
+  namespace: litellm
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: litellm-reserva } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-reserva
+  namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  # INFRA-2046 (Dani, 25-12): una copia por master, solo reserva. El nginx litellm-failover las
+  # usa (`backup`) unicamente si casa no acepta la conexion o no responde.
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels:
+      app: litellm-reserva
+  template:
+    metadata:
+      labels:
+        app: litellm-reserva
+        litellm-celda: "true"
+      annotations:
+        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        active-requests-api/revision: 20260726-request-history-trace
+        rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 720
+      # Plano de control (security, INFRA-2046): sin token de la API, sin privilegios y con tope de CPU para no
+      # competir con etcd.
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      nodeSelector:
+        node-pool: ks5-nvme
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node.kubernetes.io/unreachable
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      - key: node.kubernetes.io/not-ready
+        operator: Exists
+        effect: NoExecute
+        tolerationSeconds: 30
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: litellm-reserva
+        matchLabelKeys:
+        - pod-template-hash
+      initContainers:
+      - name: seed-xai-oauth
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: { drop: [ALL] }
+          readOnlyRootFilesystem: true
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - install -m 600 /seed/auth.json /var/run/xai-oauth/auth.json
+        volumeMounts:
+        - name: xai-oauth-seed
+          mountPath: /seed
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+      imagePullSecrets:
+      - name: harbor-pull
+      containers:
+      - name: litellm
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: { drop: [ALL] }
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+        args:
+        - --config=/config/config.yaml
+        - --host=0.0.0.0
+        - --port=4000
+        - --use_v2_migration_resolver
+        - --enforce_prisma_migration_check
+        ports:
+        - name: http
+          containerPort: 4000
+        envFrom:
+        - secretRef:
+            name: litellm-claude-cuentas
+            optional: true
+        - secretRef:
+            name: litellm-anthropic-api
+            optional: true
+        env:
+        - name: MALLOC_ARENA_MAX
+          value: '2'
+        - name: LITELLM_LOG
+          value: INFO
+        - name: LITELLM_STORE_AUDIT_LOGS
+          value: 'true'
+        - name: LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES
+          value: 'true'
+        - name: PYTHONPATH
+          value: /app
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_DRAIN_TIMEOUT_SEC
+          value: '660'
+        - name: COMPUTE_MODE_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
+        - name: COMPUTE_MODE_CACHE_SECONDS
+          value: '5'
+        - name: COMPUTE_MODE_TIMEOUT_SECONDS
+          value: '10'
+        - name: COMPUTE_MODE_RETRY_AFTER_SECONDS
+          value: '5'
+        - name: SESSION_ROUTER_REDIS_URL
+          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        - name: MODEL_ROUTING_CONFIG_URL
+          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+        - name: SESSION_ROUTER_REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: litellm-valkey-creds
+              key: password
+              optional: true
+        - name: SESSION_ROUTER_WAIT_TOLERANCE_S
+          value: '20'
+        - name: SESSION_ROUTER_VLLM_METRICS_URL
+          value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        - name: LANGFUSE_PUBLIC_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_PUBLIC_KEY
+        - name: LANGFUSE_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LANGFUSE_SECRET_KEY
+        - name: LANGFUSE_HOST
+          value: http://langfuse-web.langfuse.svc.cluster.local:3000
+        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
+          value: gzip
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: OPENROUTER_API_KEY
+        - name: CLOUDBLUE_LITELLM_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: CLOUDBLUE_LITELLM_KEY
+        - name: DASHSCOPE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba
+              key: DASHSCOPE_API_KEY
+              optional: true
+        - name: DASHSCOPE_API_KEY_2
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-2
+              key: DASHSCOPE_API_KEY_2
+              optional: true
+        - name: DASHSCOPE_API_KEY_3
+          valueFrom:
+            secretKeyRef:
+              name: litellm-alibaba-3
+              key: DASHSCOPE_API_KEY_3
+              optional: true
+        - name: LITELLM_OPENROUTER_ALLOWED_KEYS
+          value: hermes,hermes-batch,copilot-jake-chat
+        - name: LITELLM_UNCENSORED_ALLOWED_KEYS
+          value: openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
+        - name: XAI_OAUTH_TOKEN_DIR
+          value: /var/run/xai-oauth
+        - name: LITELLM_GROK_ALLOWED_KEYS
+          value: grok-account,grok-probe
+        - name: LITELLM_CHATGPT_ALLOWED_KEYS
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
+        - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
+          value: voz-duplex,nova
+        - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
+          value: work-personal,works-shared,flash,max,sergio
+        - name: LITELLM_ORCA_MESA_KEYS
+          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,orca-pods-test
+        - name: CODEX_REDIS_URL
+          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
+        # INFRA-1789: igual que la celda de casa (ver allí).
+        - name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED
+          value: "true"
+        - name: CHATGPT_TOKEN_DIR
+          value: /var/run/chatgpt-oauth
+        - name: STATICDUO_AUTH_READ_ONLY
+          value: "true"
+        - name: _DBUSER
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: username
+        - name: _DBPASS
+          valueFrom:
+            secretKeyRef:
+              name: litellm-postgres-creds
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://$(_DBUSER):$(_DBPASS)@postgres-shared-rw.databases.svc.cluster.local:5432/litellm
+        - name: HTTP_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: HTTPS_PROXY
+          value: http://squid-ovh.litellm.svc.cluster.local:3128
+        - name: NO_PROXY
+          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
+          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
+          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
+          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
+          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
+          # para clientes que sí las entienden, p.ej. aiohttp).
+          # 100.125.62.10 = mac-cb (puente cloudblue-litellm-bridge :8720 de los alias deepseek de CloudBlue): por squid-ovh daba 403 (Safe_ports no incluye 8720).
+          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.125.62.10,100.64.0.0/10
+        volumeMounts:
+        - name: config
+          mountPath: /config
+        - name: config
+          mountPath: /app/litellm_strip_params.py
+          subPath: litellm_strip_params.py
+          readOnly: true
+        - name: config
+          mountPath: /app/session_router.py
+          subPath: session_router.py
+          readOnly: true
+        - name: config
+          mountPath: /app/active_request_tracking.py
+          subPath: active_request_tracking.py
+          readOnly: true
+        - name: config
+          mountPath: /app/xai_account_provider.py
+          subPath: xai_account_provider.py
+          readOnly: true
+        - name: config
+          mountPath: /app/chatgpt_quota.py
+          subPath: chatgpt_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/claude_quota.py
+          subPath: claude_quota.py
+          readOnly: true
+        - name: config
+          mountPath: /app/orca_limits.py
+          subPath: orca_limits.py
+          readOnly: true
+        - name: xai-oauth
+          mountPath: /var/run/xai-oauth
+        - name: chatgpt-oauth
+          mountPath: /var/run/chatgpt-oauth
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+        resources:
+          # INFRA-1988: atlantic llega a load 150 y con 150m este contenedor esperaba CPU el 30 % del tiempo
+          # (PSI); ahi empezaban los «Valkey no responde». El request es el peso de CPU bajo contencion.
+          requests:
+            cpu: 400m
+            memory: 2Gi
+          limits:
+            cpu: "2"
+            memory: 6Gi
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - python
+              - /config/litellm_drain.py
+        startupProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 60
+        livenessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 4
+        readinessProbe:
+          httpGet:
+            path: /health/liveliness
+            port: 4000
+          initialDelaySeconds: 20
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 5
+      - name: active-requests-api
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: { drop: [ALL] }
+          readOnlyRootFilesystem: true
+        image: python:3.12-slim
+        imagePullPolicy: IfNotPresent
+        command:
+        - python
+        - -u
+        - /active-api/active_requests_api.py
+        ports:
+        - name: active
+          containerPort: 4001
+        env:
+        - name: LITELLM_ACTIVE_FILE
+          value: /shared/tracking/active_requests.json
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: LITELLM_ACTIVE_PEER_SERVICE
+          value: litellm-active-peers.litellm.svc.cluster.local
+        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
+          value: '900'
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-secrets
+              key: LITELLM_MASTER_KEY
+        volumeMounts:
+        - name: config
+          mountPath: /active-api
+          readOnly: true
+        - name: tracking
+          mountPath: /shared/tracking
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 4001
+          initialDelaySeconds: 2
+          periodSeconds: 10
+      volumes:
+      - name: config
+        configMap:
+          name: litellm-config
+      - name: xai-oauth-seed
+        secret:
+          secretName: litellm-xai-oauth
+      - name: xai-oauth
+        emptyDir:
+          medium: Memory
+      - name: chatgpt-oauth
+        secret:
+          secretName: litellm-chatgpt-token
+          optional: true
+          defaultMode: 256
+      - name: tracking
+        # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
+        emptyDir: { medium: Memory, sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-casa
+  namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  selector: { app: litellm }
+  ports:
+    - { name: http, port: 4000, targetPort: 4000 }
+    - { name: active, port: 4001, targetPort: 4001 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-reserva
+  namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  selector: { app: litellm-reserva }
+  ports:
+    - { name: http, port: 4000, targetPort: 4000 }
+    - { name: active, port: 4001, targetPort: 4001 }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-failover-nginx
+  namespace: litellm
+data:
+  nginx.conf: |
+    worker_processes 2;
+    worker_shutdown_timeout 660s;
+    pid /tmp/nginx.pid;
+    # crit: las lineas de error de nginx llevan la peticion entera (con su ?key=).
+    error_log /dev/stderr crit;
+    events { worker_connections 4096; }
+    http {
+      client_body_temp_path /tmp/client_temp;
+      proxy_temp_path       /tmp/proxy_temp;
+      fastcgi_temp_path     /tmp/fastcgi_temp;
+      uwsgi_temp_path       /tmp/uwsgi_temp;
+      scgi_temp_path        /tmp/scgi_temp;
+      # $uri y no $request: la query no va al log. `up=A, B` es una conmutacion.
+      log_format failover '$remote_addr $request_method $uri $status ${request_time}s up=$upstream_addr st=$upstream_status';
+      access_log /dev/stdout failover;
+      underscores_in_headers on;            # session_id de Codex
+      client_max_body_size 256m;
+      large_client_header_buffers 4 64k;
+      map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+      # Primario = casa; `backup` = los masters, solo si casa no acepta conexion o no responde.
+      # Los nombres se resuelven al arrancar: si alguien recrea uno de estos Services, reiniciar el DaemonSet.
+      upstream litellm_http {
+        zone litellm_http 64k;
+        server litellm-casa.litellm.svc.cluster.local:4000 max_fails=3 fail_timeout=10s;
+        server litellm-reserva.litellm.svc.cluster.local:4000 backup;
+      }
+      upstream litellm_active {
+        zone litellm_active 64k;
+        server litellm-casa.litellm.svc.cluster.local:4001 max_fails=3 fail_timeout=10s;
+        server litellm-reserva.litellm.svc.cluster.local:4001 backup;
+      }
+
+      proxy_http_version 1.1;               # sin keepalive al upstream, como llm/bge-failover
+      proxy_set_header Host $http_host;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_connect_timeout 3s;
+      proxy_read_timeout 660s;              # por encima del request_timeout 600 de LiteLLM
+      proxy_send_timeout 660s;
+      send_timeout 660s;
+      proxy_request_buffering off;          # el cuerpo no toca disco
+      proxy_buffering off;                  # streaming a trozos
+      proxy_buffer_size 64k;                # cabeceras grandes de respuesta
+      proxy_buffers 8 64k;
+      proxy_busy_buffers_size 128k;
+      # Sin non_idempotent: un POST ya enviado no se repite (serian llamadas de pago). Sin http_5xx: un 503 de
+      # admision no conmuta.
+      proxy_next_upstream error timeout;
+      proxy_next_upstream_tries 2;
+
+      server {
+        listen 4000;
+        location = /nginx-health { access_log off; default_type text/plain; return 200 "ok\n"; }
+        location / { proxy_pass http://litellm_http; }
+      }
+      server {
+        listen 4001;
+        location / { proxy_pass http://litellm_active; }
+      }
+    }
+---
+# INFRA-2046: conmutacion casa -> masters (patron llm/bge-failover). DaemonSet en ubuntu y los tres masters: sobrevive a
+# x86 apagado y un cliente de `ubuntu` usa su nginx local (PreferSameNode).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: litellm-failover
+  namespace: litellm
+  annotations: { argocd.argoproj.io/sync-wave: "2" }
+spec:
+  selector: { matchLabels: { app: litellm-failover } }
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: litellm-failover }
+      annotations:
+        config.k8s.e-dani.com/revision: failover-75c404c7f480
+    spec:
+      priorityClassName: inferencia-critica
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 720
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      tolerations:
+        - { key: pool, operator: Equal, value: dev, effect: PreferNoSchedule }
+        - { key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: topology, operator: In, values: [lan] }
+                  - { key: workload, operator: In, values: [cpu] }
+                  - { key: kubernetes.io/arch, operator: In, values: [amd64] }
+              - matchExpressions:
+                  - { key: node-role.kubernetes.io/control-plane, operator: Exists }
+      containers:
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+          ports:
+            - { name: http, containerPort: 4000 }
+            - { name: active, containerPort: 4001 }
+          lifecycle:
+            preStop:
+              sleep: { seconds: 30 }
+          readinessProbe:
+            httpGet: { path: /nginx-health, port: 4000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /nginx-health, port: 4000 }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: conf
+          configMap: { name: litellm-failover-nginx }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
