@@ -2565,15 +2565,26 @@ def stamp_claude_request(data):
     return metadata["session_id"]
 
 
+async def _quota_mget(client, keys, stats):
+    """`mget` de cuotas con un reintento holgado (DGX-2424): el bucle asyncio del proxy se para más de
+    0,5 s con Valkey sana (PING p99 2 ms y /health/liveliness de hasta 2,9 s, medido el 24-12)."""
+    try:
+        return await asyncio.wait_for(client.mget(keys), timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+    except Exception:
+        stats["redis_errors"] += 1
+    try:
+        return await asyncio.wait_for(client.mget(keys), timeout=STICKY_WRITE_TIMEOUT_SECONDS)
+    except Exception:
+        stats["redis_errors"] += 1
+        raise
+
+
 async def _claude_readings(client, ids):
     if client is None or not ids:
         return {}
     try:
-        raw = await asyncio.wait_for(
-            client.mget([f"{CLAUDE_QUOTA_PREFIX}:{i}" for i in ids]),
-            timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+        raw = await _quota_mget(client, [f"{CLAUDE_QUOTA_PREFIX}:{i}" for i in ids], CLAUDE_ACCOUNT_STATS)
     except Exception:
-        CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
         return {}
     out = {}
     for i, v in zip(ids, raw or ()):
@@ -2742,6 +2753,10 @@ def _codex_reading(raw, now, usage_raw=None, park_raw=None):
 # incompatible); si personal no esta disponible o paso su salto, devuelve [] y no salta de cuenta.
 CODEX_CUENTAS_FIJAS = {"nova": "personal"}
 CODEX_CUENTA_DEFECTO = {"salto_7d": 90.0, "salto_5h": 90.0, "salto_fable": 100.0}
+# DGX-2424: última lectura buena por juego de claves (incluye el alias), solo para cuando Valkey no
+# contesta a tiempo. Caduca pronto: pasados 60 s se falla cerrado como sin ella.
+CODEX_LAST_READ_MAX_SECONDS = 60
+_codex_last_read = {}
 
 
 async def codex_account_filter(model, deployments, request_kwargs):
@@ -2767,7 +2782,17 @@ async def codex_account_filter(model, deployments, request_kwargs):
     n = len(ids)
     keys = ([CODEX_QUOTA_KEYS[account] for account in ids] + ["chatgpt:usage:" + account for account in ids]
             + [codex_park_key(account, alias) for account in ids])
-    raw = await asyncio.wait_for(client.mget(keys), timeout=CLAUDE_REDIS_TIMEOUT_SECONDS)
+    try:
+        raw = await _quota_mget(client, keys, CODEX_STATS)
+        _codex_last_read[tuple(keys)] = (time.monotonic(), raw)
+    except Exception as exc:
+        read_at, raw = _codex_last_read.get(tuple(keys), (None, None))
+        if read_at is None or time.monotonic() - read_at > CODEX_LAST_READ_MAX_SECONDS:
+            _warn_throttled(f"codex-sin-lectura:{alias}", f"cuotas Codex sin lectura reciente "
+                            f"({exc.__class__.__name__}); {alias!r} sin cuenta")
+            raise
+        _warn_throttled(f"codex-cache:{alias}", f"cuotas Codex de {alias!r} servidas desde la "
+                        f"última lectura ({exc.__class__.__name__})")
     now = time.time()
     readings = {account: _codex_reading(headers, now, usage, park)
                 for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
