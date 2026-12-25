@@ -36,7 +36,8 @@ d=$(mktemp -d) && chmod 700 "$d"
 kubectl -n litellm get secret litellm-secrets -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d > "$d/m"
 H="$d/h"; printf 'Authorization: Bearer %s\n' "$(cat "$d/m")" > "$H"   # cabecera en fichero: el master no va en argv
 models=$(curl -sf -G "$U/key/list" -H @"$H" --data-urlencode key_alias=orca-atlantic \
-  --data-urlencode return_full_object=true | jq -ce '.keys | if length == 1 then .[0].models else error("orca-atlantic: \(length) keys") end')
+  --data-urlencode return_full_object=true | jq -ce '.keys | if length == 1 then .[0].models - ["gpt-live-1-codex"] else error("orca-atlantic: \(length) keys") end')
+# INFRA-2005: la voz `gpt-live-1-codex` de `orca-atlantic` no se hereda a los bots.
 echo '{"title":"orca-bots-litellm","category":"SECURE_NOTE","fields":[]}' > "$d/item.json"
 for b in $BOTS; do
   jq -n --arg a "$b" --argjson m "$models" '{key_alias: $a, models: $m}' |
