@@ -467,6 +467,7 @@ contracts:
       misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
       INFRA-2046 (parte 2): los Services `litellm`, `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` eligen
       el nginx `litellm-failover` en vez de la etiqueta de celda; el scrape elige `litellm-casa` y `litellm-reserva`.
+      INFRA-2046 (parte 3): se retira la copia `litellm-ovh`; quedan casa y reserva, con la misma Valkey.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config

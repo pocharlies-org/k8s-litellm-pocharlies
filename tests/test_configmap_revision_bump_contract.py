@@ -56,7 +56,6 @@ VIGILADOS = [
     ("litellm-config", "litellm", "config.k8s.e-dani.com/revision", "config-"),
     ("litellm-config", "plan-gateway", "config.k8s.e-dani.com/revision", "config-"),
     ("plan-gateway-config", "plan-gateway", "plan-gateway/revision", "plan-gateway-"),
-    ("litellm-config", "litellm-ovh", "config.k8s.e-dani.com/revision", "config-"),
     ("litellm-config", "plan-gateway-ovh", "config.k8s.e-dani.com/revision", "config-"),
     ("plan-gateway-config", "plan-gateway-ovh", "plan-gateway/revision", "plan-gateway-"),
     # Squid lee su config solo al arrancar (sin `squid -k reconfigure`: pid_filename none).

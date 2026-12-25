@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = sorted((ROOT / "k8s").glob("*.yaml")) + sorted((ROOT / "k8s-canary").glob("*.yaml"))
 
 # k8s-infra databases/postgres-shared/cluster.yaml, rol `litellm`. Si alli cambia, aqui tambien.
-ROLE_CONNECTION_LIMIT = 130  # INFRA-2046: 100 otra vez al retirar litellm-ovh
+ROLE_CONNECTION_LIMIT = 100  # INFRA-2046
 # dgx-dashboard worker/productor/backend (control-nexus) con el mismo rol: 9 medidas el 14-12.
 OTHER_CONSUMERS = 10
 # Schema engine de `prisma migrate` en el arranque de cada pod nuevo.
@@ -65,7 +65,7 @@ def _pool_limit():
 
 def test_the_role_users_are_the_proxy_cells_and_the_canary():
     names = {d["metadata"]["name"] for d in _deployments_with_litellm_role()}
-    assert {"litellm", "litellm-ovh", "litellm-reserva", "litellm-canary"} <= names, names
+    assert {"litellm", "litellm-reserva", "litellm-canary"} <= names, names
 
 
 def test_a_full_rollout_fits_the_role_connection_limit():

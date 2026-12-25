@@ -698,8 +698,8 @@ def test_el_deployment_monta_el_modulo_y_la_lista_de_mesas():
     bots = next(e for e in contratos if e["id"] == "dgx.litellm.virtual-key.orca-bots.v1")
     # Las mesas con key propia son exactamente los bots del contrato, y el Orca de pruebas (INFRA-1951) en las dos celdas.
     assert env["LITELLM_ORCA_MESA_KEYS"].split(",") == bots["value"].split(",") + ["orca-pods-test"]
-    ovh = next(c for c in named("Deployment", "litellm-ovh")["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
-    assert {e["name"]: e.get("value") for e in ovh["env"]}["LITELLM_ORCA_MESA_KEYS"] == env["LITELLM_ORCA_MESA_KEYS"]
+    reserva = next(c for c in named("Deployment", "litellm-reserva")["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
+    assert {e["name"]: e.get("value") for e in reserva["env"]}["LITELLM_ORCA_MESA_KEYS"] == env["LITELLM_ORCA_MESA_KEYS"]
     mod = _pod([None], {}, env["LITELLM_ORCA_MESA_KEYS"])
     assert mod.mesa_de(_req(), "orca-pods-test") == "orca-pods-test"
     topes = {"por_mesa": 2, "orca_total": 16, "proveedores": {"alibaba": 1}}

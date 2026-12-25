@@ -386,8 +386,7 @@ def test_tier_afinidad_anclado_al_mismo_nodo_que_litellm(docs):
     (celda de casa: topology=lan + workload=cpu + amd64, DGX-1090), para que
     vivan juntos. Desde INFRA-1746 la misma regla aplica dentro de la celda
     OVH: `litellm-valkey-ovh` comparte afinidad con `litellm-ovh`."""
-    for valkey, proxy in (("litellm-valkey", "litellm"),
-                         ("litellm-valkey-ovh", "litellm-ovh")):
+    for valkey, proxy in (("litellm-valkey", "litellm"),):
         vk = next(d for d in docs
                   if d.get("kind") == "Deployment" and d["metadata"]["name"] == valkey)
         lite = next(d for d in docs
