@@ -701,6 +701,15 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
         for row in shape_new.get("active") or []:
             assert "session_title" in row, "falta session_title en la fila"
             row.pop("session_title")
+        # Y para `orca_mesa` (25-12, DGX-2521): la mesa de Orca de la peticion.
+        # ADITIVA, el panel la lee con .get().
+        for row in shape_new.get("active") or []:
+            assert "orca_mesa" in row, "falta orca_mesa en la fila"
+            row.pop("orca_mesa")
+        # Y para `user_agent` (25-12, DGX-2520): el User-Agent del cliente, del que el panel saca el harness. ADITIVA.
+        for row in shape_new.get("active") or []:
+            assert "user_agent" in row, "falta user_agent en la fila"
+            row.pop("user_agent")
         assert _shape(body_old) == shape_new, (
             f"la forma cambio:\nantes: {json.dumps(_shape(body_old))}\n"
             f"ahora: {json.dumps(shape_new)}"

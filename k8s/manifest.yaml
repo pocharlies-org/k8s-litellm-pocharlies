@@ -987,27 +987,22 @@ data:
         id: correo-clasificador-ds
         supported_reasoning_efforts: [none]
         reasoning_effort_levels: [none]
-    # DGX-2066 (08-12-2026): Qwen4-35B-A3B en dgx3, servido por Infernix (el motor que gano en el lab, DGX-2090/
-    # DGX-2101) en el Deployment `llm/qwen4-35b-a3b` (k8s-ai, overlay qwen4-infernix-dgx3-20261208): UN motor, el GPU
-    # unico de la maquina, con el corte rank-1 de rechazo por peticion (`--ablate`, parche 0002 de Infernix). Sustituye
-    # al alias temporal del lab de DGX-2104 (`openai/qwen4-lab`, id `qwen4-35b-lab`): mismo nombre, el motor de
-    # produccion. No es gemelo de nadie: no cae a Alibaba — alli no existe este modelo con estos pesos.
-    # DGX-2158 (09-12, Dani): con el motor caido cae al residente LOCAL (`router_settings.fallbacks`), sin mas saltos
-    # desde DGX-2205. El muestreo lo rehace `async_pre_call_deployment_hook` en el salto.
+    # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
+    # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
+    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Con el Mac dormido o Splash parado cae al
+    # residente LOCAL y luego a DeepSeek (`router_settings.fallbacks`, DGX-2158): `connect_timeout_seconds` corta la
+    # conexion a los 5 s y sin reintentos el salto es inmediato. El muestreo lo rehace
+    # `async_pre_call_deployment_hook` en el salto. No es gemelo de nadie: no cae a Alibaba.
     - model_name: qwen4-35b
       litellm_params:
-        model: openai/qwen4-35b-a3b
-        api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
+        model: openai/pocharlies/Qwen4-35B-A3B-NVFP4-MLX
+        api_base: http://100.82.219.103:8704/v1
         api_key: not-used
-        # 600 y no 240: no hay a donde caer (sin fallback), y un prefijo largo en frio es lento de verdad; cortar antes
-        # seria devolver un error por algo que estaba trabajando.
         timeout: 600
-        # 8 = el `--max-concurrency` del motor. El semaforo es por deployment y por pod, y aqui hay UN pod: 8
-        # admitidas, y lo que pase de 8 espera plaza o muere visible (429), nunca encolado sin dueño.
-        max_parallel_requests: 8
-        # Sello EXPLICITO a 0: sin sello la peticion recibe el `--refusal-lambda` del motor (su defecto), y el alias
-        # «censurado» tiene que ser el modelo intacto pase lo que pase con ese defecto.
-        extra_body: { cache_salt: "refusal:0" }
+        num_retries: 0
+        max_retries: 0
+        # 4 = las peticiones que admite el portatil; el semaforo es por deployment y por pod.
+        max_parallel_requests: 4
       model_info:
         name: Qwen 4 35B
         ui_group: Local · gratis
@@ -1015,30 +1010,26 @@ data:
         ui_order: 70
         # id estable con sufijo de backend, el mismo criterio de `qwen38-flash-next` (DGX-852): es la llave con la que
         # el pin de backend y el health-check identifican el motor, y no puede cambiar de nombre en cada rollout.
-        id: qwen4-35b-tp1
+        id: qwen4-35b-macbook
         mode: chat
-        backend: dgx3
-        # El `--max-context` del motor (262144, el de la receta medida en el lab).
+        backend: mac-casa
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # DGX-2142: vision activa y comprobada en produccion con imagen y video.
         supports_vision: true
         supports_reasoning: true
-        # Infernix acepta none/minimal/low/medium/high/xhigh (openai_chat_request.cpp); el menu es el de qwen38.
-        supported_reasoning_efforts: [none, low, medium, xhigh]
-        reasoning_effort_levels: [none, low, medium, xhigh]
-        # Mismo trato que los residentes de razonamiento: el health-check de fondo manda max_tokens=16 y un motor que
-        # piensa gasta ese presupuesto pensando -> content vacio con 200, que el bucle apunta como unhealthy y enfria
-        # el alias.
+        supported_reasoning_efforts: [none, low, high, xhigh]
+        reasoning_effort_levels: [none, low, high, xhigh]
+        connect_timeout_seconds: 5
+        # Sin sondeo de fondo: cada sondeo es inferencia real en el portatil.
         disable_background_health_check: true
         <<: *resident_never_cools
     # La ruta abliterada de dgx3: con `cache_salt: "refusal:<L>"` el motor corta la direccion de rechazo en attn_out y
     # mlp_out de las 40 capas con esa fuerza, solo para esta peticion.
     # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
     # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
-    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): el alias censurado conserva su cache
-    # intacta y este paga el prefijo en cada peticion.
+    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): este alias paga el prefijo en cada
+    # peticion.
     # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
     # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
     # DGX-2319: sin fallback; con el motor caido da error visible (el sello nunca sale de casa).
@@ -1063,7 +1054,7 @@ data:
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
-        # DGX-2156: el mismo motor que `qwen4-35b`, y el sello no toca la torre de vision: medido 8/8 en Infernix con
+        # DGX-2156: el sello no toca la torre de vision: medido 8/8 en Infernix con
         # `refusal:1.5`. Con false, `_vision_target` desviaba cada imagen a qwen38-flash-next, saturado, y se colgaba.
         supports_vision: true
         supports_reasoning: true
@@ -4363,8 +4354,8 @@ data:
       # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
-      # OWU-165: si Qwen4 de dgx3 no responde, intenta Qwen3.8 local y después DeepSeek local.
-      # En llm-ds, los dos Services Qwen quedan sin endpoints y DeepSeek es el residente.
+      # OWU-165: si `qwen4-35b` (el MacBook) no responde, intenta Qwen3.8 local y después DeepSeek local.
+      # En llm-ds, el Service de Qwen3.8 queda sin endpoints y DeepSeek es el residente.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -5116,13 +5107,19 @@ data:
             "allowed": sorted(CHATGPT_ALLOWED_KEY_ALIASES),
         }
 
-    def _infra2001_live_allowed(requested, key_label, call_type):
+    def _infra2001_live_allowed(requested, key_label, call_type, data):
         """INFRA-2005 (temporal): la key exclusiva de la sesion de voz INFRA-2001 llega SOLO a
         GPT-Live por /v1/realtime/calls (suscripcion ChatGPT, sin OpenRouter), sin entrar en la
-        lista general de `gpt-*`. Se retira al borrar la key."""
+        lista general de `gpt-*`. Se retira al borrar la key.
+
+        Cada llamada pasa dos veces: la del cliente y la del observador con el que el proxy la mide
+        (`_arealtime`, con el id de la llamada y sin websocket de cliente). El websocket que abra el
+        propio cliente sigue cerrado."""
         # CONTRACT: dgx.litellm.infra2001-live.v1
+        observer = (call_type == "_arealtime" and "chatgpt_realtime_call_id" in data
+                    and "websocket" not in data)
         return (requested == "gpt-live-1-codex" and key_label == "infra-2001-live"
-                and call_type == "arealtime_calls")
+                and (call_type == "arealtime_calls" or observer))
 
     # INFRA-1990: la Realtime API es de PAGO, no la suscripcion ChatGPT, aunque el alias empiece
     # por `gpt-`: no hereda LITELLM_CHATGPT_ALLOWED_KEYS. Por prefijo, para que un alias futuro
@@ -7813,7 +7810,7 @@ data:
     # tal cual: quien lo pide sabe a que habla.
     SWAPPABLE_ALIASES = frozenset({
         "tooling", "high", "max",
-        # DGX-2066 (04-12): los dos nombres del motor de dgx3, arrastrados por THINKING_TIERS igual que
+        # DGX-2066 (04-12): los dos nombres de Qwen4, arrastrados por THINKING_TIERS igual que
         # `deepseek-v4-flash-0731`: `test_los_tres_tiers_son_swappable` exige que todo tier este aqui, o
         # `_apply_family_sampling` sale por el return temprano y le manda a Qwen4 el sampling de otra familia.
         # Consecuencia honesta: estos dos alias dejan de respetar el sampling del cliente y reciben
@@ -7899,9 +7896,9 @@ data:
         # Sin esta linea el default seria el del servidor, que segun la model
         # card es el xhigh de fabrica: pensar al maximo sin que nadie lo pida.
         "qwen38-flash-next": "low",
-        # DGX-2066 (04-12): los dos nombres del motor de dgx3, con el mismo default que su hermano de
+        # DGX-2066 (04-12): los dos nombres de Qwen4, con el mismo default que su hermano de
         # qwen38. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
-        # del SERVIDOR: el motor arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
+        # del SERVIDOR: el motor de dgx3 arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
         # presupuesto pensando (es exactamente el fallo que cazó el 25-08 con DeepSeek). Con `low` el censurado
         # y el abliterado piensan igual.
         "qwen4-35b": "low",
@@ -9491,6 +9488,28 @@ data:
                 continue
         return None
 
+    def _user_agent_header(data):
+        """El User-Agent del cliente, o None (DGX-2520). Mismas tres fuentes que
+        _hermes_profile. Solo etiqueta la fila en vuelo; fail-open: nunca lanza."""
+        try:
+            sources = [
+                data.get("headers"),
+                (data.get("metadata") or {}).get("headers"),
+                (data.get("litellm_metadata") or {}).get("headers"),
+            ]
+        except AttributeError:
+            return None
+        for source in sources:
+            if not isinstance(source, dict):
+                continue
+            try:
+                for key, value in source.items():
+                    if isinstance(key, str) and key.lower() == "user-agent" and value:
+                        return str(value)
+            except (AttributeError, TypeError):
+                continue
+        return None
+
     def _stamp_session_title(data, titulo) -> bool:
         """Sella spend_logs_metadata.session_title: la etiqueta que el cliente mandó
         por cabecera, para el HISTÓRICO — el índice de títulos del x86 no ve las
@@ -9510,6 +9529,24 @@ data:
             _meta["spend_logs_metadata"] = _slm
         # CONTRACT: dgx.litellm.spendlogs-session-title.v1
         _slm["session_title"] = str(titulo)
+        return True
+
+    def _stamp_orca_mesa(data, mesa) -> bool:
+        """Sella spend_logs_metadata.orca_mesa: la mesa (bot) de Orca, `worker` o `(chat)`, según
+        orca_limits.mesa_de. Sin mesa (no es de Orca) no se escribe nada. True si sello."""
+        if not mesa or not isinstance(data, dict):
+            return False
+        _mvar = "litellm_metadata" if "litellm_metadata" in data else "metadata"
+        _meta = data.get(_mvar)
+        if not isinstance(_meta, dict):
+            _meta = {}
+            data[_mvar] = _meta
+        _slm = _meta.get("spend_logs_metadata")
+        if not isinstance(_slm, dict):
+            _slm = {}
+            _meta["spend_logs_metadata"] = _slm
+        # CONTRACT: dgx.litellm.spendlogs-orca-mesa.v1
+        _slm["orca_mesa"] = str(mesa)
         return True
 
     def _stamp_fallback_hop(kwargs, hop, motivo) -> bool:
@@ -9761,7 +9798,7 @@ data:
                     requested_model, _resolve_key_label(user_api_key_dict)
                 )
                 if _denied and _infra2001_live_allowed(
-                        requested_model, _resolve_key_label(user_api_key_dict), call_type):
+                        requested_model, _resolve_key_label(user_api_key_dict), call_type, data):
                     _denied = False
                     data["disable_fallbacks"] = True
             if _denied:
@@ -10247,6 +10284,13 @@ data:
                 _stamp_session_title(data, _session_title_header(data))
             except Exception as e:
                 log.warning("session title stamp error: %s", e)
+            # DGX-2521: la mesa de Orca, con la misma regla que los topes (key propia o x-orca-mesa).
+            _mesa = None
+            try:
+                _mesa = orca_limits.mesa_de(data, key_alias) if orca_limits is not None else None
+                _stamp_orca_mesa(data, _mesa)
+            except Exception as e:
+                log.warning("orca mesa stamp error: %s", e)
             try:
                 _route_meta = data.get("metadata")
                 if not isinstance(_route_meta, dict):
@@ -10280,6 +10324,9 @@ data:
                     claude_class=session_router._claude_class(data) if session_router is not None else None,
                     # Título del chat de Orca/Paseo en la fila en vivo (DGX-2282).
                     session_title=_session_title_header(data),
+                    orca_mesa=_mesa,
+                    # Que harness pide (DGX-2520): el panel lo clasifica.
+                    user_agent=_user_agent_header(data),
                     priority=(data.get("extra_body") or {}).get("priority") if isinstance(data.get("extra_body"), dict) else None,
                 )
             except Exception as e:
@@ -11211,7 +11258,7 @@ data:
     # DGX-2149 (09-12-2026, Dani): y un tope por MODELO FINAL de cualquier proveedor (local incluido), `modelos` =
     # {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
     # sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
-    # backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
+    # backend (qwen38-flash-next y qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
     # DGX-2501: `modelos` admite además local-flash / local-flash-uncensored, que cuentan por el nombre pedido.
     def _sanitize_orca_limites(raw):
         raw = raw if isinstance(raw, dict) else {}
@@ -14784,6 +14831,8 @@ data:
             profile: Any = None,
             claude_class: Any = None,
             session_title: Any = None,
+            orca_mesa: Any = None,
+            user_agent: Any = None,
             priority: Any = None,
         ) -> Dict[str, Any]:
             now = self.clock()
@@ -14817,6 +14866,11 @@ data:
                     # Título del chat de Orca/Paseo (x-claude-session-title, DGX-2282):
                     # etiqueta normalizada del cliente, nunca recorte del prompt.
                     "session_title": " ".join(str(session_title).split())[:120] if session_title else None,
+                    # Mesa (bot) de Orca, `worker` o `(chat)` (DGX-2521); None = no es de Orca.
+                    "orca_mesa": str(orca_mesa) if orca_mesa else None,
+                    # DGX-2520: el User-Agent del cliente, para que el panel sepa
+                    # que harness hace la peticion. None = sin cabecera.
+                    "user_agent": " ".join(str(user_agent).split())[:160] if user_agent else None,
                     # Prioridad de vLLM que apply_priority sello en extra_body
                     # (DGX-589): el panel ordena con ella la cola estimada del
                     # motor. None = sin prioridad (0) o destino que no es el
@@ -15528,6 +15582,8 @@ data:
                     "profile": raw.get("profile"),
                     "claude_class": raw.get("claude_class"),
                     "session_title": raw.get("session_title"),
+                    "orca_mesa": raw.get("orca_mesa"),
+                    "user_agent": raw.get("user_agent"),
                     "priority": raw.get("priority"),
                     "prompt_tokens": raw.get("prompt_tokens"),
                     "prompt_tokens_estimate": raw.get("prompt_tokens_estimate"),
@@ -16499,7 +16555,7 @@ data:
     #     orca_total    en vuelo de todo Orca (mesas + workers);
     #     modelos_pago  {model_name: n}: en vuelo de Orca con ese modelo FINAL (tras session_router), por alias pedido;
     #     modelos       {modelo_final: n}: en vuelo de Orca con ese modelo que SIRVE (DGX-2149), cualquier proveedor y
-    #                   local incluido; los alias de un mismo backend (qwen4-35b y -uncensored) cuentan juntos.
+    #                   local incluido; los alias de un mismo backend (qwen38-flash-next y -uncensored) cuentan juntos.
     #                   Con la clave de un nombre que sigue al perfil (local-flash, local-flash-uncensored,
     #                   DGX-2501) frena solo a las peticiones que PIDEN ese nombre, sirva lo que sirva;
     #     proveedores  {proveedor: n}: en vuelo de Orca con ese proveedor del modelo final (SC-7607);
@@ -16675,8 +16731,8 @@ data:
     def modelo_final_de(modelo):
         """DGX-2149: el modelo FINAL que sirve la petición, para el tope `modelos`. Es el
         `litellm_params.model` del primer deployment del alias, sin el prefijo de proveedor
-        (openai/qwen4-35b-a3b -> qwen4-35b-a3b). Mismo despliegue que mira proveedor_de (get_model_list),
-        así que los alias de un backend (qwen4-35b y qwen4-35b-uncensored, ambos openai/qwen4-35b-a3b)
+        (openai/qwen38-flash-next -> qwen38-flash-next). Mismo despliegue que mira proveedor_de (get_model_list),
+        así que los alias de un backend (qwen38-flash-next y su -uncensored, ambos openai/qwen38-flash-next)
         caen en la misma clave y comparten tope. None si no se resuelve (la petición no cuenta en ese tope)."""
         try:
             from litellm.proxy.proxy_server import llm_router
@@ -17272,7 +17328,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18353,7 +18409,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18696,7 +18752,7 @@ spec:
         app: litellm-ovh
         litellm-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19093,7 +19149,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-7d30456c4a12
+        config.k8s.e-dani.com/revision: config-cfa4a80011d9
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false

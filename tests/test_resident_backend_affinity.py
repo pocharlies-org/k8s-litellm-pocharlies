@@ -385,9 +385,9 @@ def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
     con_id = [i for i in ids if i]
     assert len(con_id) == len(set(con_id)), f"ids duplicados: {con_id}"
     gemelos = [i for i in con_id if i.endswith(GEM)]
-    # DGX-2131 (08-12): seis. El par del TP=2, el gemelo TP=1 de qwen38 en dgx3 (DGX-852, vuelve como modo de
-    # dgx3_mode) y el par de Qwen4 en dgx3 (`qwen4-35b-tp1` y su abliterado): motores distintos, ningun id repetido.
-    assert len(gemelos) == 6, gemelos
+    # INFRA-2030: cinco. El par del TP=2, el gemelo TP=1 de qwen38 en dgx3 (DGX-852, vuelve como modo de
+    # dgx3_mode) y el Qwen4 abliterado de dgx3 (`qwen4-35b` pasa al MacBook): motores distintos, ningun id repetido.
+    assert len(gemelos) == 5, gemelos
     assert "correo-clasificador" in con_id     # y el clasificador, clavado a SI
 
 
