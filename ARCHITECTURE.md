@@ -41,7 +41,9 @@ Esos avisos salen con la Valkey sana (INFRA-1988): vence el plazo porque el proc
 de `atlantic` no lo explica sola (siguen tras reservar 400m y 250m, y también en `sauvage` sin presión de CPU). Lo que más lo paraba
 (medido el 25-12): abrir y renombrar en disco el fichero de peticiones en vuelo desde el propio bucle
 (`active_request_tracking._flush_locked`, 144 de 188 pilas, hilo con 7-9 % de CPU). Por eso el volumen `tracking` va en
-RAM (`medium: Memory`). El vigía de `session_router` (`vigilar_bucle`) escribe «bucle parado» con la duración, la CPU
+RAM (`medium: Memory`). Después (25-12) quedó el recorrido
+de la petición entera en cada chunk del stream para buscar id y backend (~21 ms de CPU por chunk con 300 mensajes): el
+hook del iterador lo hace una vez por stream. El vigía de `session_router` (`vigilar_bucle`) escribe «bucle parado» con la duración, la CPU
 del hilo, el GC y las pilas (fichero, línea y función), y un resumen por minuto.
 
 **GPT Realtime, apagado** (INFRA-1990). `gpt-realtime-2.1` es API de pago de OpenAI, no suscripción: puerta propia `LITELLM_REALTIME_ALLOWED_KEYS` (sin la env, nadie), solo `/v1/realtime`, sin credencial (`OPENAI_REALTIME_API_KEY`) ni health check. No activar sin la decisión de Dani: LiteLLM cobra por respuesta ya iniciada y comprueba el presupuesto al conectar, así que no corta de forma estricta una sesión abierta ni varias a la vez.
