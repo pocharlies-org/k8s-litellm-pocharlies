@@ -46,7 +46,7 @@ def _pure_gate():
 
 def test_tooling_admission_follows_the_ready_resident_during_transitions():
     gate = _pure_gate()
-    qwen_ready = {
+    exl3_ready = {
         "phase": "waiting",
         "desired_mode": "llm-tp",
         "effective_mode": "creative",
@@ -61,21 +61,21 @@ def test_tooling_admission_follows_the_ready_resident_during_transitions():
     assert gate({"phase": "waiting"}, "tooling") == (
         False, "tooling_resident_not_ready"
     )
-    assert gate(qwen_ready, "tooling") == (True, None)
+    assert gate(exl3_ready, "tooling") == (True, None)
     # 26-09: `qwen38-27b` ya no es residente de ningun perfil (salió del
-    # model_list con `creative` sin destino): cae a la puerta historica, como
+    # model_list): cae a la puerta historica, como
     # cualquier nombre que no sea residente.
-    assert gate(qwen_ready, "qwen38-27b") == (False, "compute_mode_transition")
+    assert gate(exl3_ready, "qwen38-27b") == (False, "compute_mode_transition")
     # 26-08: el nombre directo del residente llm-tp es qwen38-flash-next.
-    assert gate(qwen_ready, "qwen38-flash-next") == (
+    assert gate(exl3_ready, "qwen38-flash-next") == (
         False, "tooling_resident_not_ready"
     )
     # Fuera de los residentes/tooling se mantiene la puerta historica —
     # incluido el nombre directo de DeepSeek, que ya no es residente de perfil.
-    assert gate(qwen_ready, "deepseek-v4-flash-0731") == (
+    assert gate(exl3_ready, "deepseek-v4-flash-0731") == (
         False, "compute_mode_transition"
     )
-    assert gate(qwen_ready, "ornith-1.0") == (False, "compute_mode_transition")
+    assert gate(exl3_ready, "ornith-1.0") == (False, "compute_mode_transition")
 
 
 def test_llm_tp_sirve_con_cualquiera_de_sus_dos_motores():

@@ -505,9 +505,9 @@ spec:
                       #   kubectl get deploy -n llm qwen38-flash-next -o jsonpath=...
                       #     VLLM_REFUSAL_LAMBDA = "0"
                       #
-                      # Un head que NO contesta aqui NO es un fallo: los dos perfiles de
-                      # computo son exclusivos, asi que uno de los dos backends esta siempre
-                      # a 0 replicas. Solo se reporta un lambda LEIDO y distinto de 0.
+                      # Un head que NO contesta aqui NO es un fallo: los perfiles de
+                      # computo son exclusivos, asi que siempre hay backends a 0
+                      # replicas. Solo se reporta un lambda LEIDO y distinto de 0.
                       # (base, lambda ESPERADO segun el manifiesto)
                       DIALES = {
                           "qwen38-flash-next": (
@@ -516,8 +516,6 @@ spec:
                           "deepseek-v4-flash-0731": (
                               "http://deepseek-v4-flash-0731"
                               ".llm.svc.cluster.local:8000", 0.0),
-                          # 26-09-2026: fuera `qwen38-27b` con el perfil
-                          # `creative` (ver RESIDENTES mas arriba).
                       }
                       dial_alto = []
                       dial_leido = {}

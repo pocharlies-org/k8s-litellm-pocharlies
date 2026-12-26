@@ -1217,8 +1217,8 @@ async def _sticky_set_bg(sid, plan):
 
 
 def _parse_vllm_gauges(text, model_name=None):
-    """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
-    las series que haya (una por engine). (None, None) si no aparece ninguna."""
+    """(waiting, running) del texto Prometheus de vLLM o TensorFold para `model_name` (vacío: todas),
+    sumando las series que haya (una por engine). (None, None) si no aparece ninguna."""
     model_name = VLLM_MODEL_NAME if model_name is None else model_name
     marca = f'model_name="{model_name}"' if model_name else ""
     waiting = running = None
