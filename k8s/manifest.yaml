@@ -17360,7 +17360,7 @@ spec:
   # se asume aqui.
   #
   # 2026-08-19: de 4 a 2. Las 4 eran sobre-arquitectura y su precio era un rollout
-  # de ~50 min (ver la aritmetica en progressDeadlineSeconds mas abajo). Medido
+  # de ~50 min. Medido
   # sobre 89.672 peticiones de 48h y `kubectl top`:
   #   - CPU por pod: 5-6m contra un request de 300m. LiteLLM es un proxy async
   #     I/O-bound: la concurrencia es espera al backend, no trabajo de CPU.
@@ -17752,7 +17752,7 @@ spec:
             # limite de CPU el pod burstea igual sobre lo libre real -- el request
             # solo decide donde cabe y el reparto de shares bajo contienda.
             # Efecto en el pool: 4x310m = 1240m comprometidos pasan a 2x160m = 320m,
-            # 920m devueltos, que es lo que hace que el surge quepa de sobra.
+            # 920m devueltos.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
             requests: { cpu: 300m, memory: 2Gi }
