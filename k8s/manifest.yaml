@@ -18049,6 +18049,9 @@ spec:
             - { name: tracking, mountPath: /shared/tracking }
           resources:
             # 2026-08-14: 512Mi/3Gi eran de la era singleton y el OOM lo probo.
+            # INFRA-2148 (INFRA-2134): pasa a "1" para que LiteLLM tenga cuota bajo saturacion.
+            # Lo de abajo es el historico; antes de desplegar, `ubuntu` debe tener hueco.
+            #
             # CPU request 300m y no mas: los ks5 estan al 86-97% de CPU PEDIDA
             # (comprometida de verdad, no sobre-pedida -- finding del 07-08) y
             # con "1" el scheduler no encontraba hueco y el rollout se quedo en
@@ -18066,7 +18069,7 @@ spec:
             # 920m devueltos.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
-            requests: { cpu: 300m, memory: 2Gi }
+            requests: { cpu: "1", memory: 2Gi }
             limits:   { memory: 6Gi }
           lifecycle:
             preStop:
