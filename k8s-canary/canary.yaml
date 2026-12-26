@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 9eebdf45833b3c7e
+        gate.k8s.e-dani.com/render: deabcc3e791960ac
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -68,7 +68,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:sha256-869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.116.0-codex-107eb56296c@sha256:91c9b7f516128521f86e2a3f6af5bfd40c8b769320b0b8b216705daeb126bd0e
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
