@@ -91,14 +91,20 @@ def test_chat_efforts_match_the_official_codex_catalog(name):
 
 def test_the_image_aliases_go_to_the_chatgpt_provider_for_free_and_unprobed():
     _, cfg = _config()
-    by_name = {m["model_name"]: m for m in cfg["model_list"]}
     for name in IMAGE_ALIASES:
-        entry = by_name[name]
-        assert entry["litellm_params"] == {"model": f"chatgpt/{name}"}, name
-        assert entry["model_info"]["mode"] == "image_generation"
-        assert entry["model_info"]["input_cost_per_image"] == 0
-        # un health check de imagen generaria una imagen por ronda contra la cuota de la cuenta
-        assert entry["model_info"]["disable_background_health_check"] is True
+        entries = [m for m in cfg["model_list"] if m["model_name"] == name]
+        # INFRA-2064: uno por cuenta, como los de texto
+        assert {e["model_info"]["id"]: e["litellm_params"] for e in entries} == {
+            f"gpt-acct-{profile}-{name[4:]}": {"model": f"chatgpt/{name}",
+                                              "chatgpt_auth_file": f"/var/run/chatgpt-oauth/{filename}"}
+            for profile, filename in (("personal", "auth.json"), ("cloudblue", "cloudblue.json"),
+                                      ("speedo", "speedo.json"), ("correo", "correo.json"))}, name
+        for entry in entries:
+            assert entry["model_info"]["mode"] == "image_generation"
+            assert entry["model_info"]["input_cost_per_image"] == 0
+            # un health check de imagen generaria una imagen por ronda contra la cuota de la cuenta
+            assert entry["model_info"]["disable_background_health_check"] is True
+
 
 def test_the_live_alias_goes_to_the_chatgpt_provider_for_free_and_unprobed():
     """DGX-1779: voz GPT-Live por la llamada quicksilver de Codex (WebRTC, /v1/realtime/calls), la
