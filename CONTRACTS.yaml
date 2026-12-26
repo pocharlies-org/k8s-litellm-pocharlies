@@ -597,6 +597,10 @@ contracts:
       same name, same keys, same fallbacks (`qwen38-flash-next`, then
       `deepseek-v41-flash`). `qwen4-35b-uncensored` stays on the dgx3 engine, so
       the two aliases no longer share a server.
+      2026-12-25 (INFRA-2040, Dani): `qwen4-35b` no longer has any fallback edge
+      (it replaces the DGX-2158 / OWU-165 chain above): with Splash stopped or the
+      Mac asleep the request fails visibly and no other model answers. No alias,
+      key or field changed.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
