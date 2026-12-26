@@ -9807,6 +9807,33 @@ data:
             return False
 
 
+    def _custom_para_vllm(tools):
+        """Las herramientas tal como las acepta vLLM (ver async_pre_call_deployment_hook), o None si no cambian."""
+        if not isinstance(tools, list):
+            return None
+        salida, cambiado = [], False
+        for tool in tools:
+            if not isinstance(tool, dict):
+                salida.append(tool)
+                continue
+            if tool.get("type") == "namespace" and tool.get("name") == "functions":
+                dentro = tool.get("tools") or []
+                sueltas = [t for t in dentro if isinstance(t, dict) and t.get("type") == "custom"]
+                if sueltas:
+                    resto = [t for t in dentro if t not in sueltas]
+                    salida.extend(_custom_para_vllm(sueltas) or sueltas)
+                    if resto:
+                        salida.append({**tool, "tools": resto})
+                    cambiado = True
+                    continue
+            if (tool.get("type") == "custom" and isinstance(tool.get("format"), dict)
+                    and tool["format"].get("type") == "grammar"):
+                tool = {**tool, "format": {"type": "text"}}
+                cambiado = True
+            salida.append(tool)
+        return salida if cambiado else None
+
+
     class StripUnsupportedParams(litellm.integrations.custom_logger.CustomLogger):
         STRIP_PARAMS = {"reasoningSummary", "reasoning_summary"}
 
@@ -9873,21 +9900,26 @@ data:
                 # pasan a texto libre y vLLM las devuelve como custom_tool_call. Copiar la lista
                 # conserva la gramática original si el Router salta a un destino que sí la admite
                 # (Alibaba) y deja intactas las herramientas `function`.
+                # INFRA-2074: además descarta las `custom` metidas en un `namespace` (Codex declara así `exec`, su
+                # única shell). Las del namespace por defecto, `functions`, salen sueltas: Codex acepta la llamada sin
+                # namespace. Codex las manda en `tools` o en el item `additional_tools` de `input`.
                 info = kwargs.get("model_info")
-                tools = kwargs.get("tools")
-                if (isinstance(info, dict)
-                        and info.get("supports_custom_tool_grammar") is False
-                        and isinstance(tools, list)):
-                    updated = None
-                    for index, tool in enumerate(tools):
-                        if (isinstance(tool, dict) and tool.get("type") == "custom"
-                                and isinstance(tool.get("format"), dict)
-                                and tool["format"].get("type") == "grammar"):
-                            if updated is None:
-                                updated = list(tools)
-                            updated[index] = {**tool, "format": {"type": "text"}}
-                    if updated is not None:
-                        return {**kwargs, "tools": updated}
+                if isinstance(info, dict) and info.get("supports_custom_tool_grammar") is False:
+                    cambios = {}
+                    tools = _custom_para_vllm(kwargs.get("tools"))
+                    if tools is not None:
+                        cambios["tools"] = tools
+                    items = kwargs.get("input")
+                    if isinstance(items, list):
+                        nuevos = list(items)
+                        for index, item in enumerate(items):
+                            if isinstance(item, dict) and item.get("type") == "additional_tools":
+                                tools = _custom_para_vllm(item.get("tools"))
+                                if tools is not None:
+                                    nuevos[index] = {**item, "tools": tools}
+                                    cambios["input"] = nuevos
+                    if cambios:
+                        return {**kwargs, **cambios}
             return kwargs if bounded else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
@@ -17681,7 +17713,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-318f78794f9d
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18745,7 +18777,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-318f78794f9d
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19066,7 +19098,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-318f78794f9d
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19665,7 +19697,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-318f78794f9d
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
