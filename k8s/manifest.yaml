@@ -989,10 +989,9 @@ data:
         reasoning_effort_levels: [none]
     # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
     # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
-    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Con el Mac dormido o Splash parado cae al
-    # residente LOCAL y luego a DeepSeek (`router_settings.fallbacks`, DGX-2158): `connect_timeout_seconds` corta la
-    # conexion a los 5 s y sin reintentos el salto es inmediato. El muestreo lo rehace
-    # `async_pre_call_deployment_hook` en el salto. No es gemelo de nadie: no cae a Alibaba.
+    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Sin fallback (INFRA-2040): con el Mac dormido
+    # o Splash parado da error; `connect_timeout_seconds` corta la conexion a los 5 s y no hay reintentos. No es
+    # gemelo de nadie: no cae a Alibaba.
     - model_name: qwen4-35b
       litellm_params:
         model: openai/pocharlies/Qwen4-35B-A3B-NVFP4-MLX
@@ -4475,8 +4474,8 @@ data:
       # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
-      # OWU-165: si `qwen4-35b` (el MacBook) no responde, intenta Qwen3.8 local y después DeepSeek local.
-      # En llm-ds, el Service de Qwen3.8 queda sin endpoints y DeepSeek es el residente.
+      # INFRA-2040 (25-12-2026, Dani): FUERA la arista de `qwen4-35b` (OWU-165). O contesta el Splash del MacBook o
+      # la peticion da error visible: ningun otro modelo contesta en su lugar.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -4493,7 +4492,6 @@ data:
         - correo-clasificador: ["alibaba-q38-flash"]
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
-        - qwen4-35b: ["qwen38-flash-next", "deepseek-v41-flash"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
@@ -8767,40 +8765,6 @@ data:
             kwargs["stream_timeout"] = None
         return True
 
-    def _resample_on_fallback_hop(kwargs):
-        """DGX-2158: en un salto del Router a otra familia, el perfil de la familia que SIRVE.
-
-        `_apply_family_sampling` corre en el pre-call con el grupo pedido (`qwen4-35b`, perfil qwen4:
-        T 1.0 pensando, presence 1.5 sin pensar) y el fallback del Router reutiliza esos kwargs. Sin
-        esto, `qwen38-flash-next` recibiria la ficha de Qwen4. Quita las claves del perfil de origen y
-        pone las del destino, con el mismo pensamiento. Solo si el grupo pedido es de los que se pisan
-        (SWAPPABLE_ALIASES) y sin salida estructurada, igual que el pre-call. True si cambio algo.
-        """
-        try:
-            meta = kwargs.get("metadata") or kwargs.get("litellm_metadata")
-            if not isinstance(meta, dict):
-                return False
-            origen, destino = meta.get("original_model_group"), meta.get("model_group")
-            if not origen or not destino or origen == destino or origen not in SWAPPABLE_ALIASES:
-                return False
-            if _is_structured_output(kwargs):
-                return False
-            f_origen, f_destino = _family_of_alias(origen), _family_of_alias(destino)
-            if not f_origen or not f_destino or f_origen == f_destino:
-                return False
-            piensa = _thinking_is_on(kwargs, origen)
-            viejo, nuevo = FAMILY_SAMPLING[f_origen], FAMILY_SAMPLING[f_destino]
-            for k in set(viejo["set"]) | set(viejo.get("set_thinking") or {}):
-                kwargs.pop(k, None)
-            kwargs.update(nuevo["set_thinking"] if piensa and nuevo.get("set_thinking") else nuevo["set"])
-            for k in nuevo["drop"]:
-                kwargs.pop(k, None)
-            sampling_log.info("sampling: salto %s -> %s familia %s -> %s", origen, destino, f_origen, f_destino)
-            return True
-        except Exception as e:  # nunca romper una peticion por esto
-            log.debug("_resample_on_fallback_hop error: %s", e)
-            return False
-
     # INFRA-1798 (15-12-2026, Dani): los dos clientes que usaban `qwen38-off` y no pueden mandar
     # `reasoning_effort` piden el residente SIN pensar por defecto: el juez de comandos de Aurora
     # (key `aurora-rca`, el modelo lo fija un env y su bridge no reenvia el campo) y la compactacion de
@@ -9803,10 +9767,7 @@ data:
                 return deps
 
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
-            """DGX-2158: el muestreo de familia se decide en el pre-call con el grupo pedido, y el
-            Router NO vuelve a pasar por ahi en un fallback. Cada llamada a un deployment (saltos
-            incluidos) pasa por aqui: si el salto cambia de familia, se rehace el perfil."""
-            resampled = _resample_on_fallback_hop(kwargs)
+            """Cada llamada a un deployment (saltos del Router incluidos) pasa por aqui."""
             bounded = _bound_connect_timeout(kwargs)
             if call_type == "aresponses":
                 # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
@@ -9831,7 +9792,7 @@ data:
                             updated[index] = {**tool, "format": {"type": "text"}}
                     if updated is not None:
                         return {**kwargs, "tools": updated}
-            return kwargs if resampled or bounded else None
+            return kwargs if bounded else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
             return await _token_count_target(model, user_api_key_dict)
@@ -17467,7 +17428,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c44767c7c442
+        config.k8s.e-dani.com/revision: config-cc5634b0b1be
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18530,7 +18491,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-c44767c7c442
+        config.k8s.e-dani.com/revision: config-cc5634b0b1be
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18874,7 +18835,7 @@ spec:
         litellm-proxy: "true"
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c44767c7c442
+        config.k8s.e-dani.com/revision: config-cc5634b0b1be
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19271,7 +19232,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c44767c7c442
+        config.k8s.e-dani.com/revision: config-cc5634b0b1be
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19872,7 +19833,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-c44767c7c442
+        config.k8s.e-dani.com/revision: config-cc5634b0b1be
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
