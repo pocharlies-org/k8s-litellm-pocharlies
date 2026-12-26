@@ -195,9 +195,7 @@ def test_proxy_fallbacks_never_leave_local_models():
         "whisper-1": ["stt-turbo-mac"],
         "stt-vivo": ["stt-turbo-mac"],
         "stt-parakeet": ["stt-turbo-mac"],
-        # OWU-165: Qwen4 prueba primero Qwen3.8 local y después DeepSeek local.
-        # DGX-2319 (17-12-2026, Dani): su gemelo abliterado sin arista; ningun abliterado usa fallback.
-        "qwen4-35b": ["qwen38-flash-next", "deepseek-v41-flash"],
+        # INFRA-2040 (25-12-2026, Dani): ningun Qwen4 tiene arista; o contesta su motor o da error.
     }
     assert graph == PERMITIDAS, (
         "el grafo de fallbacks solo admite las aristas aprobadas (20-09-2026, "

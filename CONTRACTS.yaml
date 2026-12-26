@@ -126,6 +126,19 @@ contracts:
       SC-6212 (2026-11-21, Dani): the same exemption for the company's IT role: a company request whose x-company-rol
       is in COMPANY_ROL_SIEMPRE (today {"it"}) is neither sealed nor rejected (dgx.company.rol-header.v1), so an IT
       Request that finds no room on the resident runs on Alibaba with the switch off. Every other role keeps it.
+  - id: dgx.litellm.local-first-alias.v1
+    kind: schema
+    value: local-primero-<claude|chatgpt|alibaba>
+    anchor: "local-primero-"
+    role: publisher
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
+      orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
+      /api/model-routing/config, and stays there.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -468,6 +481,7 @@ contracts:
       misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
       INFRA-2046 (parte 2): los Services `litellm`, `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` eligen
       el nginx `litellm-failover` en vez de la etiqueta de celda; el scrape elige `litellm-casa` y `litellm-reserva`.
+      INFRA-2046 (parte 3): se retira la copia `litellm-ovh`; quedan casa y reserva, con la misma Valkey.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config
@@ -597,6 +611,10 @@ contracts:
       same name, same keys, same fallbacks (`qwen38-flash-next`, then
       `deepseek-v41-flash`). `qwen4-35b-uncensored` stays on the dgx3 engine, so
       the two aliases no longer share a server.
+      2026-12-25 (INFRA-2040, Dani): `qwen4-35b` no longer has any fallback edge
+      (it replaces the DGX-2158 / OWU-165 chain above): with Splash stopped or the
+      Mac asleep the request fails visibly and no other model answers. No alias,
+      key or field changed.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -796,6 +814,8 @@ contracts:
       2026-12-06 (DGX-2087): la cuenta info (claude-acct-info) sale del pool —
       su organizacion rechaza OAuth con 403 oauth_org_not_allowed — y con ella
       su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
+      2026-12-26 (INFRA-2130): entra la cuenta claude-acct-francis con su perfil
+      propio; son ocho, todas distintas. Aditivo: misma forma, sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema
@@ -1303,6 +1323,8 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
+      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
+      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
       cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against

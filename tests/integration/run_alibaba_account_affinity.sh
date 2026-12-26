@@ -34,7 +34,7 @@ docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELL
 # DGX-1103: con el Router de esta imagen, un timeout no aparca a un gemelo del residente y un 500 si.
 docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/resident_twin_cooldown.py
-# DGX-2319: Qwen4 censurado caido cae al residente local; el abliterado no usa fallback y falla visible.
+# INFRA-2040: Qwen4 caido falla visible en sus dos alias; ningun otro modelo contesta.
 docker run --rm -v "$REPO:/repo:ro" -e REPO=/repo -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/qwen4_fallback_chain.py
 # INFRA-1991: con el Mac dormido la peticion a `glimmer-1.5MBPRO` falla pronto; un turno lento no se corta.
