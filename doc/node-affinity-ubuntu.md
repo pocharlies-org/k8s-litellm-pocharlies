@@ -10,7 +10,7 @@
 
 Dani levanta el 25-12-2026 la exclusión de los masters de SC-381, **solo como reserva**. Condiciones de security: sin
 token de la API, sin privilegios, límite de 2 CPU (etcd corre en esos nodos) y toleración solo del taint del plano de
-control. Vuelta atrás: revertir el commit que pasa los Services al nginx; casa y OVH siguen detrás de `litellm-proxy`.
+control. Vuelta atrás: revertir el commit que pasa los Services al nginx; casa sigue detrás de `litellm-proxy`.
 
 Un corte en toda la casa es un riesgo aceptado por Dani (25-12-2026): la entrada por `traefik-lan` se queda como está.
 
