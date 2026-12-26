@@ -33,8 +33,9 @@ copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, cont
 **Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
 `orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca); si no, al `sonnet` de su
 familia en `subagentes_familias` del panel. Se fija por id de sesión + primer turno de usuario (un subagente decide solo)
-en `session-router:localprimero:*` (24 h); en local va sellada (ni fallback ni desborde). Sin tabla del panel o sin
-cuentas de Claude, se queda en local.
+en `session-router:localprimero:*` (7 días); en local va sellada (ni fallback ni desborde). Sin tabla del panel o sin
+cuentas de Claude, se queda en local. Con el modo del panel en `local-primero-*`, también entra la conversación
+principal nueva de una mesa que pida el `sonnet` de Claude o de ChatGPT (C8; subagentes y conversaciones abiertas, no).
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
