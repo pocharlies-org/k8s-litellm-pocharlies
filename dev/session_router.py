@@ -2889,6 +2889,11 @@ CODEX_LAST_READ_MAX_SECONDS = 60
 _codex_last_read = {}
 
 
+class SinCuotaChatGPT(Exception):
+    """INFRA-2064: imagen sin cuenta con hueco; el proxy contesta 429 con este mensaje."""
+    status_code = 429
+
+
 async def codex_account_filter(model, deployments, request_kwargs):
     if not deployments or str(model).startswith(("gpt-live-", "gpt-realtime")):
         return deployments
@@ -2926,8 +2931,11 @@ async def codex_account_filter(model, deployments, request_kwargs):
     now = time.time()
     readings = {account: _codex_reading(headers, now, usage, park)
                 for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
-    return await _select_subscription(model, kwargs, alias, by_account, order,
-                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    chosen = await _select_subscription(model, kwargs, alias, by_account, order,
+                                        client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    if not chosen and str(model).startswith("gpt-image-"):
+        raise SinCuotaChatGPT("Sin cuota de ChatGPT: ninguna cuenta de Codex tiene hueco para imágenes")
+    return chosen
 
 
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
