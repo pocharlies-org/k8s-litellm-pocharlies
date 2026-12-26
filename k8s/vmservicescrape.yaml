@@ -17,3 +17,7 @@ spec:
     - port: http
       path: /metrics
       interval: 30s
+      # INFRA-2046: los Services raspados son ahora litellm-casa y litellm-reserva; el job sigue siendo `litellm`.
+      relabelConfigs:
+        - targetLabel: job
+          replacement: litellm
