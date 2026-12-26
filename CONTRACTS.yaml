@@ -2705,9 +2705,11 @@ contracts:
     role: provider
     files:
       - k8s/manifest.yaml
-    status: active
+    status: deprecated
+    replaced_by: "ninguno (excepcion temporal de INFRA-2005, retirada)"
+    remove_after: 2026-12-28
     note: >-
       INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
       `gpt-live-1-codex` por la llamada (`arealtime_calls`) y el observador interno que la mide
       (`_arealtime` con id de llamada y sin websocket de cliente); no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
-      Se retira al acabar la prueba de INFRA-2001 (key, item de 1Password y excepcion).
+      Retirada el 2026-12-25 tras la prueba de INFRA-2001 (201, WebRTC y cierre a las 15:29:34Z): sin excepcion en el hook.
