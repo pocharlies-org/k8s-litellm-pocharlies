@@ -1,11 +1,11 @@
 """INFRA-1746: la celda OVH es un espejo de la de casa, no un segundo producto.
 
 POR QUE EXISTE. El contrato es `litellm.litellm.svc:4000` y lo consumen Orca,
-Hermes y media compañía. La celda OVH (`litellm-ovh`, `plan-gateway-ovh`,
-`litellm-valkey-ovh`) nace detras del MISMO Service, con la MISMA imagen y el
-MISMO ConfigMap. Dos Deployment copiados a mano divergen en cuanto alguien
-arregla uno: el proxy de casa recibe el fix y el de OVH sigue con el bug, y
-eso solo se ve cuando el trafico cae en la celda olvidada. Este test cierra la
+Hermes y media compañía. `plan-gateway-ovh` y la reserva `litellm-reserva`
+(INFRA-2046) son espejos de casa, con la MISMA imagen y el MISMO ConfigMap.
+Dos Deployment copiados a mano divergen en cuanto alguien arregla uno: el de
+casa recibe el fix y su espejo sigue con el bug, y eso solo se ve cuando el
+trafico cae en la celda olvidada. Este test cierra la
 deriva: cualquier diferencia de entorno entre celdas tiene que estar declarada
 aqui, y lo demas tiene que ser identico.
 

@@ -17488,7 +17488,7 @@ spec:
       #   de control ks5 (topology=ovh, workload=core).
       # - Sin topologySpreadConstraints: un solo nodo elegible en la zona.
       # - Tolerancias unreachable/not-ready por defecto (300 s): un corte corto
-      #   del kubelet no reinicia el proxy; la celda OVH cubre el corte largo.
+      #   del kubelet no reinicia el proxy.
       tolerations:
         - { key: pool, operator: Equal, value: dev, effect: PreferNoSchedule }
       affinity:
@@ -17986,7 +17986,7 @@ metadata:
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
-  # INFRA-2046: todas las celdas (casa, OVH y reserva).
+  # INFRA-2046: todas las celdas (casa y reserva).
   selector: { litellm-celda: "true" }
   ports:
     - { name: active, port: 4001, targetPort: 4001 }
@@ -18739,9 +18739,7 @@ spec:
       # (el claim del DeploymentAffinityCheck). En otro nodo que el proxy el
       # RTT por el overlay de Tailscale salio p50 27.2 ms / p99 257 ms. Por
       # eso sigue al proxy: MISMA afinidad y tolerancias que el Deployment
-      # litellm (desde INFRA-1746, topology=lan sin GPU; la celda OVH tiene su
-      # propia Valkey `litellm-valkey-ovh` — la caché de afinidad no se comparte
-      # entre celdas).
+      # litellm (desde INFRA-1746, topology=lan sin GPU).
       # Los pins son efimeros (TTL 1 h, allkeys-lru) y el hook es fail-open:
       # el salto solo re-vincula sesiones.
       tolerations:
@@ -19093,9 +19091,7 @@ spec:
             port: 6379
           periodSeconds: 10
 ---
-# Valkey propia de la celda: la cache de afinidad de sesiones (TTL 1 h) no se
-# comparte entre celdas — una sesion vinculada a un pod de casa no tiene nada
-# que buscar en OVH, y al reves. Mismo tamano y rol que `litellm-valkey`.
+# Nombre directo de la Valkey que comparten todas las celdas (tambien la sirve `litellm-valkey`).
 apiVersion: v1
 kind: Service
 metadata:

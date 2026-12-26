@@ -384,17 +384,14 @@ def test_tier_afinidad_anclado_al_mismo_nodo_que_litellm(docs):
     impuesto sobre cada peticion alibaba. La prueba exige que el Deployment
     litellm-valkey lleve la misma afinidad y tolerancias que el proxy
     (celda de casa: topology=lan + workload=cpu + amd64, DGX-1090), para que
-    vivan juntos. Desde INFRA-1746 la misma regla aplica dentro de la celda
-    OVH: `litellm-valkey-ovh` comparte afinidad con `litellm-ovh`."""
+    vivan juntos."""
     for valkey, proxy in (("litellm-valkey", "litellm"),):
         vk = next(d for d in docs
                   if d.get("kind") == "Deployment" and d["metadata"]["name"] == valkey)
         lite = next(d for d in docs
                     if d.get("kind") == "Deployment" and d["metadata"]["name"] == proxy)
         vsp, lsp = vk["spec"]["template"]["spec"], lite["spec"]["template"]["spec"]
-        # nodeAffinity, no el bloque affinity entero: la celda OVH añade al
-        # proxy antiafinidad por hostname (2 replicas) y la Valkey es 1 replica
-        # y no la lleva (INFRA-1746).
+        # nodeAffinity, no el bloque affinity entero: es lo que fija el nodo.
         assert vsp["affinity"]["nodeAffinity"] == lsp["affinity"]["nodeAffinity"], (
             f"{valkey} con otra afinidad que {proxy}: acabarian en nodos distintos y "
             "cada peticion alibaba pagaria el RTT del overlay")
