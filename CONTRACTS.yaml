@@ -478,6 +478,8 @@ contracts:
       ADITIVO (INFRA-2046, 2026-12-25): hay una tercera celda, `litellm-reserva` (una copia por master, solo
       reserva detras del nginx `litellm-failover`), con el mismo ConfigMap, las mismas puertas por alias de key y la
       misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
+      INFRA-2046 (parte 2): los Services `litellm`, `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` eligen
+      el nginx `litellm-failover` en vez de la etiqueta de celda; el scrape elige `litellm-casa` y `litellm-reserva`.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config
@@ -1407,6 +1409,10 @@ contracts:
       DGX-1454 (2026-11-05), aditivo: `gpt-image-2.6-flare` y
       `gpt-image-2.6-sunburst` por el mismo provider OAuth, solo seleccion
       manual y sin health checks generativos; se conservan los alias 2.5 y 2.
+      INFRA-2064 (2026-12-25), aditivo: los `gpt-image-*` tienen un deployment
+      por cuenta (`gpt-acct-<cuenta>-image-<version>`) y rotan como los de texto:
+      `codex_account_filter` con la lista `codex_accounts`; el 429 y la cuota se
+      apuntan a la cuenta que sirvio. Los nombres de los alias no cambian.
       DGX-1443 (2026-11-04), aditivo: `gpt-6.1-terra`, probado por Codex responses
       con la cuenta real (HTTP 200, output OK); los IDs web -wm no son de inferencia.
       Revision del ConfigMap recalculada para que el proxy y su gateway carguen el alias.

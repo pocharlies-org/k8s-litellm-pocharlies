@@ -2878,7 +2878,7 @@ _codex_last_read = {}
 
 
 async def codex_account_filter(model, deployments, request_kwargs):
-    if not deployments or str(model).startswith(("gpt-image-", "gpt-live-", "gpt-realtime")):
+    if not deployments or str(model).startswith(("gpt-live-", "gpt-realtime")):
         return deployments
     profiles = codex_profiles()
     by_account = {}
