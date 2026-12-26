@@ -366,7 +366,9 @@ spec:
                           vivos = []
                           errores = []
                           perfil, cambiando = perfil_activo()
-                          probar = ({perfil: RESIDENTES[perfil]}
+                          # El arbitro llama `llm-tp` tambien a creative (EXL3).
+                          nombres = ("llm-tp", "creative") if perfil == "llm-tp" else (perfil,)
+                          probar = ({n: RESIDENTES[n] for n in nombres}
                                     if perfil in RESIDENTES else RESIDENTES)
                           for nombre, (base, _, _, _) in probar.items():
                               try:

@@ -138,7 +138,7 @@ def _compute_mode(responses):
 
     clock = {"t": 1000.0}
     fake_time = types.SimpleNamespace(monotonic=lambda: clock["t"])
-    m = _load({"_compute_mode_state", "_compute_mode_cache", "COMPUTE_MODE_STALE_OK_SECONDS"}, {
+    m = _load({"_compute_mode_state", "_perfil_exl3", "_compute_mode_cache", "COMPUTE_MODE_STALE_OK_SECONDS"}, {
         "httpx": types.SimpleNamespace(AsyncClient=Cli),
         "time": fake_time,
         "asyncio": asyncio,

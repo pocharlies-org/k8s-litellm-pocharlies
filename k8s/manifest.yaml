@@ -5705,6 +5705,17 @@ data:
                     return fallback, "degraded", reason or "compute_profile_target_unavailable"
         return None, "dry", reason or "compute_profile_target_unavailable"
 
+    def _perfil_exl3(state):
+        """El árbitro publica `creative` con su nombre interno `llm-tp` (dgx-infra#3089): con el rango 0 del EXL3
+        pedido, ese perfil es `creative` para todo lo de aquí (destinos, admisión, válvula y catálogo)."""
+        if not isinstance(state, dict) or not any(
+            isinstance(c, dict) and c.get("name") == "ds41f-exl3-rank0" and c.get("desired_replicas")
+            for c in (state.get("components") or {}).get("dgx2") or []
+        ):
+            return state
+        return {**state, **{campo: "creative" for campo in ("desired_mode", "effective_mode")
+                            if state.get(campo) == "llm-tp"}}
+
     async def _compute_mode_state():
         now = time.monotonic()
         if now < _compute_mode_cache["expires"]:
@@ -5720,7 +5731,7 @@ data:
                 response.raise_for_status()
                 candidate = response.json()
                 if isinstance(candidate, dict):
-                    state = candidate
+                    state = _perfil_exl3(candidate)
             except Exception as exc:
                 log.error("compute-mode admission observation failed: %s", exc)
             if state is not None:
@@ -17713,7 +17724,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-378c83bf4d01
+        config.k8s.e-dani.com/revision: config-c910833e0ee0
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18777,7 +18788,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-378c83bf4d01
+        config.k8s.e-dani.com/revision: config-c910833e0ee0
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19098,7 +19109,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-378c83bf4d01
+        config.k8s.e-dani.com/revision: config-c910833e0ee0
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19697,7 +19708,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-378c83bf4d01
+        config.k8s.e-dani.com/revision: config-c910833e0ee0
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

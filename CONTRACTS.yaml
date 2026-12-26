@@ -31,7 +31,8 @@ contracts:
       (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
       Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
       llm-ds -> deepseek-v41-flash(-uncensored); creative -> deepseek-v41-flash-exl3(-uncensored)
-      (INFRA-2075, desborde del censurado a alibaba-ds41f1214). LOCAL_MODEL_ALIASES queda como destino en frío.
+      (INFRA-2075, desborde del censurado a alibaba-ds41f1214). El árbitro publica creative
+      como llm-tp (dgx-infra#3089): con el rango 0 del EXL3 pedido, el hook lo trata como creative. LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
       el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
       qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored

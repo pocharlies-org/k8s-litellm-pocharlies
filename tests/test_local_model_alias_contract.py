@@ -133,6 +133,20 @@ def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
     assert asyncio.run(ns["_local_model_target"]("correo-clasificador")) == clasificador
 
 
+@pytest.mark.parametrize("pedido, destino", [(1, "deepseek-v41-flash-exl3"), (0, "qwen38-flash-next")])
+def test_el_llm_tp_con_el_exl3_pedido_es_creative(pedido, destino):
+    componentes = _ready(*EXL3, *QWEN) if not pedido else _ready(*EXL3)
+    for c in componentes["dgx2"]:
+        if c["name"] == "ds41f-exl3-rank0":
+            c["desired_replicas"] = c["ready_replicas"] = pedido
+    tree = ast.parse(_configmap()["litellm_strip_params.py"])
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_perfil_exl3")
+    ns = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<hook>", "exec"), ns)  # noqa: S102
+    state = ns["_perfil_exl3"]({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": componentes})
+    assert asyncio.run(_hook_pure(state)["_local_model_target"]("local-flash")) == destino
+
+
 def test_los_destinos_de_cada_perfil_estan_publicados():
     cfg = yaml.safe_load(_configmap()["config.yaml"])
     published = {e["model_name"] for e in cfg["model_list"]}
