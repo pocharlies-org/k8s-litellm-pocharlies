@@ -30,7 +30,8 @@ contracts:
       ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
       (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
       Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
-      llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
+      llm-ds -> deepseek-v41-flash(-uncensored); creative -> deepseek-v41-flash-exl3(-uncensored)
+      (INFRA-2075, desborde del censurado a alibaba-ds41f1214). LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
       el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
       qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
@@ -1109,6 +1110,8 @@ contracts:
       2026-09-26 (PR 159 restored the q38-flash* bridge because Open WebUI
       still requested those names; PR 164 retires it again once dgx-infra#678
       moved the chat catalog to qwen38-*). No change to TOOLING_FALLBACKS.
+      2026-12-26 (INFRA-2075): `creative` has a target again (deepseek-v41-flash-exl3); the
+      compute_mode_invalid case above no longer applies to it.
   - id: dgx.litellm.active-requests.v1
     kind: http-route
     value: /internal/active-requests
