@@ -197,7 +197,9 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
                       "desired_replicas": 1, "ready_replicas": 1}],
         },
         "creative": {
-            "dgx1": [{"name": "dense-uncensored", "ready": True,
+            "dgx1": [{"name": "ds41f-exl3-rank1", "ready": True,
+                      "desired_replicas": 1, "ready_replicas": 1}],
+            "dgx2": [{"name": "ds41f-exl3-rank0", "ready": True,
                       "desired_replicas": 1, "ready_replicas": 1}],
         },
     }
@@ -206,16 +208,12 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
          "components": components["llm-tp"]}
     )
     assert got == ("qwen38-flash-next-uncensored", None), got
-    # 26-09-2026: `creative` sigue siendo un modo que el arbitro puede REPORTAR
-    # (el contrato de COMPONENTS del dashboard vive aparte), pero ya no tiene
-    # destino: el alias 27B salio del model_list. Resolverlo tiene que fallar en
-    # VISIBLE (compute_mode_invalid -> 503 o degradacion), nunca inventarse un
-    # residente.
+    # INFRA-2075: en creative el residente es el EXL3.
     got = hook._tooling_uncensored_target(
         {"effective_mode": "creative", "desired_mode": "creative", "phase": "ready",
          "components": components["creative"]}
     )
-    assert got == (None, "compute_mode_invalid"), got
+    assert got == ("deepseek-v41-flash-exl3-uncensored", None), got
     # El cambio deseado puede estar pendiente: manda el residente que siga Ready.
     assert hook._tooling_uncensored_target({
         "effective_mode": "llm-tp",
@@ -224,7 +222,9 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
         "components": components["llm-tp"],
     }) == ("qwen38-flash-next-uncensored", None)
     # Y cada destino es una entrada con sello propio, no un nombre inventado.
-    assert set(hook.TOOLING_UNCENSORED_MODE_TARGETS.values()) == set(MODEL_SCOPED_LAMBDA)
+    # INFRA-2075: el EXL3 ya sirve el pack abliterado y su motor rechaza `cache_salt`: no lleva sello.
+    assert set(hook.TOOLING_UNCENSORED_MODE_TARGETS.values()) == set(MODEL_SCOPED_LAMBDA) | {
+        "deepseek-v41-flash-exl3-uncensored"}
 
 
 def test_the_capability_alias_is_in_CAPABILITY_CHAINS_or_the_rewrite_never_runs(hook):

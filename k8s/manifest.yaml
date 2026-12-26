@@ -987,6 +987,61 @@ data:
         id: correo-clasificador-ds
         supported_reasoning_efforts: [none]
         reasoning_effort_levels: [none]
+    # INFRA-2075 (26-12-2026, Dani): el residente del perfil `creative`, DeepSeek-V4.1-Flash-1214 en EXL3 con TensorFold,
+    # TP=2 en dgx2+dgx1 (receta MiaAI-Lab; DGX-2548). Sirve el pack ABLITERADO: los dos nombres van al mismo motor y lo
+    # que cambia es la política (puerta de keys del `-uncensored`, que además no desborda a Alibaba). Sin `cache_salt`:
+    # este motor no lo anuncia y contestaría 400. 4 plazas entre todos los pods (VALVE_PROFILES), no las 12 de llm-ds.
+    # Contrato del servidor dado por la sesión de DGX-2548, sin medir: contexto, razonamiento e imágenes.
+    - model_name: deepseek-v41-flash-exl3
+      litellm_params: &exl3_resident_params
+        model: openai/deepseek-v4.1-flash-exl3
+        api_base: http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        timeout: 600
+        stream_timeout: 600
+        max_parallel_requests: 2
+      model_info:
+        <<: &exl3_resident_info
+          id: deepseek-v41-flash-exl3
+          mode: chat
+          backend: dgx1+dgx2
+          max_input_tokens: 360000
+          max_output_tokens: 32768
+          supports_function_calling: true
+          supports_vision: true
+          supports_reasoning: true
+          supports_custom_tool_grammar: false
+          deferred_tools: emulate
+          supported_reasoning_efforts: [none, low, medium, xhigh]
+          reasoning_effort_levels: [none, low, medium, xhigh]
+          disable_background_health_check: true
+          <<: *resident_never_cools
+        name: DeepSeek V4.1 Flash EXL3
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 51
+    - model_name: deepseek-v41-flash-exl3-uncensored
+      litellm_params:
+        <<: *exl3_resident_params
+      model_info:
+        name: DeepSeek V4.1 Flash EXL3 · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 61
+        <<: *exl3_resident_info
+        id: deepseek-v41-flash-exl3-uncensored
+    - model_name: correo-clasificador-exl3
+      litellm_params:
+        <<: *exl3_resident_params
+        timeout: 6
+        stream_timeout: 6
+        num_retries: 0
+      model_info:
+        <<: *exl3_resident_info
+        id: correo-clasificador-exl3
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 100
     # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
     # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
     # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Sin fallback (INFRA-2040): con el Mac dormido
@@ -1062,7 +1117,7 @@ data:
         disable_background_health_check: true
         <<: *resident_never_cools
     # 26-09-2026: `qwen38-27b` / `qwen38-27b-uncensored` RETIRADOS (orden del
-    # owner). El perfil `creative` esta retirado desde el 21-09 y su Deployment
+    # owner). El perfil `creative` quedo retirado el 21-09 (volvio con INFRA-2075, sobre otro motor) y su Deployment
     # `vllm-qwen38-27b-uncensored` vive a 0 replicas desde entonces; spend logs
     # 2026-09-19..26 = 0 peticiones para los dos nombres. Un alias publicado
     # contra un Service sin backends no da «modelo desconocido», da fallo de
@@ -1139,18 +1194,11 @@ data:
         # 05-09-2026 (SC-203): el menu se abre a la receta oficial de Qwen3.8
         # (none/low/medium/xhigh) y el default del alias pasa de "off" a "low"
         # (THINKING_TIERS): "el residente del perfil, sin pensar" ya no es
-        # verdad — pensar en `low` es el default nuevo. En `creative` el
-        # residente detras de este alias es el 27B, que no honra low/medium
-        # (medido 15-08: reasoning_content 0): ahi el motor resuelve esos
-        # niveles como "no piensa" — el mismo resultado que daba antes, cuando
-        # caian fuera de la tabla — y `none`/`high`/`max` siguen honrados igual
-        # que antes.
+        # verdad — pensar en `low` es el default nuevo.
         # 23-09-2026: `high`/`max` salen del menu, igual que en qwen38-flash-next
         # (el residente al que resuelve este alias): los dos caen en `xhigh`
         # (THINKING_KWARGS) y el picker pintaba tres opciones iguales. Siguen
         # ACEPTADOS y traducidos si un cliente los manda (CLIENT_EFFORT_TIERS).
-        # El perfil `creative` esta retirado desde el 21-09, asi que el 27B que
-        # describe el parrafo de arriba ya no esta detras de este alias.
         supported_reasoning_efforts: [none, low, medium, xhigh]
         reasoning_effort_levels: [none, low, medium, xhigh]
         # 02-09-2026 (STA-9): el alias de capacidad apunta al MISMO Service de pool
@@ -4386,6 +4434,11 @@ data:
         # ver alli; lo vigila test_local_model_alias_contract). No es un puente: no caduca.
         local-flash: qwen38-flash-next
         local-flash-uncensored: qwen38-flash-next-uncensored
+        # INFRA-2074: «local primero». El hook reescribe el nombre antes de enrutar; esto solo los anuncia y, si el
+        # hook no los resolviera, los sirve el residente.
+        local-primero-claude: qwen38-flash-next
+        local-primero-chatgpt: qwen38-flash-next
+        local-primero-alibaba: qwen38-flash-next
         alibaba-qwen38-max: alibaba-q38-max
         alibaba-qwen38-flash: alibaba-q38-flash
         alibaba-qwen37-plus: alibaba-q37-plus
@@ -4521,6 +4574,7 @@ data:
         - correo-clasificador: ["alibaba-q38-flash"]
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
+        - correo-clasificador-exl3: ["alibaba-ds41f1214"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
@@ -4747,9 +4801,8 @@ data:
         "llm-tp": "qwen38-flash-next",
         # DGX-2254 (15-12-2026, Dani): el perfil llm-ds, DeepSeek-V4.1-Flash en TP=3 sobre los tres Sparks.
         "llm-ds": "deepseek-v41-flash",
-        # 26-09-2026: fuera `creative` -> `qwen38-27b`. El alias ya no existe en
-        # el model_list (ver su lapida arriba): dejarlo aqui era un destino
-        # colgado, no un perfil en pausa.
+        # INFRA-2075: creative sirve el EXL3 de dos Sparks.
+        "creative": "deepseek-v41-flash-exl3",
     }
     # Componentes que prueban que un residente esta REALMENTE operativo. El
     # estado desired/effective/phase describe la transicion del arbitro, no la
@@ -4757,7 +4810,7 @@ data:
     # Qwen sigue Ready, o puede haber cambiado `desired_mode` antes de que DeepSeek
     # termine de cargar. `tooling` debe seguir al que responde, no al que se desea.
     # El residente llm-tp requiere sus dos ranks (desde el 26-08 es
-    # Qwen3.8-Flash-Next TP=2); el de creative es un unico Deployment en DGX1.
+    # Qwen3.8-Flash-Next TP=2); el de creative es el EXL3 TP=2 (dgx2+dgx1).
     # OJO: las keys "deepseek-head"/"deepseek-worker" son HISTORICAS a proposito
     # — son el contrato de componentes de compute_mode.COMPONENTS del dashboard,
     # que hoy apunta con esas keys a los deploys qwen38-flash-next-*.
@@ -4772,7 +4825,7 @@ data:
         ),
         # DGX-2254: los tres rangos del TP=3 de DeepSeek (claves de compute_mode.COMPONENTS del dashboard).
         "llm-ds": ((("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2")),),
-        "creative": ((("dgx1", "dense-uncensored"),),),
+        "creative": ((("dgx2", "ds41f-exl3-rank0"), ("dgx1", "ds41f-exl3-rank1")),),
     }
     # 24-09-2026 (Dani, DGX-366): la capacidad cae a su gemelo cloud cuando NINGUN
     # residente esta Ready, para TODAS las keys salvo NO_FALLBACK_KEY_ALIASES
@@ -4813,8 +4866,7 @@ data:
     # la entrada del nombre directo y la lambda NO es la misma en los dos:
     # 1.5 DeepSeek / 1.0 Qwen3.8, medidas y no intercambiables.
     TOOLING_UNCENSORED_MODE_TARGETS = {
-        # 26-09-2026: fuera `creative` -> `qwen38-27b-uncensored`, pareja del que
-        # sale de TOOLING_MODE_TARGETS: el alias ya no esta en el model_list.
+        "creative": "deepseek-v41-flash-exl3-uncensored",
         # 01-09-2026: vuelve `llm-tp`. Estaba fuera desde el 26-08 porque el
         # residente era Qwen3.8-Flash-Next SIN port rank-1 y un alias que promete
         # y no cumple es peor que no tenerlo. Con el anclaje de
@@ -4857,8 +4909,9 @@ data:
         "local-flash-uncensored": "qwen38-flash-next-uncensored",
     }
     # DGX-2264 C9 (16-12-2026, Dani): el clasificador de correo de Synapse sigue al perfil igual que local-flash. Con
-    # llm-tp (y en frio) se queda en su nombre; con llm-ds, su entrada sobre DeepSeek (ver `correo-clasificador-ds`).
-    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds"}
+    # llm-tp (y en frio) se queda en su nombre; con llm-ds y creative, sus entradas `-ds` y `-exl3`.
+    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds",
+                                        "creative": "correo-clasificador-exl3"}
     # Nombre pedido -> su destino por perfil. Lo que reescribe el pre-call antes de cualquier puerta.
     PROFILE_TARGETS = {
         "local-flash": TOOLING_MODE_TARGETS,
@@ -5753,7 +5806,7 @@ data:
     # de las URL contesta: con una de las dos arriba el Router tiene a donde
     # mandar la peticion (y el pin de backend la lleva al sano, ver
     # session_router.resident_backend_filter). Condene solo si NINGUNA contesta
-    # -- el mismo criterio que el watchdog del cron con sus dos perfiles.
+    # -- el mismo criterio que el watchdog del cron con sus perfiles.
     ABLITERATED_HEALTH_URLS = {
         # 26-09-2026: fuera `qwen38-27b-uncensored` con su alias del model_list.
         # Sin esta entrada _abliterated_target_ready devuelve
@@ -5774,6 +5827,9 @@ data:
         # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds); su /health lo da el rank0, que es el que sirve.
         "deepseek-v41-flash-uncensored": [
             "http://deepseek-v41-flash.llm.svc.cluster.local:8000/health",
+        ],
+        "deepseek-v41-flash-exl3-uncensored": [
+            "http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/health",
         ],
     }
     ABLITERATED_HEALTH_TIMEOUT_SECONDS = float(
@@ -6324,7 +6380,7 @@ data:
         # pruebas. El trafico real usa alias.
         #
         # Y por eso NO vale una lista fija de nombres: `tooling`/`dense` cambian de
-        # head con el perfil de computo (creative -> Qwen3.8, llm-tp -> DeepSeek).
+        # head con el perfil de computo (llm-tp -> Qwen3.8, llm-ds y creative -> DeepSeek).
         # Sellar por lista seria mentir sobre que modelo contesto en cuanto el
         # arbitro conmuta. Se resuelve por el api_base vivo del router.
         # DGX-852: si el alias lo sirven dos motores y el cliente no manda
@@ -6651,7 +6707,7 @@ data:
         for row, name in names:
             target = name
             if name in aliases:
-                if "llm-ds" not in _ready_tooling_modes(state):
+                if not {"llm-ds", "creative"} & set(_ready_tooling_modes(state)):
                     continue
                 if name in PROFILE_TARGETS:
                     target = _profile_model_target(name, state)
@@ -6659,7 +6715,8 @@ data:
                     target, _ = _tooling_target_for_compute_mode(state)
                 else:
                     target, _ = _tooling_uncensored_target(state)
-            if target not in {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"}:
+            if target not in {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds",
+                              "deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored", "correo-clasificador-exl3"}:
                 continue
             info = catalog.get(target, {})
             input_tokens, output_tokens = info.get("max_input_tokens"), info.get("max_output_tokens")
@@ -6761,7 +6818,27 @@ data:
     # mismo destino que su chat y pasa la misma puerta de keys de la ablacion. El conteo no corre
     # async_pre_call_hook: el fork llama al `async_token_count_model_hook` de cada CustomLogger antes de resolver el
     # alias fijo del Router (pocharlies-org/litellm#19), y sin el `local-flash` contaria contra qwen38 con llm-ds.
+    async def _local_first(data, alias, key_alias, call_type, tracking_id, clave=None):
+        """INFRA-2074: el respaldo de un `local-primero-*`, o None si va al residente (con la plaza ya cogida)."""
+        local = await _local_model_target("local-flash")
+        ready, _ = _compute_mode_allows_local(await _compute_mode_state(), local)
+        for campo in ("metadata", "litellm_metadata"):  # si el pre-call falla, el hook de fallo suelta la plaza
+            meta = data.setdefault(campo, {}) if campo == "metadata" else data.get(campo)
+            if isinstance(meta, dict):
+                meta["_tracking_id"] = tracking_id
+
+        async def intentar():
+            if orca_limits is None:
+                return None
+            return await orca_limits.adquirir({**data, "model": local}, key_alias, call_type, tracking_id,
+                                              "local-flash", siempre=True, esperar=False)
+
+        return await session_router.local_first(data, alias, ready, intentar, clave)
+
+
     async def _token_count_target(model, user_api_key_dict):
+        if str(model).startswith("local-primero-"):
+            model = "local-flash"
         if model not in PROFILE_TARGETS:
             return None
         target = await _local_model_target(model)
@@ -7201,7 +7278,7 @@ data:
     # Postgres (fallback_access_check); el gate le sigue negando pedirlo por su nombre.
     # CONTRACT: dgx.litellm.key-fallbacks.hindsight.v1
     KEY_DIRECT_FALLBACK_MODELS = {
-        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": ()},
+        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": (), "correo-clasificador-exl3": ()},
         "hindsight": {"gpt-6-luna": ({"model": "anthropic-haiku-5-5", "thinking": {"type": "disabled"}},)},
         # 22-12-2026 (NOVA-3, architect): los alias STT de `nova` van sin sello. Su unica
         # arista en router_settings.fallbacks es hacia `stt-turbo-mac` (casa), nunca a
@@ -7408,8 +7485,8 @@ data:
     # Los perfiles con razonamiento conservan su alias como cabeza, pero todos se
     # resuelven exclusivamente al residente local. El pre_call_hook reescribe
     # data["model"] antes del gate de nombre del proxy. `tooling` representa el
-    # perfil local, no un checkpoint: DeepSeek V4 en `llm-tp` y Qwen3.8 27B en
-    # `creative`. Sin residente, la petición falla de forma visible.
+    # perfil local, no un checkpoint: el destino de cada perfil esta en TOOLING_MODE_TARGETS.
+    # Sin residente, la petición falla de forma visible.
     CAPABILITY_CHAINS = {
         "tooling": {"model": "tooling", "fallbacks": TOOLING_FALLBACKS},
         # Los perfiles con razonamiento conservan su ruta local independiente.
@@ -8145,16 +8222,6 @@ data:
     # publicado es la receta oficial (none/low/medium/xhigh) y un nivel anunciado
     # y no traducido es el fallo de las 56 fugas del 19-08, asi que o se ofrece
     # o se traduce: ahora se hace la dos.
-    #
-    # Consecuencia que hay que tener presente: en el perfil `creative` el
-    # residente detras de `tooling` es el 27B denso, y su familia sigue siendo
-    # `qwen` (FAMILY_SAMPLING/_family_of_alias la deducen del nombre del
-    # backend). Un tier low/medium sobre el 27B NO cae ya en el `return` de
-    # _apply_thinking_tier: viaja `enable_thinking: true` + el effort, y el
-    # motor lo resuelve como "no piensa" — medido 15-08 contra el 27B vivo:
-    # none/low/medium -> reasoning_content 0. Comportamiento igual al de antes
-    # (fuera de la tabla el alias era off), solo que ahora explicito y sin
-    # effort crudo de por medio.
     # CONTRACT: litellm.reasoning-effort.v1
     # Cada nivel de `reasoning_effort`/`thinking` que este proxy ANUNCIA en
     # `supported_reasoning_efforts` debe traducirse, aqui, a un valor que el
@@ -9740,6 +9807,33 @@ data:
             return False
 
 
+    def _custom_para_vllm(tools):
+        """Las herramientas tal como las acepta vLLM (ver async_pre_call_deployment_hook), o None si no cambian."""
+        if not isinstance(tools, list):
+            return None
+        salida, cambiado = [], False
+        for tool in tools:
+            if not isinstance(tool, dict):
+                salida.append(tool)
+                continue
+            if tool.get("type") == "namespace" and tool.get("name") == "functions":
+                dentro = tool.get("tools") or []
+                sueltas = [t for t in dentro if isinstance(t, dict) and t.get("type") == "custom"]
+                if sueltas:
+                    resto = [t for t in dentro if t not in sueltas]
+                    salida.extend(_custom_para_vllm(sueltas) or sueltas)
+                    if resto:
+                        salida.append({**tool, "tools": resto})
+                    cambiado = True
+                    continue
+            if (tool.get("type") == "custom" and isinstance(tool.get("format"), dict)
+                    and tool["format"].get("type") == "grammar"):
+                tool = {**tool, "format": {"type": "text"}}
+                cambiado = True
+            salida.append(tool)
+        return salida if cambiado else None
+
+
     class StripUnsupportedParams(litellm.integrations.custom_logger.CustomLogger):
         STRIP_PARAMS = {"reasoningSummary", "reasoning_summary"}
 
@@ -9806,21 +9900,26 @@ data:
                 # pasan a texto libre y vLLM las devuelve como custom_tool_call. Copiar la lista
                 # conserva la gramática original si el Router salta a un destino que sí la admite
                 # (Alibaba) y deja intactas las herramientas `function`.
+                # INFRA-2074: además descarta las `custom` metidas en un `namespace` (Codex declara así `exec`, su
+                # única shell). Las del namespace por defecto, `functions`, salen sueltas: Codex acepta la llamada sin
+                # namespace. Codex las manda en `tools` o en el item `additional_tools` de `input`.
                 info = kwargs.get("model_info")
-                tools = kwargs.get("tools")
-                if (isinstance(info, dict)
-                        and info.get("supports_custom_tool_grammar") is False
-                        and isinstance(tools, list)):
-                    updated = None
-                    for index, tool in enumerate(tools):
-                        if (isinstance(tool, dict) and tool.get("type") == "custom"
-                                and isinstance(tool.get("format"), dict)
-                                and tool["format"].get("type") == "grammar"):
-                            if updated is None:
-                                updated = list(tools)
-                            updated[index] = {**tool, "format": {"type": "text"}}
-                    if updated is not None:
-                        return {**kwargs, "tools": updated}
+                if isinstance(info, dict) and info.get("supports_custom_tool_grammar") is False:
+                    cambios = {}
+                    tools = _custom_para_vllm(kwargs.get("tools"))
+                    if tools is not None:
+                        cambios["tools"] = tools
+                    items = kwargs.get("input")
+                    if isinstance(items, list):
+                        nuevos = list(items)
+                        for index, item in enumerate(items):
+                            if isinstance(item, dict) and item.get("type") == "additional_tools":
+                                tools = _custom_para_vllm(item.get("tools"))
+                                if tools is not None:
+                                    nuevos[index] = {**item, "tools": tools}
+                                    cambios["input"] = nuevos
+                    if cambios:
+                        return {**kwargs, **cambios}
             return kwargs if bounded else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
@@ -9838,6 +9937,25 @@ data:
             _move_memory_dir(data)
 
             requested_model = data.get("model", "")
+            # INFRA-2074: «local primero» se decide aquí y sigue como un nombre normal. En local va sellada: la
+            # conversación no salta después ni por fallback ni por session_router.
+            local_first_local = False
+            local_first_id = None
+            clave = None
+            if session_router is not None and orca_limits is not None:  # C8: las mesas en «local primero»
+                mesa = orca_limits.mesa_de(data, _resolve_key_label(user_api_key_dict))
+                if mesa not in (None, orca_limits.WORKER, orca_limits.CHAT):
+                    hallado = await session_router.local_first_mesa(data, requested_model)
+                    if hallado:
+                        requested_model, clave = hallado
+            if session_router is not None and requested_model in session_router.LOCAL_FIRST_ALIASES:
+                local_first_id = str(uuid.uuid4())
+                respaldo = await _local_first(
+                    data, requested_model, _resolve_key_label(user_api_key_dict), call_type, local_first_id, clave)
+                local_first_local = respaldo is None
+                if local_first_local:
+                    data["disable_fallbacks"] = True
+                requested_model = data["model"] = respaldo or "local-flash"
             # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
             local_abstract = requested_model if requested_model in PROFILE_TARGETS else None
             if local_abstract:
@@ -10291,6 +10409,8 @@ data:
                 if _stream_usage_extra:
                     _preserve_uncensored_seal(data)
             tracking_id = str(uuid.uuid4())
+            if local_first_local:  # la plaza ya está apuntada con ese id
+                tracking_id = local_first_id
             data.setdefault("metadata", {})
             data["metadata"]["_tracking_id"] = tracking_id
             # /v1/messages: la metadata de LiteLLM va en `litellm_metadata`;
@@ -10320,11 +10440,11 @@ data:
             # data["model"] ya es el FINAL (tras session_router) y el hueco se apunta con el
             # _tracking_id que los hooks de exito, fin de stream y fallo usan para soltarlo. Y
             # ANTES del tracker a proposito: una peticion que espera turno no esta en vuelo, y la
-            # valvula del residente (session_router._inflight_resident) cuenta sus filas. Sin
-            # cabecera x-orca-mesa ni key de mesa no hace nada. Lleno => espera turno; agotada
+            # valvula del residente (session_router._inflight_resident) cuenta sus filas. Quien
+            # cuenta lo decide orca_limits.mesa_de (y `siempre`). Lleno => espera turno; agotada
             # la espera, 429 diciendo que tope la freno.
             if orca_limits is not None:
-                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)
+                _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract, siempre=local_first_local)
                 if _orca_tope is not None:
                     raise HTTPException(status_code=429, detail=_orca_tope)
 
@@ -11003,6 +11123,7 @@ data:
     RESIDENT_TWINS = {
         RESIDENT_MODEL: OVERFLOW_MODEL,
         "deepseek-v41-flash": "alibaba-ds41f1214",
+        "deepseek-v41-flash-exl3": "alibaba-ds41f1214",
     }
     # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
     # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
@@ -11010,7 +11131,17 @@ data:
     ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
         f"{RESIDENT_MODEL}-uncensored",
         "deepseek-v41-flash-uncensored",
+        "deepseek-v41-flash-exl3-uncensored",
     } | {OVERFLOW_MODEL}
+
+    # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
+    # nueva va al residente si hay plaza bajo orca_limites; si no, al `sonnet` de su familia en `subagentes_familias` del
+    # panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+    # CONTRACT: dgx.litellm.local-first-alias.v1
+    LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
+    LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
+    LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
+    _local_first_pins = {}
 
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
@@ -11283,13 +11414,17 @@ data:
         "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
         "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
                    ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+        # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
+        # (el presupuesto KV queda apagado); model_name vacío = todas las series.
+        "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
+                     ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
     }
     _valve_profile = {"name": "llm-tp"}
 
 
     def use_valve_profile(state):
         """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
-        válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+        válvula se queda en el que estaba. Al cambiar, las lecturas del motor viejo
         se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
         global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
         perfil = state.get("effective_mode") if isinstance(state, dict) else None
@@ -11459,6 +11594,8 @@ data:
         "claude_accounts": {},
         "orca_limites": _sanitize_orca_limites(None),
         "priority_by_alias": {},
+        "subagentes_familias": {},
+        "modos_local_primero": {},
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -11848,6 +11985,15 @@ data:
         }
         config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
         config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
+        familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
+        config["modos_local_primero"] = {  # C8: el modo de cada cliente, solo si es «local primero»
+            familia: raw[campo]["modo"] for familia, campo in (("claude", "agentes_modelos"), ("chatgpt", "agentes_codex"))
+            if isinstance(raw.get(campo), dict) and str(raw[campo].get("modo")) in LOCAL_FIRST_ALIASES
+        }
+        config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
+            k: v["sonnet"].strip() for k, v in familias.items()
+            if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
+        }
         return config
 
 
@@ -12042,22 +12188,23 @@ data:
 
 
     def _parse_vllm_gauges(text, model_name=None):
-        """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
-        las series que haya (una por engine). (None, None) si no aparece ninguna."""
-        model_name = model_name or VLLM_MODEL_NAME
-        marca = f'model_name="{model_name}"'
+        """(waiting, running) del texto Prometheus de vLLM o TensorFold para `model_name` (vacío: todas),
+        sumando las series que haya (una por engine). (None, None) si no aparece ninguna."""
+        model_name = VLLM_MODEL_NAME if model_name is None else model_name
+        marca = f'model_name="{model_name}"' if model_name else ""
         waiting = running = None
         for line in (text or "").splitlines():
             if line.startswith("#") or marca not in line:
                 continue
-            nombre = line.split("{", 1)[0]
-            if nombre not in ("vllm:num_requests_waiting", "vllm:num_requests_running"):
+            nombre = line.split("{", 1)[0].split(" ", 1)[0]
+            esperando = nombre in ("vllm:num_requests_waiting", "tensorfold:requests_waiting")
+            if not esperando and nombre not in ("vllm:num_requests_running", "tensorfold:requests_running"):
                 continue
             try:
                 valor = float(line.rsplit(" ", 1)[1])
             except (IndexError, ValueError):
                 continue
-            if nombre == "vllm:num_requests_waiting":
+            if esperando:
                 waiting = (waiting or 0.0) + valor
             else:
                 running = (running or 0.0) + valor
@@ -14130,6 +14277,129 @@ data:
             return False, None
 
 
+    def _local_first_key(data, alias):
+        """Identidad de la conversación: id de sesión y primer turno de usuario. El id solo no vale: un subagente puede
+        compartirlo con su padre, pero no su primer mensaje. El system queda fuera porque puede cambiar a media charla."""
+        items = data.get("messages") or data.get("input")
+        primero = [items] if isinstance(items, str) else []
+        for item in items if isinstance(items, list) else []:
+            role = item.get("role") if isinstance(item, dict) else None
+            if role == "user":
+                turno = _sin_cache_control(item.get("content"))
+                # La misma frase como cadena o como bloque de texto es el mismo turno.
+                primero.append([{"type": "text", "text": turno}] if isinstance(turno, str) else turno)
+            elif role not in ("system", "developer") and primero:
+                break
+        partes = [alias, str(_key_alias(data)), str(_session_id(data)),
+                  json.dumps(primero, ensure_ascii=False, sort_keys=True, default=str)[:AFFINITY_CHARS]]
+        return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
+
+
+    def _es_peticion_secundaria(data):
+        """¿Subagente, workflow o petición auxiliar? Claude Code lo dice en x-claude-code-agent-id / -request-class y
+        Codex en x-openai-subagent (su compactación sigue siendo la conversación principal)."""
+        cabeceras = {}
+        for fuente in (data.get("proxy_server_request"), data, data.get("metadata"), data.get("litellm_metadata")):
+            valor = fuente.get("headers") if isinstance(fuente, dict) else None
+            if isinstance(valor, dict):
+                cabeceras.update({str(k).lower(): v for k, v in valor.items()})
+        return bool(
+            cabeceras.get("x-claude-code-agent-id")
+            or cabeceras.get("x-claude-code-request-class") in ("subagent", "workflow", "auxiliary")
+            or cabeceras.get("x-openai-subagent") not in (None, "", "compact"))
+
+
+    def _con_historia(data):
+        """¿La petición trae ya turnos del modelo? (messages de Claude Code, input de Codex)."""
+        items = data.get("messages") or data.get("input")
+        return any(
+            isinstance(i, dict) and (i.get("role") == "assistant" or i.get("type") in ("reasoning", "function_call",
+                                                                                       "custom_tool_call"))
+            for i in (items if isinstance(items, list) else []))
+
+
+    async def local_first_mesa(data, pedido):
+        """INFRA-2074 C8: (alias, clave) si la conversación principal de una mesa de Orca, que pide el `sonnet` de Claude o
+        de ChatGPT, entra en «local primero»; None = sigue con lo que pidió. La clave es la sesión (sobrevive a la
+        compactación) y lo decidido al verla por primera vez no cambia: una conversación ya abierta conserva su modelo."""
+        sid = _session_id(data)
+        if not sid or _es_peticion_secundaria(data):
+            return None
+        config = await _config()
+        partes = "\x1f".join(("mesa", pedido, str(_key_alias(data)), sid))
+        clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
+        pin = await _local_first_pin(clave)
+        familia = next((f for f in ("claude", "chatgpt")
+                        if config.get("subagentes_familias", {}).get(f) == pedido), None)
+        if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
+            return "local-primero-claude", clave
+        alias = config.get("modos_local_primero", {}).get(familia)
+        if not pin and alias and not _con_historia(data):
+            return alias, clave
+        if pin or familia:
+            _local_first_guardar(clave, "no")
+        return None
+
+
+    async def _local_first_pin(clave):
+        try:
+            client = await _redis()
+            if client is not None:
+                pin = await _pin_get(client, clave)
+                if pin:
+                    return pin
+        except Exception as exc:
+            _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
+        return _local_pin(clave, _local_first_pins)
+
+
+    def _local_first_guardar(clave, destino):
+        _remember_pin(clave, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+
+        async def escribir():
+            try:
+                client = await _redis()
+                if client is not None:
+                    await client.set(clave, destino, ex=LOCAL_FIRST_TTL_SECONDS)
+            except Exception as exc:
+                _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
+
+        _schedule(escribir())
+
+
+    async def local_first(data, alias, local_ready, intentar, clave=None):
+        """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
+        plaza local sin esperar turno (None = cogida; un dict = lo que la frena)."""
+        config = await _config()
+        familia = LOCAL_FIRST_ALIASES[alias]
+        respaldo = config.get("subagentes_familias", {}).get(familia)
+        sin_respaldo = None
+        if not respaldo:
+            sin_respaldo = "sin_tabla_de_familias"
+        elif familia == "claude" and not _claude_plan_allowed(config, data):
+            sin_respaldo = "sin_cuentas_claude"
+        elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
+              and (config.get("company") or {}).get("alibaba", True) is False):
+            sin_respaldo = "alibaba_apagado"
+        key = clave or _local_first_key(data, alias)
+        pin = await _local_first_pin(key)
+        # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
+        # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
+        if pin:
+            destino, motivo = pin, "conversacion_empezada"
+        elif sin_respaldo:
+            destino, motivo = "local", sin_respaldo
+        elif not local_ready:
+            destino, motivo = respaldo, "residente_no_ready"
+        else:
+            freno = await intentar()
+            destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
+        _local_first_guardar(key, destino)
+        log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                    _session_id(data) or "-", destino, motivo)
+        return None if destino == "local" else destino
+
+
     async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
@@ -14663,6 +14933,7 @@ data:
         "qwen38-flash-next-tp1": "qwen38-flash-next-worker-dgx3",
         # DGX-2264: el TP=3 de DeepSeek (llm-ds) recibe por su rango 0; sin esto, en vuelo salía «LiteLLM · sin servidor».
         "deepseek-v41-flash": "ds41f-tp3-rank0",
+        "deepseek-v41-flash-exl3": "ds41f-exl3-rank0",
     }
 
 
@@ -16671,7 +16942,8 @@ data:
     #      sin key propia o `worker` para los workers que lanzan las mesas (van con `orca-atlantic`).
     #   3. sin las dos, la key del pod (`orca-atlantic`) es un chat de Dani o un subagente suyo: solo cuenta y
     #      espera en el tope de Alibaba, donde acaban al desviarse del local lleno (INFRA-1907).
-    #   Lo demás no es Orca (Paseo, Hermes…): ni cuenta ni espera, y sin I/O.
+    #   Lo demás no es Orca (Paseo, Hermes…): ni cuenta ni espera, y sin I/O, salvo por un `local-primero-*`
+    #   (INFRA-2074), que cuenta en local como un chat.
     # QUÉ TOPES: `orca_limites` de /api/model-routing/config (campo ADITIVO de
     #   dgx.model-routing.config.v2, saneado en session_router._sanitize_orca_limites):
     #     por_mesa      en vuelo de CADA mesa (`worker` no es mesa);
@@ -16878,7 +17150,7 @@ data:
         return time.gmtime().tm_hour >= 14
 
 
-    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None, pedido=None):
+    def _dimensiones(topes, mesa, modelo, proveedor=None, final=None, pedido=None, siempre=False):
         """[(tope, clave, máximo)] de la petición; [] si no hay ningún tope encendido."""
         por_mesa = topes.get("por_mesa") or 0
         total = topes.get("orca_total") or 0
@@ -16889,6 +17161,10 @@ data:
             prov = {**prov, "alibaba": topes["alibaba_descuento"]}
         if mesa in SIN_COLA:
             return []
+        if mesa == CHAT and siempre and proveedor == "local":  # INFRA-2074: «local primero» siempre cuenta en local
+            dims = [("proveedores[local]", f"{PREFIJO}proveedor:local", prov.get("local", 0))]
+            dims += [(f"modelos[{c}]", f"{PREFIJO}final:{c}", modelos.get(c, 0)) for c in (final, pedido) if c]
+            return dims if any(tope for _, _, tope in dims) else []
         if mesa == CHAT:
             tope = prov.get("alibaba") if proveedor == "alibaba" else 0
             return [("proveedores[alibaba]", f"{PREFIJO}proveedor:alibaba", tope)] if tope else []
@@ -17049,14 +17325,16 @@ data:
         return nombre, int(n), maximo, max(int(ms), 0)
 
 
-    async def adquirir(data, key_alias, call_type, request_id, pedido=None):
+    async def adquirir(data, key_alias, call_type, request_id, pedido=None, siempre=False, esperar=True):
         """Coge el hueco de la petición, esperando turno si hace falta. None = sigue (contada, sin
-        tope o fail-open); un dict = el detalle del 429 (la espera se agotó)."""
+        tope o fail-open); un dict = el detalle del 429 (la espera se agotó).
+        INFRA-2074: `siempre` cuenta en local aunque no sea de Orca; con `esperar=False`, un tope que no sea el de la
+        mesa o el total (que frenan igual en el respaldo) devuelve el dict al instante."""
         if call_type not in CALL_TYPES or not request_id:
             return None
         dims = []
         try:
-            mesa = mesa_de(data, key_alias)
+            mesa = mesa_de(data, key_alias) or (CHAT if siempre else None)
             if mesa is None:
                 return None
             modelo = str(data.get("model") or "")
@@ -17068,9 +17346,11 @@ data:
             while True:
                 evento = _evento_actual()  # antes del intento: lo soltado durante el intento despierta
                 topes = (await session_router._config()).get("orca_limites") or {}
-                dims = _dimensiones(topes, mesa, modelo, proveedor, final, pedido)
+                dims = _dimensiones(topes, mesa, modelo, proveedor, final, pedido, siempre)
                 res = await _intentar(request_id, dims) if dims else None
                 if res is REINTENTA:
+                    if not esperar:
+                        return {"tope": "valkey"}
                     await asyncio.sleep(pausa * (1 + random.random()))
                     pausa = min(pausa * 2, REINTENTO_MAX_S)
                     continue
@@ -17081,6 +17361,8 @@ data:
                                     time.monotonic() - t0, mesa, modelo, key_alias)
                     return None
                 nombre, n, maximo, ms = res
+                if not esperar and nombre not in ("orca_total", "por_mesa"):
+                    return {"tope": nombre, "en_vuelo": n, "maximo": maximo}
                 esperado = time.monotonic() - t0
                 if not esperando:
                     esperando = True
@@ -17431,7 +17713,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-70b4993a0af5
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18498,7 +18780,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-70b4993a0af5
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18819,7 +19101,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-70b4993a0af5
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19418,7 +19700,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-70b4993a0af5
+        config.k8s.e-dani.com/revision: config-378c83bf4d01
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

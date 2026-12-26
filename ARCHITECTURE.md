@@ -35,12 +35,20 @@ Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, 
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
+**Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
+`orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca); si no, al `sonnet` de su
+familia en `subagentes_familias` del panel. Pidiendo el alias, se fija por id de sesión + primer turno de usuario (un
+subagente decide solo; las mesas de C8, por id de sesión) en `session-router:localprimero:*` (7 días); en local va
+sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
+en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
+ChatGPT (C8; subagentes y conversaciones abiertas, no).
+
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, la key `orca-atlantic` es un chat de Dani o un subagente
-suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
+suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. Excepción: `local-primero-*` servido en local cuenta en local (INFRA-2074). El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
 Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
@@ -163,7 +171,8 @@ un cambio de `session_router.py` rueda también el `plan-gateway`, que lo import
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
 réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
 `local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
-`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` del modelo local censurado
+`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
+sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
 va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
 visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (4) peticiones en cola por encima

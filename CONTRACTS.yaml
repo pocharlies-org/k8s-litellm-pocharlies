@@ -30,7 +30,8 @@ contracts:
       ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
       (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
       Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
-      llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
+      llm-ds -> deepseek-v41-flash(-uncensored); creative -> deepseek-v41-flash-exl3(-uncensored)
+      (INFRA-2075, desborde del censurado a alibaba-ds41f1214). LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
       el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
       qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
@@ -125,6 +126,19 @@ contracts:
       SC-6212 (2026-11-21, Dani): the same exemption for the company's IT role: a company request whose x-company-rol
       is in COMPANY_ROL_SIEMPRE (today {"it"}) is neither sealed nor rejected (dgx.company.rol-header.v1), so an IT
       Request that finds no room on the resident runs on Alibaba with the switch off. Every other role keeps it.
+  - id: dgx.litellm.local-first-alias.v1
+    kind: schema
+    value: local-primero-<claude|chatgpt|alibaba>
+    anchor: "local-primero-"
+    role: publisher
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
+      orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
+      /api/model-routing/config, and stays there.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -1096,6 +1110,8 @@ contracts:
       2026-09-26 (PR 159 restored the q38-flash* bridge because Open WebUI
       still requested those names; PR 164 retires it again once dgx-infra#678
       moved the chat catalog to qwen38-*). No change to TOOLING_FALLBACKS.
+      2026-12-26 (INFRA-2075): `creative` has a target again (deepseek-v41-flash-exl3); the
+      compute_mode_invalid case above no longer applies to it.
   - id: dgx.litellm.active-requests.v1
     kind: http-route
     value: /internal/active-requests
@@ -1307,6 +1323,8 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
+      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
+      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
       cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
