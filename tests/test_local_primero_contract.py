@@ -37,7 +37,7 @@ def _montaje(topes):
 
         return await router.local_first(data, ALIAS, listo, intentar)
 
-    elegir.config = config
+    elegir.config, elegir.router = config, router
     return elegir
 
 
@@ -71,5 +71,33 @@ def test_una_conversacion_en_el_respaldo_no_vuelve_a_local_sin_tabla_del_panel()
         bloques = _data("a")
         bloques["messages"][0]["content"] = [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}]
         assert await elegir(bloques, "r2") == "sonnet-chatgpt"
+
+    asyncio.run(run())
+
+
+def test_c8_solo_entra_la_conversacion_principal_nueva_de_una_mesa_en_sonnet():
+    async def run():
+        elegir = _montaje({})
+        router = elegir.router
+        panel = {"subagentes_familias": FAMILIAS, "agentes_modelos": {"modo": "local-primero-alibaba"}}
+        elegir.config.update(router._sanitize(panel))
+
+        def mesa(sid, turnos=(), **cabeceras):
+            return {**_data("hola", sid=sid, turnos=turnos), "proxy_server_request": {"headers": cabeceras}}
+
+        alias, clave = await router.local_first_mesa(mesa("m1"), "sonnet-claude")
+        assert alias == "local-primero-alibaba"
+        assert await router.local_first(mesa("m1"), alias, False, None, clave) == "sonnet-alibaba"
+        for pedido, data in (
+            ("opus", mesa("m2")),
+            ("sonnet-claude", mesa("m3", **{"x-claude-code-agent-id": "a1"})),
+            ("sonnet-claude", mesa("m4", turnos=({"role": "assistant", "content": "x"},))),
+        ):
+            assert await router.local_first_mesa(data, pedido) is None
+        elegir.config["modos_local_primero"] = {}
+        assert await router.local_first_mesa(mesa("m5"), "sonnet-claude") is None
+        assert await router.local_first_mesa(mesa("m1"), "sonnet-claude") is not None  # la empezada no se mueve
+        elegir.config.update(router._sanitize(panel))
+        assert await router.local_first_mesa(mesa("m5"), "sonnet-claude") is None  # ni la que empezó sin el modo
 
     asyncio.run(run())
