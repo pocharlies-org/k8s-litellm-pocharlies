@@ -17767,6 +17767,9 @@ spec:
             - { name: tracking, mountPath: /shared/tracking }
           resources:
             # 2026-08-14: 512Mi/3Gi eran de la era singleton y el OOM lo probo.
+            # INFRA-2148 (INFRA-2134): pasa a "1" para que LiteLLM tenga cuota bajo saturacion.
+            # Lo de abajo es el historico; antes de desplegar, `ubuntu` debe tener hueco.
+            #
             # CPU request 300m y no mas: los ks5 estan al 86-97% de CPU PEDIDA
             # (comprometida de verdad, no sobre-pedida -- finding del 07-08) y
             # con "1" el scheduler no encontraba hueco y el rollout se quedo en
