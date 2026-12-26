@@ -800,6 +800,8 @@ contracts:
       2026-12-06 (DGX-2087): la cuenta info (claude-acct-info) sale del pool —
       su organizacion rechaza OAuth con 403 oauth_org_not_allowed — y con ella
       su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
+      2026-12-26 (INFRA-2130): entra la cuenta claude-acct-francis con su perfil
+      propio; son ocho, todas distintas. Aditivo: misma forma, sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema

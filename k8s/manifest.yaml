@@ -4016,6 +4016,35 @@ data:
         input_cost_per_token: 0
         output_cost_per_token: 0
         disable_background_health_check: true
+    - model_name: "claude-*"
+      litellm_params:
+        model: "anthropic/claude-*"
+        api_key: os.environ/CLAUDE_OAT_FRANCIS
+        # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
+        # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
+        # `x-stainless-*` los fija dev/claude_fingerprints.py (un perfil por cuenta;
+        # contract dgx.litellm.claude-official-headers.v2). Al subir el CLI: captura
+        # real con dev/capture_claude_cli_headers.py, sube CLAUDE_CLI_VERSION y --write.
+        headers:
+          user-agent: "claude-cli/2.1.327 (external, cli)"
+          x-app: cli
+          anthropic-dangerous-direct-browser-access: "true"
+          x-stainless-arch: arm64
+          x-stainless-lang: js
+          x-stainless-os: MacOS
+          x-stainless-package-version: 0.127.0
+          x-stainless-retry-count: "0"
+          x-stainless-runtime: node
+          x-stainless-runtime-version: v24.9.0
+          x-stainless-timeout: "600"
+      model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 11
+        id: claude-acct-francis
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        disable_background_health_check: true
     # INFRA-269 (C1-fila, regla 6 del architect): grupo de prueba para provocar
     # el salto de fallback REAL del Router sin tocar el residente y sin gastar
     # tokens. Nadie lo consume: no está en el grafo de producción y solo se le
@@ -17424,7 +17453,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cc5634b0b1be
+        config.k8s.e-dani.com/revision: config-70b4993a0af5
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18403,6 +18432,8 @@ spec:
       remoteRef: { key: 7uuxs7x5ub7fjtr3iiwst6br54, property: token }  # claude-cuenta-max
     - secretKey: CLAUDE_OAT_SERGIO
       remoteRef: { key: ljmxrtej6z67hwgn25ob63sobq, property: token }  # claude-cuenta-sergio
+    - secretKey: CLAUDE_OAT_FRANCIS
+      remoteRef: { key: p234u3rvgl3dkojlnflmidbyum, property: token }  # claude-cuenta-francis
 ---
 # INFRA-1223: la API key de pago de Anthropic (`sk-ant-api`) para el alias
 # anthropic-haiku-5-5. Forma Connect, por id: item `anthropic-hindsight` del vault
@@ -18486,7 +18517,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cc5634b0b1be
+        config.k8s.e-dani.com/revision: config-70b4993a0af5
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18807,7 +18838,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cc5634b0b1be
+        config.k8s.e-dani.com/revision: config-70b4993a0af5
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19406,7 +19437,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cc5634b0b1be
+        config.k8s.e-dani.com/revision: config-70b4993a0af5
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
