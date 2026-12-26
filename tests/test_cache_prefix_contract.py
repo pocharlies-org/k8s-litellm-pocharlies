@@ -138,7 +138,7 @@ def _compute_mode(responses):
 
     clock = {"t": 1000.0}
     fake_time = types.SimpleNamespace(monotonic=lambda: clock["t"])
-    m = _load({"_compute_mode_state", "_compute_mode_cache", "COMPUTE_MODE_STALE_OK_SECONDS"}, {
+    m = _load({"_compute_mode_state", "_perfil_exl3", "_compute_mode_cache", "COMPUTE_MODE_STALE_OK_SECONDS"}, {
         "httpx": types.SimpleNamespace(AsyncClient=Cli),
         "time": fake_time,
         "asyncio": asyncio,
@@ -264,7 +264,7 @@ def test_identidad_en_formato_openai_y_sin_tocar_lo_demas():
 def test_el_hook_solo_quita_la_identidad_hacia_modelos_que_no_son_claude():
     src = _hook_source()
     i = src.index("    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):")
-    cuerpo = src[i:i + 2800]
+    cuerpo = src[i:i + 3600]
     resolucion = cuerpo.index("await _local_model_target(local_abstract)")
     guarda = cuerpo.index('if not str(requested_model).startswith(("claude-", "anthropic")):')
     assert resolucion < guarda < cuerpo.index("_strip_model_identity(data)")

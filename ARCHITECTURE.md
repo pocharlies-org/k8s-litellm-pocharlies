@@ -8,7 +8,7 @@
 
 | cliente | repositorio / ruta | versión desplegada | cómo se despliega |
 |---|---|---|---|
-| Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.115.0 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
+| Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.116.0 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
 | Celda OVH (INFRA-1746, sin proxy desde INFRA-2046): `plan-gateway-ovh`, `litellm-valkey-ovh` (la Valkey que usa todo LiteLLM; `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
@@ -37,9 +37,11 @@ copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, cont
 
 **Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
 `orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca); si no, al `sonnet` de su
-familia en `subagentes_familias` del panel. Se fija por id de sesión + primer turno de usuario (un subagente decide solo)
-en `session-router:localprimero:*` (24 h); en local va sellada (ni fallback ni desborde). Sin tabla del panel o sin
-cuentas de Claude, se queda en local.
+familia en `subagentes_familias` del panel. Pidiendo el alias, se fija por id de sesión + primer turno de usuario (un
+subagente decide solo; las mesas de C8, por id de sesión) en `session-router:localprimero:*` (7 días); en local va
+sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
+en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
+ChatGPT (C8; subagentes y conversaciones abiertas, no).
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
@@ -141,7 +143,7 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 
 | pieza | versión | para qué | no se usa en su lugar |
 |---|---|---|---|
-| LiteLLM | v1.115.0 (digest) | routing multi-proveedor | proxies a medida |
+| LiteLLM | v1.116.0 (digest) | routing multi-proveedor | proxies a medida |
 | `plan-gateway` (`plan_gateway.py`, ASGI puro sobre uvicorn + httpx de la imagen del proxy) | DGX-621 | media del Token Plan (imagen, vídeo, voz): LiteLLM no soporta ahí el vídeo asíncrono ni TTS/ASR nativos del plan Team, y `pass_through_endpoints` no reparte ni reintenta ni registra por cuenta. **Excepción razonada** a «proxies a medida»: allowlist de 4 rutas, ~300 líneas, sin estado | un proxy general, un mapa de tareas en Valkey, una fórmula de elección propia |
 | Python 3.12 | CI (`.github/requirements/litellm-contracts.txt`, dependencias bloqueadas) | suite de contratos | — |
 | `dev/session_router.py` | repo | enrutador de sesión/afinidad (hook del proxy) | lógica en el cliente |
@@ -169,7 +171,8 @@ un cambio de `session_router.py` rueda también el `plan-gateway`, que lo import
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
 réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
 `local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
-`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), y el desborde del `session_router` del modelo local censurado
+`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
+sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
 va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
 visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (4) peticiones en cola por encima

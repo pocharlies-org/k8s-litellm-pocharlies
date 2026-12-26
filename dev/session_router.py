@@ -172,6 +172,7 @@ OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-fl
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
+    "deepseek-v41-flash-exl3": "alibaba-ds41f1214",
 }
 # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
 # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
@@ -179,6 +180,7 @@ RESIDENT_TWINS = {
 ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
     f"{RESIDENT_MODEL}-uncensored",
     "deepseek-v41-flash-uncensored",
+    "deepseek-v41-flash-exl3-uncensored",
 } | {OVERFLOW_MODEL}
 
 # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
@@ -187,7 +189,7 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
 # CONTRACT: dgx.litellm.local-first-alias.v1
 LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
 LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
-LOCAL_FIRST_TTL_SECONDS = 86400
+LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
 _local_first_pins = {}
 
 REDIS_URL = os.environ.get(
@@ -461,13 +463,17 @@ VALVE_PROFILES = {
     "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
                ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+    # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
+    # (el presupuesto KV queda apagado); model_name vacío = todas las series.
+    "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
+                 ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
 }
 _valve_profile = {"name": "llm-tp"}
 
 
 def use_valve_profile(state):
     """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
-    válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+    válvula se queda en el que estaba. Al cambiar, las lecturas del motor viejo
     se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
     global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
     perfil = state.get("effective_mode") if isinstance(state, dict) else None
@@ -638,6 +644,7 @@ DEFAULT_CONFIG = {
     "orca_limites": _sanitize_orca_limites(None),
     "priority_by_alias": {},
     "subagentes_familias": {},
+    "modos_local_primero": {},
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1028,6 +1035,10 @@ def _sanitize(raw):
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
     familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
+    config["modos_local_primero"] = {  # C8: el modo de cada cliente, solo si es «local primero»
+        familia: raw[campo]["modo"] for familia, campo in (("claude", "agentes_modelos"), ("chatgpt", "agentes_codex"))
+        if isinstance(raw.get(campo), dict) and str(raw[campo].get("modo")) in LOCAL_FIRST_ALIASES
+    }
     config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
         k: v["sonnet"].strip() for k, v in familias.items()
         if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
@@ -1226,22 +1237,23 @@ async def _sticky_set_bg(sid, plan):
 
 
 def _parse_vllm_gauges(text, model_name=None):
-    """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
-    las series que haya (una por engine). (None, None) si no aparece ninguna."""
-    model_name = model_name or VLLM_MODEL_NAME
-    marca = f'model_name="{model_name}"'
+    """(waiting, running) del texto Prometheus de vLLM o TensorFold para `model_name` (vacío: todas),
+    sumando las series que haya (una por engine). (None, None) si no aparece ninguna."""
+    model_name = VLLM_MODEL_NAME if model_name is None else model_name
+    marca = f'model_name="{model_name}"' if model_name else ""
     waiting = running = None
     for line in (text or "").splitlines():
         if line.startswith("#") or marca not in line:
             continue
-        nombre = line.split("{", 1)[0]
-        if nombre not in ("vllm:num_requests_waiting", "vllm:num_requests_running"):
+        nombre = line.split("{", 1)[0].split(" ", 1)[0]
+        esperando = nombre in ("vllm:num_requests_waiting", "tensorfold:requests_waiting")
+        if not esperando and nombre not in ("vllm:num_requests_running", "tensorfold:requests_running"):
             continue
         try:
             valor = float(line.rsplit(" ", 1)[1])
         except (IndexError, ValueError):
             continue
-        if nombre == "vllm:num_requests_waiting":
+        if esperando:
             waiting = (waiting or 0.0) + valor
         else:
             running = (running or 0.0) + valor
@@ -3340,7 +3352,79 @@ def _local_first_key(data, alias):
     return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
 
 
-async def local_first(data, alias, local_ready, intentar):
+def _es_peticion_secundaria(data):
+    """¿Subagente, workflow o petición auxiliar? Claude Code lo dice en x-claude-code-agent-id / -request-class y
+    Codex en x-openai-subagent (su compactación sigue siendo la conversación principal)."""
+    cabeceras = {}
+    for fuente in (data.get("proxy_server_request"), data, data.get("metadata"), data.get("litellm_metadata")):
+        valor = fuente.get("headers") if isinstance(fuente, dict) else None
+        if isinstance(valor, dict):
+            cabeceras.update({str(k).lower(): v for k, v in valor.items()})
+    return bool(
+        cabeceras.get("x-claude-code-agent-id")
+        or cabeceras.get("x-claude-code-request-class") in ("subagent", "workflow", "auxiliary")
+        or cabeceras.get("x-openai-subagent") not in (None, "", "compact"))
+
+
+def _con_historia(data):
+    """¿La petición trae ya turnos del modelo? (messages de Claude Code, input de Codex)."""
+    items = data.get("messages") or data.get("input")
+    return any(
+        isinstance(i, dict) and (i.get("role") == "assistant" or i.get("type") in ("reasoning", "function_call",
+                                                                                   "custom_tool_call"))
+        for i in (items if isinstance(items, list) else []))
+
+
+async def local_first_mesa(data, pedido):
+    """INFRA-2074 C8: (alias, clave) si la conversación principal de una mesa de Orca, que pide el `sonnet` de Claude o
+    de ChatGPT, entra en «local primero»; None = sigue con lo que pidió. La clave es la sesión (sobrevive a la
+    compactación) y lo decidido al verla por primera vez no cambia: una conversación ya abierta conserva su modelo."""
+    sid = _session_id(data)
+    if not sid or _es_peticion_secundaria(data):
+        return None
+    config = await _config()
+    partes = "\x1f".join(("mesa", pedido, str(_key_alias(data)), sid))
+    clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
+    pin = await _local_first_pin(clave)
+    familia = next((f for f in ("claude", "chatgpt")
+                    if config.get("subagentes_familias", {}).get(f) == pedido), None)
+    if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
+        return "local-primero-claude", clave
+    alias = config.get("modos_local_primero", {}).get(familia)
+    if not pin and alias and not _con_historia(data):
+        return alias, clave
+    if pin or familia:
+        _local_first_guardar(clave, "no")
+    return None
+
+
+async def _local_first_pin(clave):
+    try:
+        client = await _redis()
+        if client is not None:
+            pin = await _pin_get(client, clave)
+            if pin:
+                return pin
+    except Exception as exc:
+        _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
+    return _local_pin(clave, _local_first_pins)
+
+
+def _local_first_guardar(clave, destino):
+    _remember_pin(clave, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+
+    async def escribir():
+        try:
+            client = await _redis()
+            if client is not None:
+                await client.set(clave, destino, ex=LOCAL_FIRST_TTL_SECONDS)
+        except Exception as exc:
+            _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
+
+    _schedule(escribir())
+
+
+async def local_first(data, alias, local_ready, intentar, clave=None):
     """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
     plaza local sin esperar turno (None = cogida; un dict = lo que la frena)."""
     config = await _config()
@@ -3354,15 +3438,8 @@ async def local_first(data, alias, local_ready, intentar):
     elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
           and (config.get("company") or {}).get("alibaba", True) is False):
         sin_respaldo = "alibaba_apagado"
-    key = _local_first_key(data, alias)
-    client = pin = None
-    try:
-        client = await _redis()
-        if client is not None:
-            pin = await _pin_get(client, key)
-    except Exception as exc:
-        _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
-    pin = pin or _local_pin(key, _local_first_pins)
+    key = clave or _local_first_key(data, alias)
+    pin = await _local_first_pin(key)
     # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
     # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
     if pin:
@@ -3374,9 +3451,7 @@ async def local_first(data, alias, local_ready, intentar):
     else:
         freno = await intentar()
         destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
-    _remember_pin(key, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
-    if client is not None:
-        _schedule(client.set(key, destino, ex=LOCAL_FIRST_TTL_SECONDS))
+    _local_first_guardar(key, destino)
     log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
                 _session_id(data) or "-", destino, motivo)
     return None if destino == "local" else destino
