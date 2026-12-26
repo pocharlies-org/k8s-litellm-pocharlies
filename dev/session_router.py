@@ -3322,7 +3322,9 @@ def _local_first_key(data, alias):
     for item in items if isinstance(items, list) else []:
         role = item.get("role") if isinstance(item, dict) else None
         if role == "user":
-            primero.append(_sin_cache_control(item.get("content")))
+            turno = _sin_cache_control(item.get("content"))
+            # La misma frase como cadena o como bloque de texto es el mismo turno.
+            primero.append([{"type": "text", "text": turno}] if isinstance(turno, str) else turno)
         elif role not in ("system", "developer") and primero:
             break
     partes = [alias, str(_key_alias(data)), str(_session_id(data)),
@@ -3353,22 +3355,23 @@ async def local_first(data, alias, local_ready, intentar):
     except Exception as exc:
         _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
     pin = pin or _local_pin(key, _local_first_pins)
-    if sin_respaldo:
-        destino, motivo = "local", sin_respaldo
-    elif pin in ("local", "respaldo"):
+    # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
+    # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
+    if pin:
         destino, motivo = pin, "conversacion_empezada"
+    elif sin_respaldo:
+        destino, motivo = "local", sin_respaldo
     elif not local_ready:
-        destino, motivo = "respaldo", "residente_no_ready"
+        destino, motivo = respaldo, "residente_no_ready"
     else:
         freno = await intentar()
-        destino, motivo = ("respaldo", "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
+        destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
     _remember_pin(key, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
     if client is not None:
         _schedule(client.set(key, destino, ex=LOCAL_FIRST_TTL_SECONDS))
-    modelo = respaldo if destino == "respaldo" else None
     log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                _session_id(data) or "-", modelo or "local", motivo)
-    return modelo
+                _session_id(data) or "-", destino, motivo)
+    return None if destino == "local" else destino
 
 
 async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):

@@ -37,6 +37,7 @@ def _montaje(topes):
 
         return await router.local_first(data, ALIAS, listo, intentar)
 
+    elegir.config = config
     return elegir
 
 
@@ -58,5 +59,17 @@ def test_el_subagente_con_el_id_del_padre_decide_solo_y_sin_residente_va_al_resp
         assert await elegir(_data("padre"), "r1") is None
         assert await elegir(_data("tarea del subagente"), "r2") == "sonnet-chatgpt"
         assert await elegir(_data("otra", sid="s2"), "r3", listo=False) == "sonnet-chatgpt"
+
+    asyncio.run(run())
+
+
+def test_una_conversacion_en_el_respaldo_no_vuelve_a_local_sin_tabla_del_panel():
+    async def run():
+        elegir = _montaje({"proveedores": {"local": 1}})
+        assert await elegir(_data("a"), "r1", listo=False) == "sonnet-chatgpt"
+        elegir.config["subagentes_familias"] = {}
+        bloques = _data("a")
+        bloques["messages"][0]["content"] = [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}]
+        assert await elegir(bloques, "r2") == "sonnet-chatgpt"
 
     asyncio.run(run())
