@@ -163,11 +163,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         # celda que ven los Services).
         self.assertTrue(deployment_selector.items() <= pod_labels.items(),
                         f"selector {deployment_selector} no esta en {pod_labels}")
-        # INFRA-1746: el Service cubre las dos celdas por etiqueta comun. Un
-        # Service solo admite igualdad (spec.selector es map[string]string:
-        # matchExpressions lo rechaza el API server); los Deployments siguen con
-        # matchLabels disjuntos por app y llevan la etiqueta en la plantilla.
-        self.assertEqual(service_spec["selector"], {"litellm-proxy": "true"})
+        # INFRA-2046: el Service de entrada es el del nginx litellm-failover.
+        self.assertEqual(service_spec["selector"], {"app": "litellm-failover"})
         self.assertEqual(service_spec.get("type", "ClusterIP"), "ClusterIP")
         self.assertNotEqual(service_spec.get("clusterIP"), "None")
         self.assertNotIn("externalIPs", service_spec)
