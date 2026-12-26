@@ -4016,6 +4016,35 @@ data:
         input_cost_per_token: 0
         output_cost_per_token: 0
         disable_background_health_check: true
+    - model_name: "claude-*"
+      litellm_params:
+        model: "anthropic/claude-*"
+        api_key: os.environ/CLAUDE_OAT_FRANCIS
+        # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
+        # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
+        # `x-stainless-*` los fija dev/claude_fingerprints.py (un perfil por cuenta;
+        # contract dgx.litellm.claude-official-headers.v2). Al subir el CLI: captura
+        # real con dev/capture_claude_cli_headers.py, sube CLAUDE_CLI_VERSION y --write.
+        headers:
+          user-agent: "claude-cli/2.1.327 (external, cli)"
+          x-app: cli
+          anthropic-dangerous-direct-browser-access: "true"
+          x-stainless-arch: arm64
+          x-stainless-lang: js
+          x-stainless-os: MacOS
+          x-stainless-package-version: 0.127.0
+          x-stainless-retry-count: "0"
+          x-stainless-runtime: node
+          x-stainless-runtime-version: v24.9.0
+          x-stainless-timeout: "600"
+      model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 11
+        id: claude-acct-francis
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        disable_background_health_check: true
     # INFRA-269 (C1-fila, regla 6 del architect): grupo de prueba para provocar
     # el salto de fallback REAL del Router sin tocar el residente y sin gastar
     # tokens. Nadie lo consume: no está en el grafo de producción y solo se le
@@ -17450,6 +17479,16 @@ spec:
   maxUnavailable: 1
   selector: { matchLabels: { app: litellm } }
 ---
+# INFRA-2127: la prioridad de `inferencia-critica` sin desalojar a nadie.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: litellm-casa
+  annotations: { argocd.argoproj.io/sync-wave: "-1" }
+value: 1000000
+preemptionPolicy: Never
+description: "LiteLLM de casa: por delante de la cola, sin desalojar pods (INFRA-2127)."
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17475,7 +17514,7 @@ spec:
   # se asume aqui.
   #
   # 2026-08-19: de 4 a 2. Las 4 eran sobre-arquitectura y su precio era un rollout
-  # de ~50 min (ver la aritmetica en progressDeadlineSeconds mas abajo). Medido
+  # de ~50 min. Medido
   # sobre 89.672 peticiones de 48h y `kubectl top`:
   #   - CPU por pod: 5-6m contra un request de 300m. LiteLLM es un proxy async
   #     I/O-bound: la concurrencia es espera al backend, no trabajo de CPU.
@@ -17494,50 +17533,18 @@ spec:
   # unico de fallo y que se pueda rodar sin downtime.
   # INFRA-2046: casa atiende todo el trafico; la reserva es litellm-reserva (masters).
   replicas: 2
-  # maxSurge 1 / maxUnavailable 0 (2026-08-19). Esto es EXACTAMENTE lo contrario de
-  # lo que habia, y lo que antes lo mataba ya no aplica -- pero la razon por la que
-  # murio en 08-14 sigue siendo verdad y hay que respetarla, asi que se anota:
-  #
-  #   El intento de 08-14 fallo porque pedia 4 replicas de 300m MAS una quinta de
-  #   sobra sobre un pool al 93-99% de CPU pedida:
-  #       0/7 nodes are available: ... 3 Insufficient cpu ...
-  #   El pod nuevo se quedo 10 min en Pending mientras las 4 viejas servian la
-  #   config antigua: un arreglo urgente de config no podia llegar.
-  #
-  # Ahora el surge es 2+1=3 pods de 160m (no 5 de 310m), y sobre todo el
-  # topologySpread pasa a ScheduleAnyway, que es lo que quitaba el candado (ver el
-  # comentario en topologySpreadConstraints). maxUnavailable 0 da rollout sin
-  # perdida de capacidad: el pod nuevo esta Ready ANTES de que el viejo empiece a
-  # drenar, en vez de servir con una replica menos durante 720s.
+  # INFRA-2127: casa es un solo nodo (`ubuntu`) sin hueco para una copia de mas.
+  # Con surge el relevo desalojaba pods ajenos. Sin surge NO basta: la copia
+  # nueva se crea mientras la vieja aun drena (hasta 720s) ocupando sus requests,
+  # asi que ademas la clase `litellm-casa` no desaloja: la nueva espera Pending.
+  # Coste: 1 de 2 copias en casa durante cada paso.
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-  # 2026-08-19: vuelve al default de 600. Los 1200 existian para tapar el rollout
-  # serializado que se acaba de eliminar, y conviene dejar escrito el porque, que
-  # es LA causa raiz del rollout de ~50 min:
-  #
-  #   maxSurge 0 + topologySpread maxSkew 1 + DoNotSchedule sobre exactamente 4
-  #   nodos: al bajar una replica el reparto quedaba 1,1,1,0 y el pod nuevo SOLO
-  #   cabia en el nodo que se acababa de vaciar -- en cualquier otro el skew se
-  #   iria a 2 y DoNotSchedule lo vetaba. Pero ese nodo no suelta la CPU hasta que
-  #   el pod viejo termina de drenar sus 720s (un pod Terminating sigue contando
-  #   su request), con los ks5 al 93-99% de CPU pedida. O sea: cada replica
-  #   esperaba los 720s ENTEROS en Pending, y 4 x 720s ~= 48 min en serie.
-  #   Medido el 15-08: 24 FailedScheduling en 12 min clavados antes de programarse.
-  #   progressDeadline cuenta desde el ultimo progreso, asi que bastaba con que UNA
-  #   replica pasara de 600 para marcar el rollout entero como fallido -- de ahi
-  #   los 1200, y de ahi que CADA sync dejara la Application en Degraded y la
-  #   operacion de Argo en Failed con las 4 replicas Available todo el rato.
-  #
-  # Con maxSurge 1 + ScheduleAnyway el pod nuevo ya no depende de que se libere un
-  # nodo concreto: se programa de inmediato y llega a Ready en initialDelaySeconds
-  # 20 + probe. 600s dejan un margen enorme sobre eso y devuelven una señal de
-  # fallo util en vez de 20 min de silencio. terminationGracePeriodSeconds sigue
-  # en 720 (el drenaje de streams es deliberado) pero ya no serializa nada: el pod
-  # viejo drena EN PARALELO, con el nuevo ya sirviendo.
-  progressDeadlineSeconds: 600
+      maxSurge: 0
+      maxUnavailable: 1
+  # Mayor que los 720s de drenaje: la copia nueva puede pasarlos en Pending.
+  progressDeadlineSeconds: 900
   selector: { matchLabels: { app: litellm } }
   template:
     metadata:
@@ -17549,7 +17556,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2a5c45841a45
+        config.k8s.e-dani.com/revision: config-f4e92e311576
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17560,7 +17567,7 @@ spec:
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
-      priorityClassName: inferencia-critica
+      priorityClassName: litellm-casa
       # INFRA-1746 (12-12): celda de casa = zona `casa` sin GPU. Sustituye el pin
       # por nombre `ubuntu` de DGX-1090 (historial del failover roto del 18-10 en
       # doc/node-affinity-ubuntu.md, que sigue vigente como motivo). Hoy `ubuntu`
@@ -17899,7 +17906,7 @@ spec:
             # limite de CPU el pod burstea igual sobre lo libre real -- el request
             # solo decide donde cabe y el reparto de shares bajo contienda.
             # Efecto en el pool: 4x310m = 1240m comprometidos pasan a 2x160m = 320m,
-            # 920m devueltos, que es lo que hace que el surge quepa de sobra.
+            # 920m devueltos.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
             requests: { cpu: 300m, memory: 2Gi }
@@ -18528,6 +18535,8 @@ spec:
       remoteRef: { key: 7uuxs7x5ub7fjtr3iiwst6br54, property: token }  # claude-cuenta-max
     - secretKey: CLAUDE_OAT_SERGIO
       remoteRef: { key: ljmxrtej6z67hwgn25ob63sobq, property: token }  # claude-cuenta-sergio
+    - secretKey: CLAUDE_OAT_FRANCIS
+      remoteRef: { key: p234u3rvgl3dkojlnflmidbyum, property: token }  # claude-cuenta-francis
 ---
 # INFRA-1223: la API key de pago de Anthropic (`sk-ant-api`) para el alias
 # anthropic-haiku-5-5. Forma Connect, por id: item `anthropic-hindsight` del vault
@@ -18611,7 +18620,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-2a5c45841a45
+        config.k8s.e-dani.com/revision: config-f4e92e311576
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18932,7 +18941,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2a5c45841a45
+        config.k8s.e-dani.com/revision: config-f4e92e311576
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19531,7 +19540,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-2a5c45841a45
+        config.k8s.e-dani.com/revision: config-f4e92e311576
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

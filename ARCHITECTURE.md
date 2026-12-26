@@ -21,6 +21,11 @@
 un 5xx de casa no conmuta. Todas las celdas comparten la Valkey `litellm-valkey` (`litellm-valkey-ovh`, fuera de casa).
 La reserva es solo para cortes cortos de x86 y sale por `squid-ovh`; casa sale directa. Un corte en toda la casa es un
 riesgo aceptado (Dani, 25-12). `plan-gateway` sigue en OVH con `PreferSameZone`.
+
+**Relevo de casa** (INFRA-2127): `maxSurge 0` / `maxUnavailable 1` y PriorityClass `litellm-casa` (valor de
+`inferencia-critica`, `preemptionPolicy: Never`), porque `ubuntu` no tiene hueco y un surge desalojaba pods ajenos. La
+copia nueva espera Pending a que la vieja termine de drenar. Cuesta: casa con 1 de 2 copias hasta unos 12 min por paso
+(la reserva solo entra si casa no contesta), y LiteLLM no puede desalojar a otros para volver a un `ubuntu` lleno.
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
@@ -93,8 +98,8 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
-(la octava, info, se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
+**Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
+(info se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
 su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
