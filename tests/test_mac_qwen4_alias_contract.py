@@ -1,7 +1,7 @@
 """INFRA-2030: `qwen4-35b` es el Qwen4 del Splash del MacBook de Dani (8704); el abliterado sigue en dgx3.
 
-Dormido el Mac o parado Splash, cae al residente local y luego a DeepSeek: el corte de conexion a 5 s y la
-ausencia de reintentos hacen que el salto sea inmediato. Contra el Router real lo mide
+Dormido el Mac o parado Splash, da error visible y ningun otro modelo contesta (INFRA-2040): el corte de conexion
+a 5 s y la ausencia de reintentos hacen que el error sea inmediato. Contra el Router real lo mide
 tests/integration/qwen4_fallback_chain.py.
 """
 import yaml
@@ -40,7 +40,7 @@ def test_el_abliterado_sigue_en_dgx3_con_su_sello():
     assert params["extra_body"] == {"cache_salt": "refusal:1.5", "cache_prompt": False}
 
 
-def test_respaldo_en_orden_y_ninguno_para_el_abliterado():
+def test_ningun_qwen4_tiene_respaldo():
     fallbacks = {k: v for arista in _config()["router_settings"]["fallbacks"] for k, v in arista.items()}
-    assert fallbacks["qwen4-35b"] == ["qwen38-flash-next", "deepseek-v41-flash"]
+    assert "qwen4-35b" not in fallbacks
     assert "qwen4-35b-uncensored" not in fallbacks

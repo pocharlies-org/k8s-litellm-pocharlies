@@ -49,6 +49,8 @@ UNCENSORED_NAMES = (
     # DGX-2254 / DGX-2311: el abliterado del perfil llm-ds. Ni desborde proactivo del session_router
     # (tambien `local-flash-uncensored`) ni Router ni nombre directo: error visible para que reintente el cliente.
     "deepseek-v41-flash-uncensored",
+    # INFRA-2075: el de creative, igual.
+    "deepseek-v41-flash-exl3-uncensored",
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
 )
 

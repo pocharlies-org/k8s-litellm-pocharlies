@@ -28,9 +28,10 @@ def deployment_hook():
     method = next(node for node in callback.body
                   if isinstance(node, ast.AsyncFunctionDef)
                   and node.name == "async_pre_call_deployment_hook")
-    namespace = {"_resample_on_fallback_hop": lambda kwargs: kwargs.get("resampled", False),
-                 "_bound_connect_timeout": lambda kwargs: False}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), "<deployment hook>", "exec"), namespace)
+    namespace = {"_bound_connect_timeout": lambda kwargs: kwargs.get("bounded", False)}
+    helper = next(node for node in tree.body
+                  if isinstance(node, ast.FunctionDef) and node.name == "_custom_para_vllm")
+    exec(compile(ast.Module(body=[helper, method], type_ignores=[]), "<deployment hook>", "exec"), namespace)
     models = yaml.safe_load(config["config.yaml"])["model_list"]
     infos = {}
     for entry in models:
@@ -97,12 +98,28 @@ def test_other_call_types_are_untouched(deployment_hook, call_type):
     assert tool["format"] == LARK
 
 
-def test_resampled_request_is_returned_and_adapted(deployment_hook):
+def test_bounded_request_is_returned_and_adapted(deployment_hook):
     callback, infos = deployment_hook
     tool = {"type": "custom", "name": "unrelated_grammar_tool", "format": dict(LARK)}
-    request = {"model_info": dict(infos["deepseek-v41-flash"]), "tools": [tool], "resampled": True}
+    request = {"model_info": dict(infos["deepseek-v41-flash"]), "tools": [tool], "bounded": True}
 
     result = asyncio.run(callback(None, request, "aresponses"))
 
     assert result["tools"] == [{**tool, "format": {"type": "text"}}]
     assert request["tools"] == [tool]
+
+
+def test_custom_dentro_del_namespace_functions_sale_suelta_tambien_en_additional_tools(deployment_hook):
+    callback, infos = deployment_hook
+    exec_tool = {"type": "custom", "name": "exec", "format": dict(LARK)}
+    wait = {"type": "function", "name": "wait", "parameters": {"type": "object"}}
+    ns = {"type": "namespace", "name": "functions", "tools": [exec_tool, wait]}
+    otro = {"type": "namespace", "name": "collaboration", "tools": [wait]}
+    item = {"type": "additional_tools", "role": "developer", "tools": [ns, otro]}
+    request = {"model_info": dict(infos["deepseek-v41-flash"]), "input": [item, {"role": "user", "content": "x"}]}
+
+    result = asyncio.run(callback(None, request, "aresponses"))
+
+    assert result["input"][0]["tools"] == [
+        {**exec_tool, "format": {"type": "text"}}, {**ns, "tools": [wait]}, otro]
+    assert item["tools"] == [ns, otro] and "tools" not in result

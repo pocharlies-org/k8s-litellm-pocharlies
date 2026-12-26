@@ -62,6 +62,10 @@ ALIAS_LOCALES = {
     # `--limit-mm-per-prompt '{"image":67}'` (ConfigMap ds41f-tp3-serve de k8s-ai); sin medir una imagen contra el pod.
     "deepseek-v41-flash",
     "deepseek-v41-flash-uncensored",
+    # INFRA-2075: el EXL3 de creative; la receta MiaAI-Lab da imágenes con un sidecar de visión (sin medir).
+    "deepseek-v41-flash-exl3",
+    "deepseek-v41-flash-exl3-uncensored",
+    "correo-clasificador-exl3",
 }
 
 

@@ -33,6 +33,7 @@ CUENTAS = (
     ("FLASH", "claude-acct-flash", ("MacOS", "x64", "v24.9.0", "0.125.0", "600")),
     ("MAX", "claude-acct-max", ("Linux", "x64", "v26.3.0", "0.127.0", "900")),
     ("SERGIO", "claude-acct-sergio", ("Linux", "arm64", "v24.11.0", "0.128.0", "600")),
+    ("FRANCIS", "claude-acct-francis", ("MacOS", "arm64", "v24.9.0", "0.127.0", "600")),
 )
 
 OS_VALIDOS = ("Linux", "MacOS", "Windows")

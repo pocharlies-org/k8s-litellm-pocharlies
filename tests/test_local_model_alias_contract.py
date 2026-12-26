@@ -101,8 +101,12 @@ def _ready(*componentes):
 QWEN = (("dgx1", "deepseek-worker"), ("dgx2", "deepseek-head"))
 DS = (("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2"))
 
+EXL3 = (("dgx2", "ds41f-exl3-rank0"), ("dgx1", "ds41f-exl3-rank1"))
+
 
 @pytest.mark.parametrize("state, censurado, abliterado", [
+    ({"desired_mode": "creative", "effective_mode": "creative", "components": _ready(*EXL3)},
+     "deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"),
     ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": _ready(*QWEN)},
      "qwen38-flash-next", "qwen38-flash-next-uncensored"),
     ({"desired_mode": "llm-ds", "effective_mode": "llm-ds", "components": _ready(*DS)},
@@ -124,8 +128,23 @@ def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
     assert asyncio.run(ns["_local_model_target"]("local-flash")) == censurado
     assert asyncio.run(ns["_local_model_target"]("local-flash-uncensored")) == abliterado
     # DGX-2264 C9: el clasificador de correo va donde va local-flash.
-    clasificador = "correo-clasificador-ds" if censurado == "deepseek-v41-flash" else "correo-clasificador"
+    clasificador = {"deepseek-v41-flash": "correo-clasificador-ds",
+                    "deepseek-v41-flash-exl3": "correo-clasificador-exl3"}.get(censurado, "correo-clasificador")
     assert asyncio.run(ns["_local_model_target"]("correo-clasificador")) == clasificador
+
+
+@pytest.mark.parametrize("pedido, destino", [(1, "deepseek-v41-flash-exl3"), (0, "qwen38-flash-next")])
+def test_el_llm_tp_con_el_exl3_pedido_es_creative(pedido, destino):
+    componentes = _ready(*EXL3, *QWEN) if not pedido else _ready(*EXL3)
+    for c in componentes["dgx2"]:
+        if c["name"] == "ds41f-exl3-rank0":
+            c["desired_replicas"] = c["ready_replicas"] = pedido
+    tree = ast.parse(_configmap()["litellm_strip_params.py"])
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_perfil_exl3")
+    ns = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<hook>", "exec"), ns)  # noqa: S102
+    state = ns["_perfil_exl3"]({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": componentes})
+    assert asyncio.run(_hook_pure(state)["_local_model_target"]("local-flash")) == destino
 
 
 def test_los_destinos_de_cada_perfil_estan_publicados():

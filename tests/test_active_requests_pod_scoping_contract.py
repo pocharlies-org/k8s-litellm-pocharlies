@@ -150,7 +150,7 @@ def test_ac1_el_volumen_tracking_es_empty_dir_y_no_queda_rastro_del_nodo():
         for d in _docs() if d.get("kind") == "Deployment"
         for v in d["spec"]["template"]["spec"].get("volumes", []) if v["name"] == "tracking"
     }
-    assert set(tracking) == {"litellm", "litellm-ovh"}
+    assert set(tracking) == {"litellm", "litellm-reserva"}
     for volume in tracking.values():
         assert volume == {"name": "tracking", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
 
@@ -179,7 +179,7 @@ def test_ac3_service_headless_de_pares_con_publish_not_ready():
     # INFRA-1746: etiqueta comun de celda (un Service solo admite igualdad) —
     # los pares de las DOS celdas se agregan aqui (la vista de peticiones
     # activas es global; el sidecar tolera el RTT).
-    assert peers["selector"] == {"litellm-proxy": "true"}
+    assert peers["selector"] == {"litellm-celda": "true"}
     assert peers["ports"] == [{"name": "active", "port": 4001, "targetPort": 4001}]
 
     # El Service de trafico NO publica not-ready: ahi si importa que un pod que
@@ -193,7 +193,7 @@ def test_ac10_lo_que_no_se_toca_sigue_intacto():
     containers = {c["name"]: c for c in template["containers"]}
     litellm = containers["litellm"]
 
-    assert deployment["spec"]["replicas"] == 0  # celda de casa apagada (22-12)
+    assert deployment["spec"]["replicas"] == 2  # INFRA-2046
     assert litellm["resources"]["limits"]["memory"] == "6Gi"
     assert litellm["startupProbe"]["httpGet"]["path"] == "/health/liveliness"
     assert litellm["livenessProbe"]["httpGet"]["path"] == "/health/liveliness"

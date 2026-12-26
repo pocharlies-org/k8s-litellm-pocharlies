@@ -1,22 +1,8 @@
 """La forma del rollout de `litellm`, que costo 50 minutos aprender.
 
-POR QUE EXISTE. Hasta el 19-08 este Deployment tardaba ~50 min en rodar: cuatro
-reemplazos EN SERIE de 720s cada uno. La causa no era falta de capacidad, era la
-combinacion `maxSurge: 0` + `maxSkew: 1` + `whenUnsatisfiable: DoNotSchedule` sobre
-exactamente los cuatro nodos del nodeAffinity. Al bajar una replica el reparto
-quedaba 1,1,1,0 y el pod nuevo SOLO cabia en el dominio con cuenta 0 -- el nodo que
-se acababa de vaciar y que no suelta su CPU hasta que el viejo termina de drenar.
-
-Arreglado en b1a15b1: 2 replicas, `maxSurge: 1 / maxUnavailable: 0` y
-`ScheduleAnyway`. Medido: **134s** de punta a punta, `READY` nunca bajo de 2, cero
-`FailedScheduling`, y los pods viejos drenaron sus 720s EN PARALELO y de fondo.
-
-El intento anterior (14-08) fue `maxSurge: 1` con `DoNotSchedule` y dejo el rollout
-MUERTO. Por eso los dos ajustes van juntos y este test los comprueba juntos: quien
-devuelva `DoNotSchedule` sin quitar el surge revive el candado, y quien quite el
-surge dejando `ScheduleAnyway` revive los 720s en serie. Ninguna de las dos cosas
-da un error visible -- da un rollout lento o colgado, que es lo que hace falta un
-test para verlo.
+POR QUE EXISTE. Una forma de rollout mala no da error: da un rollout lento,
+colgado o que desaloja pods ajenos. Desde INFRA-2127 casa rueda sin surge y con
+una clase de prioridad que no desaloja; historial anterior en git (b1a15b1).
 """
 import pytest
 
@@ -28,22 +14,18 @@ def deploy():
     return _named("Deployment", "litellm")
 
 
-def test_surge_without_spread(deploy):
-    """Surge 1 / maxUnavailable 0, y SIN topologySpreadConstraints.
+def test_rollout_evicts_nobody(deploy):
+    """INFRA-2127: `ubuntu` no tiene hueco para una copia de mas.
 
-    El surge sigue siendo lo que desserializa el rollout (sin el, cada replica
-    espera los 720s de drenaje de la anterior). Sin spread: con un solo nodo
-    elegible (DGX-1090) no hay nada que repartir, y un spread por hostname con
-    DoNotSchedule dejaria el pod de surge Pending.
+    Sin surge no basta: la copia nueva nace mientras la vieja drena y ocupa sus
+    requests. La clase sin desalojo la deja Pending hasta que la vieja sale.
     """
-    rolling = deploy["spec"]["strategy"]["rollingUpdate"]
-    assert rolling["maxSurge"] == 1, (
-        "sin surge el rollout serializa: cada replica espera los 720s de drenaje "
-        "de la anterior")
-    assert rolling["maxUnavailable"] == 0, (
-        "con maxUnavailable > 0 se pierde capacidad durante el rollout, y con solo "
-        "2 replicas eso es la mitad del proxy de TODO el trafico LLM")
-    assert not deploy["spec"]["template"]["spec"].get("topologySpreadConstraints"), (
+    assert deploy["spec"]["strategy"]["rollingUpdate"] == {"maxSurge": 0, "maxUnavailable": 1}
+    pod = deploy["spec"]["template"]["spec"]
+    clase = _named("PriorityClass", pod["priorityClassName"])
+    assert clase["preemptionPolicy"] == "Never"
+    assert clase["value"] == 1000000
+    assert not pod.get("topologySpreadConstraints"), (
         "con un solo nodo elegible un spread por hostname no reparte nada")
 
 
@@ -52,11 +34,9 @@ def test_replicas_keep_HA_without_over_provisioning():
     unico de fallo con cola. Por que no mas de 4: decision del owner (19-08, "4 era
     sobre-arquitectura") con 5-6m de CPU real por pod y concurrencia media 6,68.
     """
-    # 22-12: la celda de casa esta a 0; el trafico lo lleva la OVH.
-    replicas = _named("Deployment", "litellm-ovh")["spec"]["replicas"]
-    assert 2 <= replicas <= 4, (
-        f"{replicas} replicas: por debajo de 2 no hay HA frente a la caida de un "
-        f"pod; por encima de 4 es sobre-aprovisionar un proxy async I/O-bound")
+    # INFRA-2046 (Dani, 25-12): 2 en x86 atienden, 1 por master de reserva.
+    assert _named("Deployment", "litellm")["spec"]["replicas"] == 2
+    assert _named("Deployment", "litellm-reserva")["spec"]["replicas"] == 3
 
 
 def test_the_PDB_cannot_block_a_node_drain(deploy):
@@ -76,17 +56,13 @@ def test_the_PDB_cannot_block_a_node_drain(deploy):
 
 
 def test_the_drain_grace_is_untouched(deploy):
-    """Los 720s NO son el problema y no hay que recortarlos.
-
-    Con el reemplazo en paralelo los drenajes se solapan y dejan de estar en el
-    camino critico: el rollout medido fue de 134s con los mismos 720s de gracia.
-    Recortarlos cortaria streams en vuelo para arreglar algo que ya no duele.
+    """Los 720s no se recortan: cortaria streams en vuelo. El precio es que cada
+    paso del relevo puede durar lo que el drenaje (INFRA-2127).
     """
     sp = deploy["spec"]["template"]["spec"]
     assert sp["terminationGracePeriodSeconds"] == 720
-    # Y el deadline tiene que dejar sitio a un arranque lento sin ser el doble de
-    # un rollout que ahora dura poco mas de dos minutos.
-    assert deploy["spec"]["progressDeadlineSeconds"] == 600
+    # La copia nueva puede esperar Pending todo el drenaje de la vieja (INFRA-2127).
+    assert deploy["spec"]["progressDeadlineSeconds"] > sp["terminationGracePeriodSeconds"]
 
 
 # --------------------------------------------------------------------------
@@ -184,7 +160,7 @@ def test_startup_budget_covers_measured_boot_three_times(deploy):
 # 18-10-2026 (DGX-1090): la celda de casa es solo el x86. El failover a
 # `sauvage` del 29-09 fallo en su primer uso real (disco de OVH al 100 %,
 # proceso en estado D). Desde INFRA-1746 el failover existe de verdad, pero por
-# la celda OVH (`litellm-ovh`), no por mover esta: casa sigue siendo un unico
+# la reserva `litellm-reserva` (INFRA-2046), no por mover esta: casa sigue siendo un unico
 # nodo, hoy `ubuntu`, declarado con las etiquetas que el clúster pone en vivo
 # (topology=lan, workload=cpu, amd64) y no por nombre de host. Detalle en
 # doc/node-affinity-ubuntu.md.
@@ -230,3 +206,61 @@ def test_lives_only_on_x86(deploy):
     assert "e-dani.com/vuelve-a-x86" not in labels, (
         "el opt-in del descheduler no se usa: sin descheduler desplegado es "
         "ruido (INFRA-1746, dictamen: no descheduler)")
+
+
+# --------------------------------------------------------------------------
+# INFRA-2046: reserva en los masters y nginx de conmutacion (condiciones de security).
+# --------------------------------------------------------------------------
+
+
+def _hardened(c, read_only):
+    sc = c["securityContext"]
+    assert sc["allowPrivilegeEscalation"] is False and sc["capabilities"] == {"drop": ["ALL"]}, c["name"]
+    assert sc.get("readOnlyRootFilesystem", False) is read_only, c["name"]
+
+
+def test_reserva_one_per_master_without_touching_etcd():
+    spec = _named("Deployment", "litellm-reserva")["spec"]
+    pod = spec["template"]["spec"]
+    # Sin `litellm-proxy`: ningun Service de entrada la elige.
+    assert spec["template"]["metadata"]["labels"] == {"app": "litellm-reserva", "litellm-celda": "true"}
+    assert pod["nodeSelector"] == {"node-pool": "ks5-nvme"}
+    assert spec["strategy"]["rollingUpdate"] == {"maxSurge": 0, "maxUnavailable": 1}
+    assert [c["topologyKey"] for c in pod["topologySpreadConstraints"]] == ["kubernetes.io/hostname"]
+    assert [t for t in pod["tolerations"] if not t.get("key")] == []
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["securityContext"] == {"seccompProfile": {"type": "RuntimeDefault"}}
+    assert "priorityClassName" not in pod
+    init, = pod["initContainers"]
+    proxy, sidecar = pod["containers"]
+    _hardened(init, True)
+    _hardened(proxy, False)
+    _hardened(sidecar, True)
+    assert proxy["resources"]["limits"] == {"cpu": "2", "memory": "6Gi"}
+
+
+def test_failover_nginx_never_repeats_a_sent_request():
+    conf = _named("ConfigMap", "litellm-failover-nginx")["data"]["nginx.conf"]
+    directives = "\n".join(l.split("#")[0] for l in conf.splitlines())
+    assert directives.count(" backup;") == 2
+    assert "proxy_next_upstream error timeout;" in directives
+    assert "non_idempotent" not in directives and "http_5" not in directives
+    assert "proxy_buffering off;" in directives
+    assert "underscores_in_headers on;" in directives
+    assert "error_log /dev/stderr crit;" in directives
+    log = directives[directives.index("log_format"):directives.index("access_log")]
+    assert "$uri" in log and "$request " not in log and "$args" not in log and "$http_" not in log
+
+
+def test_failover_runs_on_x86_and_masters_without_secrets():
+    pod = _named("DaemonSet", "litellm-failover")["spec"]["template"]["spec"]
+    terms = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms == CASA_TERMS + [{"matchExpressions": [
+        {"key": "node-role.kubernetes.io/control-plane", "operator": "Exists"}]}]
+    assert pod["automountServiceAccountToken"] is False and pod["enableServiceLinks"] is False
+    nginx, = pod["containers"]
+    assert "env" not in nginx and "envFrom" not in nginx
+    assert "@sha256:" in nginx["image"] and nginx["securityContext"]["runAsNonRoot"] is True
+    _hardened(nginx, True)
+    assert nginx["resources"]["limits"]["memory"]
+    assert {v["name"] for v in pod["volumes"]} == {"conf", "tmp"}

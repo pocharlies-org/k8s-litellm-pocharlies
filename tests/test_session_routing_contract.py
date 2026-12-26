@@ -2119,9 +2119,17 @@ def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     assert m.RESIDENT_TWINS[DS] == "alibaba-ds41f1214"
 
     # sin lectura del árbitro o con un perfil sin válvula: se queda donde estaba
-    for state in (None, {"effective_mode": "creative"}):
-        m.use_valve_profile(state)
-        assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+    m.use_valve_profile(None)
+    assert m.VLLM_METRICS_URLS == (DS_METRICS,)
+
+    # INFRA-2075: el EXL3 tiene 4 plazas, gauges de TensorFold y su gemelo DeepSeek; el abliterado sin gemelo.
+    m.use_valve_profile({"effective_mode": "creative"})
+    assert m.RESIDENT_FAMILY == frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"})
+    assert m.VLLM_SLOTS == (4,)
+    cuerpo = "tensorfold:requests_running 4.0\ntensorfold:requests_waiting 1.0\n"
+    assert m._parse_vllm_gauges(cuerpo) == (1.0, 4.0)
+    assert m.RESIDENT_TWINS["deepseek-v41-flash-exl3"] == "alibaba-ds41f1214"
+    assert "deepseek-v41-flash-exl3-uncensored" not in m.RESIDENT_TWINS
 
     m.use_valve_profile({"effective_mode": "llm-tp"})
     assert (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS) == qwen
