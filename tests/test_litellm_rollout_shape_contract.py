@@ -1,22 +1,8 @@
 """La forma del rollout de `litellm`, que costo 50 minutos aprender.
 
-POR QUE EXISTE. Hasta el 19-08 este Deployment tardaba ~50 min en rodar: cuatro
-reemplazos EN SERIE de 720s cada uno. La causa no era falta de capacidad, era la
-combinacion `maxSurge: 0` + `maxSkew: 1` + `whenUnsatisfiable: DoNotSchedule` sobre
-exactamente los cuatro nodos del nodeAffinity. Al bajar una replica el reparto
-quedaba 1,1,1,0 y el pod nuevo SOLO cabia en el dominio con cuenta 0 -- el nodo que
-se acababa de vaciar y que no suelta su CPU hasta que el viejo termina de drenar.
-
-Arreglado en b1a15b1: 2 replicas, `maxSurge: 1 / maxUnavailable: 0` y
-`ScheduleAnyway`. Medido: **134s** de punta a punta, `READY` nunca bajo de 2, cero
-`FailedScheduling`, y los pods viejos drenaron sus 720s EN PARALELO y de fondo.
-
-El intento anterior (14-08) fue `maxSurge: 1` con `DoNotSchedule` y dejo el rollout
-MUERTO. Por eso los dos ajustes van juntos y este test los comprueba juntos: quien
-devuelva `DoNotSchedule` sin quitar el surge revive el candado, y quien quite el
-surge dejando `ScheduleAnyway` revive los 720s en serie. Ninguna de las dos cosas
-da un error visible -- da un rollout lento o colgado, que es lo que hace falta un
-test para verlo.
+POR QUE EXISTE. Una forma de rollout mala no da error: da un rollout lento,
+colgado o que desaloja pods ajenos. Desde INFRA-2127 casa rueda sin surge y con
+una clase de prioridad que no desaloja; historial anterior en git (b1a15b1).
 """
 import pytest
 
@@ -28,22 +14,18 @@ def deploy():
     return _named("Deployment", "litellm")
 
 
-def test_surge_without_spread(deploy):
-    """Surge 1 / maxUnavailable 0, y SIN topologySpreadConstraints.
+def test_rollout_evicts_nobody(deploy):
+    """INFRA-2127: `ubuntu` no tiene hueco para una copia de mas.
 
-    El surge sigue siendo lo que desserializa el rollout (sin el, cada replica
-    espera los 720s de drenaje de la anterior). Sin spread: con un solo nodo
-    elegible (DGX-1090) no hay nada que repartir, y un spread por hostname con
-    DoNotSchedule dejaria el pod de surge Pending.
+    Sin surge no basta: la copia nueva nace mientras la vieja drena y ocupa sus
+    requests. La clase sin desalojo la deja Pending hasta que la vieja sale.
     """
-    rolling = deploy["spec"]["strategy"]["rollingUpdate"]
-    assert rolling["maxSurge"] == 1, (
-        "sin surge el rollout serializa: cada replica espera los 720s de drenaje "
-        "de la anterior")
-    assert rolling["maxUnavailable"] == 0, (
-        "con maxUnavailable > 0 se pierde capacidad durante el rollout, y con solo "
-        "2 replicas eso es la mitad del proxy de TODO el trafico LLM")
-    assert not deploy["spec"]["template"]["spec"].get("topologySpreadConstraints"), (
+    assert deploy["spec"]["strategy"]["rollingUpdate"] == {"maxSurge": 0, "maxUnavailable": 1}
+    pod = deploy["spec"]["template"]["spec"]
+    clase = _named("PriorityClass", pod["priorityClassName"])
+    assert clase["preemptionPolicy"] == "Never"
+    assert clase["value"] == 1000000
+    assert not pod.get("topologySpreadConstraints"), (
         "con un solo nodo elegible un spread por hostname no reparte nada")
 
 
@@ -74,17 +56,13 @@ def test_the_PDB_cannot_block_a_node_drain(deploy):
 
 
 def test_the_drain_grace_is_untouched(deploy):
-    """Los 720s NO son el problema y no hay que recortarlos.
-
-    Con el reemplazo en paralelo los drenajes se solapan y dejan de estar en el
-    camino critico: el rollout medido fue de 134s con los mismos 720s de gracia.
-    Recortarlos cortaria streams en vuelo para arreglar algo que ya no duele.
+    """Los 720s no se recortan: cortaria streams en vuelo. El precio es que cada
+    paso del relevo puede durar lo que el drenaje (INFRA-2127).
     """
     sp = deploy["spec"]["template"]["spec"]
     assert sp["terminationGracePeriodSeconds"] == 720
-    # Y el deadline tiene que dejar sitio a un arranque lento sin ser el doble de
-    # un rollout que ahora dura poco mas de dos minutos.
-    assert deploy["spec"]["progressDeadlineSeconds"] == 600
+    # La copia nueva puede esperar Pending todo el drenaje de la vieja (INFRA-2127).
+    assert deploy["spec"]["progressDeadlineSeconds"] > sp["terminationGracePeriodSeconds"]
 
 
 # --------------------------------------------------------------------------
@@ -182,7 +160,7 @@ def test_startup_budget_covers_measured_boot_three_times(deploy):
 # 18-10-2026 (DGX-1090): la celda de casa es solo el x86. El failover a
 # `sauvage` del 29-09 fallo en su primer uso real (disco de OVH al 100 %,
 # proceso en estado D). Desde INFRA-1746 el failover existe de verdad, pero por
-# la celda OVH (`litellm-ovh`), no por mover esta: casa sigue siendo un unico
+# la reserva `litellm-reserva` (INFRA-2046), no por mover esta: casa sigue siendo un unico
 # nodo, hoy `ubuntu`, declarado con las etiquetas que el clúster pone en vivo
 # (topology=lan, workload=cpu, amd64) y no por nombre de host. Detalle en
 # doc/node-affinity-ubuntu.md.

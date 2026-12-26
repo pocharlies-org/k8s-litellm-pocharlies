@@ -1,11 +1,11 @@
 """INFRA-1746: la celda OVH es un espejo de la de casa, no un segundo producto.
 
 POR QUE EXISTE. El contrato es `litellm.litellm.svc:4000` y lo consumen Orca,
-Hermes y media compañía. La celda OVH (`litellm-ovh`, `plan-gateway-ovh`,
-`litellm-valkey-ovh`) nace detras del MISMO Service, con la MISMA imagen y el
-MISMO ConfigMap. Dos Deployment copiados a mano divergen en cuanto alguien
-arregla uno: el proxy de casa recibe el fix y el de OVH sigue con el bug, y
-eso solo se ve cuando el trafico cae en la celda olvidada. Este test cierra la
+Hermes y media compañía. `plan-gateway-ovh` y la reserva `litellm-reserva`
+(INFRA-2046) son espejos de casa, con la MISMA imagen y el MISMO ConfigMap.
+Dos Deployment copiados a mano divergen en cuanto alguien arregla uno: el de
+casa recibe el fix y su espejo sigue con el bug, y eso solo se ve cuando el
+trafico cae en la celda olvidada. Este test cierra la
 deriva: cualquier diferencia de entorno entre celdas tiene que estar declarada
 aqui, y lo demas tiene que ser identico.
 
@@ -70,7 +70,6 @@ def test_las_entradas_de_litellm_van_al_nginx(svc):
 
 
 @pytest.mark.parametrize("dep,label", [("litellm", "litellm-proxy"),
-                                       ("litellm-ovh", "litellm-proxy"),
                                        ("plan-gateway", "plan-gateway-proxy"),
                                        ("plan-gateway-ovh", "plan-gateway-proxy")])
 def test_las_plantillas_llevan_la_etiqueta_comun(dep, label):
@@ -97,7 +96,7 @@ def test_services_que_cambian_de_selector_van_en_sync_wave_uno(svc):
 
 def test_los_pares_son_todas_las_celdas():
     assert named("Service", "litellm-active-peers")["spec"]["selector"] == {"litellm-celda": "true"}
-    for dep in ("litellm", "litellm-ovh", "litellm-reserva"):
+    for dep in ("litellm", "litellm-reserva"):
         assert named("Deployment", dep)["spec"]["template"]["metadata"]["labels"]["litellm-celda"] == "true"
 
 
@@ -109,23 +108,19 @@ def test_el_headless_de_pares_no_prefiere_zona():
 
 
 def test_celda_ovh_al_nodo_cpu_y_repartida():
-    for dep in ("litellm-ovh", "plan-gateway-ovh"):
+    for dep in ("plan-gateway-ovh",):
         assert _terms(dep) == OVH_TERMS, (
             f"{dep}: la celda OVH va a topology=ovh|remote + workload=cpu; los "
             "ks5 (workload=core) y los Sparks no son elegibles")
         spread = _spec(dep)["topologySpreadConstraints"]
         assert [s["topologyKey"] for s in spread] == ["kubernetes.io/hostname"]
-    # INFRA-2046: 2 mientras convive con casa (4 procesos entre las dos).
-    assert named("Deployment", "litellm-ovh")["spec"]["replicas"] == 2
     assert named("Deployment", "plan-gateway-ovh")["spec"]["replicas"] == 2
 
 
-def test_casa_enciende_antes_de_que_ovh_baje():
-    """INFRA-2046: casa (ola 2) esta Ready antes de que litellm-ovh (ola 3) baje de 4 a 2. El resto de la
-    casa sigue apagado y la Valkey `litellm-valkey`, contrato para router y paneles, la sirve la de OVH."""
-    wave = lambda d: named("Deployment", d)["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]
+def test_solo_el_proxy_vive_en_casa():
+    """INFRA-2046: el proxy de casa atiende; plan-gateway y la Valkey de casa siguen apagados y la Valkey
+    `litellm-valkey`, contrato para router y paneles, la sirve la de OVH."""
     assert named("Deployment", "litellm")["spec"]["replicas"] == 2
-    assert (wave("litellm"), wave("litellm-ovh")) == ("2", "3")
     for dep in ("plan-gateway", "litellm-valkey"):
         assert named("Deployment", dep)["spec"]["replicas"] == 0
     svc = named("Service", "litellm-valkey")
@@ -175,7 +170,7 @@ def test_squid_ovh_no_depende_de_un_nodo_y_sale_por_atlantic():
 
 
 def test_misma_imagen_en_las_dos_celdas():
-    for casa, ovh in (("litellm", "litellm-ovh"), ("plan-gateway", "plan-gateway-ovh")):
+    for casa, ovh in (("plan-gateway", "plan-gateway-ovh"),):
         img = lambda d: _spec(d)["containers"][0]["image"]
         assert img(casa) == img(ovh), (
             f"{ovh} con otra imagen que {casa}: dos versiones del proxy "
@@ -184,12 +179,10 @@ def test_misma_imagen_en_las_dos_celdas():
 
 # Diferencias de entorno DECLARADAS entre celdas. Todo lo demas tiene que
 # coincidir exacto (guarda de deriva).
-LITELLM_DIFF_VALUES = {"SESSION_ROUTER_REDIS_URL"}  # cada celda, su Valkey
 PROXY_VARS = {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"}  # salida por squid-ovh
 
 
-@pytest.mark.parametrize("casa,ovh", [("litellm", "litellm-ovh"),
-                                      ("plan-gateway", "plan-gateway-ovh")])
+@pytest.mark.parametrize("casa,ovh", [("plan-gateway", "plan-gateway-ovh")])
 def test_sin_deriva_de_entorno_entre_celdas(casa, ovh):
     def env(name):
         return {e["name"]: e for e in _spec(name)["containers"][0]["env"]}
@@ -199,14 +192,9 @@ def test_sin_deriva_de_entorno_entre_celdas(casa, ovh):
         f"squid-ovh ({sorted(PROXY_VARS)})")
     assert set(c) - set(o) == set()
     diff = {k for k in c if k in o and c[k] != o[k]}
-    allowed = LITELLM_DIFF_VALUES if casa == "litellm" else set()
-    assert diff == allowed, (
-        f"{ovh} y {casa} difieren en {sorted(diff - allowed)} sin declararlo "
-        "aqui: o es deriva (arreglala) o es una diferencia de celda legitima "
-        "(declara el por qué aquí)")
-    # Y la de la Valkey apunta de verdad a la Valkey de su celda.
-    if casa == "litellm":
-        assert "litellm-valkey-ovh" in o["SESSION_ROUTER_REDIS_URL"]["value"]
+    assert diff == set(), (
+        f"{ovh} y {casa} difieren en {sorted(diff)} sin declararlo: o es deriva (arreglala) o es una "
+        "diferencia de celda legitima (declara el por qué aquí)")
 
 
 def test_la_reserva_no_deriva_de_casa():
@@ -219,7 +207,7 @@ def test_la_reserva_no_deriva_de_casa():
 
 
 def test_pdb_de_la_celda_ovh():
-    for pdb in ("litellm-ovh", "plan-gateway-ovh"):
+    for pdb in ("plan-gateway-ovh",):
         spec = named("PodDisruptionBudget", pdb)["spec"]
         assert "minAvailable" not in spec
         assert spec["maxUnavailable"] == 1
@@ -248,7 +236,7 @@ def test_squid_ovh_es_padre_con_respaldo_directo():
         "los 30 s por defecto en cada peticion")
 
 
-OVH_DEPS = ("litellm-ovh", "plan-gateway-ovh", "litellm-valkey-ovh")
+OVH_DEPS = ("plan-gateway-ovh", "litellm-valkey-ovh")
 
 
 def test_la_celda_ovh_rota_sin_surge():
@@ -272,7 +260,7 @@ def test_la_celda_ovh_rota_sin_surge():
             "estrategia que avanza es maxSurge 0 / maxUnavailable 1")
 
 
-@pytest.mark.parametrize("dep", ["litellm-ovh", "plan-gateway-ovh"])
+@pytest.mark.parametrize("dep", ["plan-gateway-ovh"])
 def test_los_proxies_ovh_ruedan_con_surge_y_reparto_por_revision(dep):
     # INFRA-1783 (14-12): con maxSurge 0 el pod nuevo esperaba a que el viejo drenase
     # (720 s en litellm-ovh) porque la antiafinidad cuenta los pods en Terminating; la
@@ -324,8 +312,5 @@ def test_squid_ovh_solo_alcanzable_desde_litellm():
 def test_la_celda_ovh_tiene_cpu_reservada_para_no_quedarse_sin_valkey():
     """INFRA-1988: en un nodo saturado el request es el peso de CPU. Con 150m el proxy y con 50m la
     Valkey no se planificaban a tiempo, los topes de Orca caducaban y pasaban sin contar."""
-    proxy = next(c for c in named("Deployment", "litellm-ovh")["spec"]["template"]["spec"]["containers"]
-                 if c["name"] == "litellm")
     valkey = named("Deployment", "litellm-valkey-ovh")["spec"]["template"]["spec"]
-    assert proxy["resources"]["requests"]["cpu"] == "400m"
     assert valkey["containers"][0]["resources"]["requests"]["cpu"] == "250m"

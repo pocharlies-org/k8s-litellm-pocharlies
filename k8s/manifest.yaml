@@ -989,10 +989,9 @@ data:
         reasoning_effort_levels: [none]
     # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
     # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
-    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Con el Mac dormido o Splash parado cae al
-    # residente LOCAL y luego a DeepSeek (`router_settings.fallbacks`, DGX-2158): `connect_timeout_seconds` corta la
-    # conexion a los 5 s y sin reintentos el salto es inmediato. El muestreo lo rehace
-    # `async_pre_call_deployment_hook` en el salto. No es gemelo de nadie: no cae a Alibaba.
+    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Sin fallback (INFRA-2040): con el Mac dormido
+    # o Splash parado da error; `connect_timeout_seconds` corta la conexion a los 5 s y no hay reintentos. No es
+    # gemelo de nadie: no cae a Alibaba.
     - model_name: qwen4-35b
       litellm_params:
         model: openai/pocharlies/Qwen4-35B-A3B-NVFP4-MLX
@@ -4017,6 +4016,35 @@ data:
         input_cost_per_token: 0
         output_cost_per_token: 0
         disable_background_health_check: true
+    - model_name: "claude-*"
+      litellm_params:
+        model: "anthropic/claude-*"
+        api_key: os.environ/CLAUDE_OAT_FRANCIS
+        # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
+        # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
+        # `x-stainless-*` los fija dev/claude_fingerprints.py (un perfil por cuenta;
+        # contract dgx.litellm.claude-official-headers.v2). Al subir el CLI: captura
+        # real con dev/capture_claude_cli_headers.py, sube CLAUDE_CLI_VERSION y --write.
+        headers:
+          user-agent: "claude-cli/2.1.327 (external, cli)"
+          x-app: cli
+          anthropic-dangerous-direct-browser-access: "true"
+          x-stainless-arch: arm64
+          x-stainless-lang: js
+          x-stainless-os: MacOS
+          x-stainless-package-version: 0.127.0
+          x-stainless-retry-count: "0"
+          x-stainless-runtime: node
+          x-stainless-runtime-version: v24.9.0
+          x-stainless-timeout: "600"
+      model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 11
+        id: claude-acct-francis
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        disable_background_health_check: true
     # INFRA-269 (C1-fila, regla 6 del architect): grupo de prueba para provocar
     # el salto de fallback REAL del Router sin tocar el residente y sin gastar
     # tokens. Nadie lo consume: no está en el grafo de producción y solo se le
@@ -4480,8 +4508,8 @@ data:
       # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
       # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
       #
-      # OWU-165: si `qwen4-35b` (el MacBook) no responde, intenta Qwen3.8 local y después DeepSeek local.
-      # En llm-ds, el Service de Qwen3.8 queda sin endpoints y DeepSeek es el residente.
+      # INFRA-2040 (25-12-2026, Dani): FUERA la arista de `qwen4-35b` (OWU-165). O contesta el Splash del MacBook o
+      # la peticion da error visible: ningun otro modelo contesta en su lugar.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -4498,7 +4526,6 @@ data:
         - correo-clasificador: ["alibaba-q38-flash"]
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
-        - qwen4-35b: ["qwen38-flash-next", "deepseek-v41-flash"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
         - bge-m3: ["bge-m3-mac"]
@@ -8792,40 +8819,6 @@ data:
             kwargs["stream_timeout"] = None
         return True
 
-    def _resample_on_fallback_hop(kwargs):
-        """DGX-2158: en un salto del Router a otra familia, el perfil de la familia que SIRVE.
-
-        `_apply_family_sampling` corre en el pre-call con el grupo pedido (`qwen4-35b`, perfil qwen4:
-        T 1.0 pensando, presence 1.5 sin pensar) y el fallback del Router reutiliza esos kwargs. Sin
-        esto, `qwen38-flash-next` recibiria la ficha de Qwen4. Quita las claves del perfil de origen y
-        pone las del destino, con el mismo pensamiento. Solo si el grupo pedido es de los que se pisan
-        (SWAPPABLE_ALIASES) y sin salida estructurada, igual que el pre-call. True si cambio algo.
-        """
-        try:
-            meta = kwargs.get("metadata") or kwargs.get("litellm_metadata")
-            if not isinstance(meta, dict):
-                return False
-            origen, destino = meta.get("original_model_group"), meta.get("model_group")
-            if not origen or not destino or origen == destino or origen not in SWAPPABLE_ALIASES:
-                return False
-            if _is_structured_output(kwargs):
-                return False
-            f_origen, f_destino = _family_of_alias(origen), _family_of_alias(destino)
-            if not f_origen or not f_destino or f_origen == f_destino:
-                return False
-            piensa = _thinking_is_on(kwargs, origen)
-            viejo, nuevo = FAMILY_SAMPLING[f_origen], FAMILY_SAMPLING[f_destino]
-            for k in set(viejo["set"]) | set(viejo.get("set_thinking") or {}):
-                kwargs.pop(k, None)
-            kwargs.update(nuevo["set_thinking"] if piensa and nuevo.get("set_thinking") else nuevo["set"])
-            for k in nuevo["drop"]:
-                kwargs.pop(k, None)
-            sampling_log.info("sampling: salto %s -> %s familia %s -> %s", origen, destino, f_origen, f_destino)
-            return True
-        except Exception as e:  # nunca romper una peticion por esto
-            log.debug("_resample_on_fallback_hop error: %s", e)
-            return False
-
     # INFRA-1798 (15-12-2026, Dani): los dos clientes que usaban `qwen38-off` y no pueden mandar
     # `reasoning_effort` piden el residente SIN pensar por defecto: el juez de comandos de Aurora
     # (key `aurora-rca`, el modelo lo fija un env y su bridge no reenvia el campo) y la compactacion de
@@ -9828,10 +9821,7 @@ data:
                 return deps
 
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
-            """DGX-2158: el muestreo de familia se decide en el pre-call con el grupo pedido, y el
-            Router NO vuelve a pasar por ahi en un fallback. Cada llamada a un deployment (saltos
-            incluidos) pasa por aqui: si el salto cambia de familia, se rehace el perfil."""
-            resampled = _resample_on_fallback_hop(kwargs)
+            """Cada llamada a un deployment (saltos del Router incluidos) pasa por aqui."""
             bounded = _bound_connect_timeout(kwargs)
             if call_type == "aresponses":
                 # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
@@ -9856,7 +9846,7 @@ data:
                             updated[index] = {**tool, "format": {"type": "text"}}
                     if updated is not None:
                         return {**kwargs, "tools": updated}
-            return kwargs if resampled or bounded else None
+            return kwargs if bounded else None
 
         async def async_token_count_model_hook(self, model, user_api_key_dict, request_routing):
             return await _token_count_target(model, user_api_key_dict)
@@ -17564,6 +17554,16 @@ spec:
   maxUnavailable: 1
   selector: { matchLabels: { app: litellm } }
 ---
+# INFRA-2127: la prioridad de `inferencia-critica` sin desalojar a nadie.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: litellm-casa
+  annotations: { argocd.argoproj.io/sync-wave: "-1" }
+value: 1000000
+preemptionPolicy: Never
+description: "LiteLLM de casa: por delante de la cola, sin desalojar pods (INFRA-2127)."
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17589,7 +17589,7 @@ spec:
   # se asume aqui.
   #
   # 2026-08-19: de 4 a 2. Las 4 eran sobre-arquitectura y su precio era un rollout
-  # de ~50 min (ver la aritmetica en progressDeadlineSeconds mas abajo). Medido
+  # de ~50 min. Medido
   # sobre 89.672 peticiones de 48h y `kubectl top`:
   #   - CPU por pod: 5-6m contra un request de 300m. LiteLLM es un proxy async
   #     I/O-bound: la concurrencia es espera al backend, no trabajo de CPU.
@@ -17606,56 +17606,20 @@ spec:
   # paralelo; con 2 ve 8. Menos replicas acerca la proteccion a lo que dice el yaml.
   # 2 replicas siguen cubriendo lo unico que de verdad se pedia: que no haya punto
   # unico de fallo y que se pueda rodar sin downtime.
-  # CELDA DE CASA APAGADA (22-12-2026). El corte de luz del 21-12 apago el x86, su unico nodo,
-  # y tumbo Orca. Sirve solo la celda OVH, que sale con la IP de casa por casa-egress (dgx3).
-  # Queda a 0 y no borrada porque los contratos la usan de espejo de la OVH; reencenderla es
-  # subir las replicas. Ola 2: se apaga cuando la OVH (ola 0) ya esta sana.
   # INFRA-2046: casa atiende todo el trafico; la reserva es litellm-reserva (masters).
   replicas: 2
-  # maxSurge 1 / maxUnavailable 0 (2026-08-19). Esto es EXACTAMENTE lo contrario de
-  # lo que habia, y lo que antes lo mataba ya no aplica -- pero la razon por la que
-  # murio en 08-14 sigue siendo verdad y hay que respetarla, asi que se anota:
-  #
-  #   El intento de 08-14 fallo porque pedia 4 replicas de 300m MAS una quinta de
-  #   sobra sobre un pool al 93-99% de CPU pedida:
-  #       0/7 nodes are available: ... 3 Insufficient cpu ...
-  #   El pod nuevo se quedo 10 min en Pending mientras las 4 viejas servian la
-  #   config antigua: un arreglo urgente de config no podia llegar.
-  #
-  # Ahora el surge es 2+1=3 pods de 160m (no 5 de 310m), y sobre todo el
-  # topologySpread pasa a ScheduleAnyway, que es lo que quitaba el candado (ver el
-  # comentario en topologySpreadConstraints). maxUnavailable 0 da rollout sin
-  # perdida de capacidad: el pod nuevo esta Ready ANTES de que el viejo empiece a
-  # drenar, en vez de servir con una replica menos durante 720s.
+  # INFRA-2127: casa es un solo nodo (`ubuntu`) sin hueco para una copia de mas.
+  # Con surge el relevo desalojaba pods ajenos. Sin surge NO basta: la copia
+  # nueva se crea mientras la vieja aun drena (hasta 720s) ocupando sus requests,
+  # asi que ademas la clase `litellm-casa` no desaloja: la nueva espera Pending.
+  # Coste: 1 de 2 copias en casa durante cada paso.
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-  # 2026-08-19: vuelve al default de 600. Los 1200 existian para tapar el rollout
-  # serializado que se acaba de eliminar, y conviene dejar escrito el porque, que
-  # es LA causa raiz del rollout de ~50 min:
-  #
-  #   maxSurge 0 + topologySpread maxSkew 1 + DoNotSchedule sobre exactamente 4
-  #   nodos: al bajar una replica el reparto quedaba 1,1,1,0 y el pod nuevo SOLO
-  #   cabia en el nodo que se acababa de vaciar -- en cualquier otro el skew se
-  #   iria a 2 y DoNotSchedule lo vetaba. Pero ese nodo no suelta la CPU hasta que
-  #   el pod viejo termina de drenar sus 720s (un pod Terminating sigue contando
-  #   su request), con los ks5 al 93-99% de CPU pedida. O sea: cada replica
-  #   esperaba los 720s ENTEROS en Pending, y 4 x 720s ~= 48 min en serie.
-  #   Medido el 15-08: 24 FailedScheduling en 12 min clavados antes de programarse.
-  #   progressDeadline cuenta desde el ultimo progreso, asi que bastaba con que UNA
-  #   replica pasara de 600 para marcar el rollout entero como fallido -- de ahi
-  #   los 1200, y de ahi que CADA sync dejara la Application en Degraded y la
-  #   operacion de Argo en Failed con las 4 replicas Available todo el rato.
-  #
-  # Con maxSurge 1 + ScheduleAnyway el pod nuevo ya no depende de que se libere un
-  # nodo concreto: se programa de inmediato y llega a Ready en initialDelaySeconds
-  # 20 + probe. 600s dejan un margen enorme sobre eso y devuelven una señal de
-  # fallo util en vez de 20 min de silencio. terminationGracePeriodSeconds sigue
-  # en 720 (el drenaje de streams es deliberado) pero ya no serializa nada: el pod
-  # viejo drena EN PARALELO, con el nuevo ya sirviendo.
-  progressDeadlineSeconds: 600
+      maxSurge: 0
+      maxUnavailable: 1
+  # Mayor que los 720s de drenaje: la copia nueva puede pasarlos en Pending.
+  progressDeadlineSeconds: 900
   selector: { matchLabels: { app: litellm } }
   template:
     metadata:
@@ -17667,7 +17631,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-71fb5a80a230
+        config.k8s.e-dani.com/revision: config-9227e6c8ff14
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17678,14 +17642,13 @@ spec:
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 720
-      priorityClassName: inferencia-critica
+      priorityClassName: litellm-casa
       # INFRA-1746 (12-12): celda de casa = zona `casa` sin GPU. Sustituye el pin
       # por nombre `ubuntu` de DGX-1090 (historial del failover roto del 18-10 en
       # doc/node-affinity-ubuntu.md, que sigue vigente como motivo). Hoy `ubuntu`
       # es el unico nodo con topology=lan + workload=cpu + amd64, asi que el
-      # conjunto elegible es el mismo que antes; la diferencia es que la celda OVH
-      # (`litellm-ovh`, al final de este manifiesto) nace detras del MISMO Service
-      # y el x86 deja de ser punto unico de fallo.
+      # conjunto elegible es el mismo que antes. El x86 no es punto
+      # unico de fallo: la reserva `litellm-reserva` de los masters (INFRA-2046) entra si casa no contesta.
       #
       # - required topology=lan + workload=cpu + arch=amd64 (INFRA-1754 sacara la
       #   afinidad a `topology.kubernetes.io/zone` cuando existan zonas): nunca los
@@ -17693,7 +17656,7 @@ spec:
       #   de control ks5 (topology=ovh, workload=core).
       # - Sin topologySpreadConstraints: un solo nodo elegible en la zona.
       # - Tolerancias unreachable/not-ready por defecto (300 s): un corte corto
-      #   del kubelet no reinicia el proxy; la celda OVH cubre el corte largo.
+      #   del kubelet no reinicia el proxy.
       tolerations:
         - { key: pool, operator: Equal, value: dev, effect: PreferNoSchedule }
       affinity:
@@ -18018,7 +17981,7 @@ spec:
             # limite de CPU el pod burstea igual sobre lo libre real -- el request
             # solo decide donde cabe y el reparto de shares bajo contienda.
             # Efecto en el pool: 4x310m = 1240m comprometidos pasan a 2x160m = 320m,
-            # 920m devueltos, que es lo que hace que el surge quepa de sobra.
+            # 920m devueltos.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
             requests: { cpu: 300m, memory: 2Gi }
@@ -18191,7 +18154,7 @@ metadata:
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
-  # INFRA-2046: todas las celdas (casa, OVH y reserva).
+  # INFRA-2046: todas las celdas (casa y reserva).
   selector: { litellm-celda: "true" }
   ports:
     - { name: active, port: 4001, targetPort: 4001 }
@@ -18647,6 +18610,8 @@ spec:
       remoteRef: { key: 7uuxs7x5ub7fjtr3iiwst6br54, property: token }  # claude-cuenta-max
     - secretKey: CLAUDE_OAT_SERGIO
       remoteRef: { key: ljmxrtej6z67hwgn25ob63sobq, property: token }  # claude-cuenta-sergio
+    - secretKey: CLAUDE_OAT_FRANCIS
+      remoteRef: { key: p234u3rvgl3dkojlnflmidbyum, property: token }  # claude-cuenta-francis
 ---
 # INFRA-1223: la API key de pago de Anthropic (`sk-ant-api`) para el alias
 # anthropic-haiku-5-5. Forma Connect, por id: item `anthropic-hindsight` del vault
@@ -18730,7 +18695,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-71fb5a80a230
+        config.k8s.e-dani.com/revision: config-9227e6c8ff14
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18944,9 +18909,7 @@ spec:
       # (el claim del DeploymentAffinityCheck). En otro nodo que el proxy el
       # RTT por el overlay de Tailscale salio p50 27.2 ms / p99 257 ms. Por
       # eso sigue al proxy: MISMA afinidad y tolerancias que el Deployment
-      # litellm (desde INFRA-1746, topology=lan sin GPU; la celda OVH tiene su
-      # propia Valkey `litellm-valkey-ovh` — la caché de afinidad no se comparte
-      # entre celdas).
+      # litellm (desde INFRA-1746, topology=lan sin GPU).
       # Los pins son efimeros (TTL 1 h, allkeys-lru) y el hook es fail-open:
       # el salto solo re-vincula sesiones.
       tolerations:
@@ -18996,7 +18959,7 @@ metadata:
   annotations: { argocd.argoproj.io/sync-wave: "1" }
 spec:
   # El nombre es contrato (coordination_redis, CODEX_REDIS_URL, paneles de control-nexus), asi que
-  # se conserva; con la celda de casa apagada lo sirve la Valkey de OVH. Todo es efimero.
+  # se conserva; lo sirve la Valkey de OVH. Todo es efimero.
   selector: { app: litellm-valkey-ovh }
   ports:
     - { name: redis, port: 6379, targetPort: 6379 }
@@ -19004,13 +18967,9 @@ spec:
 # ══════════════════════════════════════════════════════════════════════════
 # INFRA-1746 · CELDA OVH (parte A)
 #
-# Segunda celda del proxy detras del MISMO Service `litellm` (contrato
-# litellm.litellm.svc:4000 intacto). Misma imagen y mismo ConfigMap que la
-# celda de casa; la afinidad es topology In [ovh, remote] + workload=cpu
-# (sauvage=remote, atlantic=ovh; los ks5 quedan fuera por workload=core) y la
-# antiafinidad por hostname reparte una replica en cada nodo. Cuando INFRA-1754
-# ponga zonas reales, los Services ya llevan trafficDistribution:
-# PreferSameZone y empezara a decidir sin tocar nada aqui.
+# Lo que queda en OVH tras INFRA-2046 (que retiro la copia `litellm-ovh`): `plan-gateway-ovh`, la Valkey
+# compartida y la salida `squid-ovh`, que usa tambien la reserva de los masters. Afinidad: topology In
+# [ovh, remote] + workload=cpu (sauvage=remote, atlantic=ovh; los ks5 quedan fuera por workload=core).
 #
 # Las afinidades se escriben con las etiquetas que ya existen en vivo
 # (nodos: topology=lan|ovh|remote, workload=cpu|gpu|core):
@@ -19027,15 +18986,6 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: litellm-ovh
-  namespace: litellm
-spec:
-  maxUnavailable: 1
-  selector: { matchLabels: { app: litellm-ovh } }
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
   name: plan-gateway-ovh
   namespace: litellm
 spec:
@@ -19045,411 +18995,6 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: litellm-ovh
-  namespace: litellm
-  # INFRA-2046: ola 3, o sea despues de que casa (ola 2) este Ready: baja de 4 a 2 sin quedarse corta.
-  annotations: { argocd.argoproj.io/sync-wave: "3" }
-spec:
-  # INFRA-2046: 2 mientras convive con casa; se retira al mover el trafico al nginx.
-  replicas: 2
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      # INFRA-1783: surge 1 para que el pod nuevo entre sin esperar al drenaje de 720 s
-      # cuando hay hueco (sauvage lo tiene), y maxUnavailable 1 porque atlantic va al 99 %
-      # de CPU pedida: con maxUnavailable 0 el pod que le toca a atlantic (reparto por
-      # revision) no cabe mientras el viejo siga alli, y el controlador no retira el viejo
-      # hasta que el nuevo este Ready. Medido 14-12 08:56Z: rollout muerto. El reparto por
-      # host es el topologySpread con matchLabelKeys (solo cuenta la MISMA revision).
-      maxSurge: 1
-      maxUnavailable: 1
-  progressDeadlineSeconds: 600
-  selector:
-    matchLabels:
-      app: litellm-ovh
-  template:
-    metadata:
-      labels:
-        app: litellm-ovh
-        litellm-proxy: "true"
-        litellm-celda: "true"
-      annotations:
-        config.k8s.e-dani.com/revision: config-71fb5a80a230
-        active-requests-api/revision: 20260726-request-history-trace
-        rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
-    spec:
-      enableServiceLinks: false
-      terminationGracePeriodSeconds: 720
-      # INFRA-1746: el reparto por host pone una réplica en cada nodo elegible y solo
-      # atlantic y sauvage cumplen topología; sauvage lleva role=edge:NoSchedule.
-      tolerations:
-      - key: pool
-        operator: Equal
-        value: dev
-        effect: PreferNoSchedule
-      - key: role
-        operator: Equal
-        value: edge
-        effect: NoSchedule
-      - key: node.kubernetes.io/unreachable
-        operator: Exists
-        effect: NoExecute
-        tolerationSeconds: 30
-      - key: node.kubernetes.io/not-ready
-        operator: Exists
-        effect: NoExecute
-        tolerationSeconds: 30
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: topology
-                operator: In
-                values:
-                - ovh
-                - remote
-              - key: workload
-                operator: In
-                values:
-                - cpu
-      # INFRA-1783: una replica de cada revision por host (atlantic y sauvage). matchLabelKeys
-      # con pod-template-hash deja fuera los pods viejos que drenan: el surge no se queda Pending.
-      topologySpreadConstraints:
-      - maxSkew: 1
-        topologyKey: kubernetes.io/hostname
-        whenUnsatisfiable: DoNotSchedule
-        labelSelector:
-          matchLabels:
-            app: litellm-ovh
-        matchLabelKeys:
-        - pod-template-hash
-      initContainers:
-      - name: seed-xai-oauth
-        image: python:3.12-slim
-        imagePullPolicy: IfNotPresent
-        command:
-        - sh
-        - -c
-        - install -m 600 /seed/auth.json /var/run/xai-oauth/auth.json
-        volumeMounts:
-        - name: xai-oauth-seed
-          mountPath: /seed
-          readOnly: true
-        - name: xai-oauth
-          mountPath: /var/run/xai-oauth
-        resources:
-          requests:
-            cpu: 10m
-            memory: 16Mi
-          limits:
-            memory: 64Mi
-      imagePullSecrets:
-      - name: harbor-pull
-      containers:
-      - name: litellm
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
-        args:
-        - --config=/config/config.yaml
-        - --host=0.0.0.0
-        - --port=4000
-        - --use_v2_migration_resolver
-        - --enforce_prisma_migration_check
-        ports:
-        - name: http
-          containerPort: 4000
-        envFrom:
-        - secretRef:
-            name: litellm-claude-cuentas
-            optional: true
-        - secretRef:
-            name: litellm-anthropic-api
-            optional: true
-        env:
-        - name: MALLOC_ARENA_MAX
-          value: '2'
-        - name: LITELLM_LOG
-          value: INFO
-        - name: LITELLM_STORE_AUDIT_LOGS
-          value: 'true'
-        - name: LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES
-          value: 'true'
-        - name: PYTHONPATH
-          value: /app
-        - name: LITELLM_ACTIVE_FILE
-          value: /shared/tracking/active_requests.json
-        - name: POD_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
-          value: '900'
-        - name: LITELLM_DRAIN_TIMEOUT_SEC
-          value: '660'
-        - name: COMPUTE_MODE_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
-        - name: COMPUTE_MODE_CACHE_SECONDS
-          value: '5'
-        - name: COMPUTE_MODE_TIMEOUT_SECONDS
-          value: '10'
-        - name: COMPUTE_MODE_RETRY_AFTER_SECONDS
-          value: '5'
-        - name: SESSION_ROUTER_REDIS_URL
-          value: redis://litellm-valkey-ovh.litellm.svc.cluster.local:6379/0
-        - name: MODEL_ROUTING_CONFIG_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
-        - name: SESSION_ROUTER_REDIS_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: litellm-valkey-creds
-              key: password
-              optional: true
-        - name: SESSION_ROUTER_WAIT_TOLERANCE_S
-          value: '20'
-        - name: SESSION_ROUTER_VLLM_METRICS_URL
-          value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
-        - name: LITELLM_MASTER_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LITELLM_MASTER_KEY
-        - name: LANGFUSE_PUBLIC_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_PUBLIC_KEY
-        - name: LANGFUSE_SECRET_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_SECRET_KEY
-        - name: LANGFUSE_HOST
-          value: http://langfuse-web.langfuse.svc.cluster.local:3000
-        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
-          value: gzip
-        - name: OPENROUTER_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: OPENROUTER_API_KEY
-        - name: CLOUDBLUE_LITELLM_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: CLOUDBLUE_LITELLM_KEY
-        - name: DASHSCOPE_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba
-              key: DASHSCOPE_API_KEY
-              optional: true
-        - name: DASHSCOPE_API_KEY_2
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba-2
-              key: DASHSCOPE_API_KEY_2
-              optional: true
-        - name: DASHSCOPE_API_KEY_3
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba-3
-              key: DASHSCOPE_API_KEY_3
-              optional: true
-        - name: LITELLM_OPENROUTER_ALLOWED_KEYS
-          value: hermes,hermes-batch,copilot-jake-chat
-        - name: LITELLM_UNCENSORED_ALLOWED_KEYS
-          value: openclaw-qwen36-prod,playground,open-webui-v3,hermes,hermes-batch,synapse,hermes-cloudblue,claude-mac,claude-atlantic,claude-atlantic-compania,socialmedia,claude-cloudblue,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria
-        - name: XAI_OAUTH_TOKEN_DIR
-          value: /var/run/xai-oauth
-        - name: LITELLM_GROK_ALLOWED_KEYS
-          value: grok-account,grok-probe
-        - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
-        - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
-          value: voz-duplex,nova
-        - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
-          value: work-personal,works-shared,flash,max,sergio
-        - name: LITELLM_ORCA_MESA_KEYS
-          value: pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,orca-pods-test
-        - name: CODEX_REDIS_URL
-          value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
-        # INFRA-1789: igual que la celda de casa (ver allí).
-        - name: LITELLM_CODEX_CAPACITY_RETRY_ENABLED
-          value: "true"
-        - name: CHATGPT_TOKEN_DIR
-          value: /var/run/chatgpt-oauth
-        - name: STATICDUO_AUTH_READ_ONLY
-          value: "true"
-        - name: _DBUSER
-          valueFrom:
-            secretKeyRef:
-              name: litellm-postgres-creds
-              key: username
-        - name: _DBPASS
-          valueFrom:
-            secretKeyRef:
-              name: litellm-postgres-creds
-              key: password
-        - name: DATABASE_URL
-          value: postgresql://$(_DBUSER):$(_DBPASS)@postgres-shared-rw.databases.svc.cluster.local:5432/litellm
-        - name: HTTP_PROXY
-          value: http://squid-ovh.litellm.svc.cluster.local:3128
-        - name: HTTPS_PROXY
-          value: http://squid-ovh.litellm.svc.cluster.local:3128
-        - name: NO_PROXY
-          # INFRA-1746: lo interno y la tailnet salen directos (los respaldos del
-          # Mac, 100.82.219.103:8700-8702, son IPs literales y no deben ir por
-          # squid-ovh/casa-egress). MEDIDO con httpx 0.28.1 (el cliente real de
-          # LiteLLM/openai): la IP literal se respeta; las CIDR no las interpreta
-          # (empata host a host/sufijo: inertes aqui como las 10.42/16, utiles
-          # para clientes que sí las entienden, p.ej. aiohttp).
-          # 100.125.62.10 = mac-cb (puente cloudblue-litellm-bridge :8720 de los alias deepseek de CloudBlue): por squid-ovh daba 403 (Safe_ports no incluye 8720).
-          value: localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,100.82.219.103,100.125.62.10,100.64.0.0/10
-        volumeMounts:
-        - name: config
-          mountPath: /config
-        - name: config
-          mountPath: /app/litellm_strip_params.py
-          subPath: litellm_strip_params.py
-          readOnly: true
-        - name: config
-          mountPath: /app/session_router.py
-          subPath: session_router.py
-          readOnly: true
-        - name: config
-          mountPath: /app/active_request_tracking.py
-          subPath: active_request_tracking.py
-          readOnly: true
-        - name: config
-          mountPath: /app/xai_account_provider.py
-          subPath: xai_account_provider.py
-          readOnly: true
-        - name: config
-          mountPath: /app/chatgpt_quota.py
-          subPath: chatgpt_quota.py
-          readOnly: true
-        - name: config
-          mountPath: /app/claude_quota.py
-          subPath: claude_quota.py
-          readOnly: true
-        - name: config
-          mountPath: /app/orca_limits.py
-          subPath: orca_limits.py
-          readOnly: true
-        - name: xai-oauth
-          mountPath: /var/run/xai-oauth
-        - name: chatgpt-oauth
-          mountPath: /var/run/chatgpt-oauth
-          readOnly: true
-        - name: tracking
-          mountPath: /shared/tracking
-        resources:
-          # INFRA-1988: atlantic llega a load 150 y con 150m este contenedor esperaba CPU el 30 % del tiempo
-          # (PSI); ahi empezaban los «Valkey no responde». El request es el peso de CPU bajo contencion.
-          requests:
-            cpu: 400m
-            memory: 2Gi
-          limits:
-            memory: 6Gi
-        lifecycle:
-          preStop:
-            exec:
-              command:
-              - python
-              - /config/litellm_drain.py
-        startupProbe:
-          httpGet:
-            path: /health/liveliness
-            port: 4000
-          periodSeconds: 5
-          timeoutSeconds: 5
-          failureThreshold: 60
-        livenessProbe:
-          httpGet:
-            path: /health/liveliness
-            port: 4000
-          periodSeconds: 15
-          timeoutSeconds: 5
-          failureThreshold: 4
-        readinessProbe:
-          httpGet:
-            path: /health/liveliness
-            port: 4000
-          initialDelaySeconds: 20
-          periodSeconds: 15
-          timeoutSeconds: 5
-          failureThreshold: 5
-      - name: active-requests-api
-        image: python:3.12-slim
-        imagePullPolicy: IfNotPresent
-        command:
-        - python
-        - -u
-        - /active-api/active_requests_api.py
-        ports:
-        - name: active
-          containerPort: 4001
-        env:
-        - name: LITELLM_ACTIVE_FILE
-          value: /shared/tracking/active_requests.json
-        - name: POD_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
-        - name: POD_IP
-          valueFrom:
-            fieldRef:
-              fieldPath: status.podIP
-        - name: LITELLM_ACTIVE_PEER_SERVICE
-          value: litellm-active-peers.litellm.svc.cluster.local
-        - name: LITELLM_ACTIVE_STALE_AFTER_SEC
-          value: '900'
-        - name: LITELLM_MASTER_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LITELLM_MASTER_KEY
-        volumeMounts:
-        - name: config
-          mountPath: /active-api
-          readOnly: true
-        - name: tracking
-          mountPath: /shared/tracking
-          readOnly: true
-        resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
-          limits:
-            memory: 128Mi
-        readinessProbe:
-          httpGet:
-            path: /healthz
-            port: 4001
-          initialDelaySeconds: 2
-          periodSeconds: 10
-      volumes:
-      - name: config
-        configMap:
-          name: litellm-config
-      - name: xai-oauth-seed
-        secret:
-          secretName: litellm-xai-oauth
-      - name: xai-oauth
-        emptyDir:
-          medium: Memory
-      - name: chatgpt-oauth
-        secret:
-          secretName: litellm-chatgpt-token
-          optional: true
-          defaultMode: 256
-      - name: tracking
-        # INFRA-1988: en RAM. En disco, el `os.replace` del tracker paraba el bucle del proxy y vencían los plazos de Valkey.
-        emptyDir: { medium: Memory, sizeLimit: 64Mi }
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
   name: plan-gateway-ovh
   namespace: litellm
 spec:
@@ -19457,7 +19002,7 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      # INFRA-1783: surge 1 / maxUnavailable 1 y el mismo reparto por revision que litellm-ovh
+      # INFRA-1783: surge 1 / maxUnavailable 1 y reparto por host y revision
       # (atlantic sin CPU libre: con maxUnavailable 0 el rollout se queda muerto).
       maxSurge: 1
       maxUnavailable: 1
@@ -19471,7 +19016,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-71fb5a80a230
+        config.k8s.e-dani.com/revision: config-9227e6c8ff14
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19645,7 +19190,7 @@ spec:
         app: litellm-valkey-ovh
     spec:
       # INFRA-1746: la valkey sigue al proxy a donde vaya (contrato de afinidad);
-      # mismas tolerancias que litellm-ovh para no quedarse fuera de sauvage.
+      # con la toleracion de pool para no quedarse fuera de sauvage.
       tolerations:
       - key: pool
         operator: Equal
@@ -19701,7 +19246,7 @@ spec:
         - containerPort: 6379
         resources:
           requests:
-            # INFRA-1988: la comparten los cuatro pods; con 50m, en atlantic saturado no la planificaban a tiempo.
+            # INFRA-1988: la comparten las dos copias de casa y la reserva; con 50m, en atlantic saturado no la planificaban a tiempo.
             cpu: 250m
             memory: 64Mi
           limits:
@@ -19716,9 +19261,7 @@ spec:
             port: 6379
           periodSeconds: 10
 ---
-# Valkey propia de la celda: la cache de afinidad de sesiones (TTL 1 h) no se
-# comparte entre celdas — una sesion vinculada a un pod de casa no tiene nada
-# que buscar en OVH, y al reves. Mismo tamano y rol que `litellm-valkey`.
+# Nombre directo de la Valkey que comparten todas las celdas (tambien la sirve `litellm-valkey`).
 apiVersion: v1
 kind: Service
 metadata:
@@ -19808,7 +19351,7 @@ data:
     cache_peer squid-ovh-atlantic.litellm.svc.cluster.local parent 3128 0 no-query
 ---
 # La replica de atlantic: su directa es la IP fija de OVH (arriba). Si el Service
-# se queda sin endpoints litellm-ovh no sale a Internet (sin bypass).
+# se queda sin endpoints sus clientes de OVH no salen a Internet (sin bypass).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20072,7 +19615,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-71fb5a80a230
+        config.k8s.e-dani.com/revision: config-9227e6c8ff14
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
