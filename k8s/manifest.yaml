@@ -17784,7 +17784,7 @@ spec:
             # 920m devueltos.
             # La memoria NO se toca: 1,4-1,5Gi medidos es baseline real (catalogo de
             # 54 modelos), y el limite de 6Gi es lo que cerro los OOMKill.
-            requests: { cpu: 300m, memory: 2Gi }
+            requests: { cpu: "1", memory: 2Gi }
             limits:   { memory: 6Gi }
           lifecycle:
             preStop:
