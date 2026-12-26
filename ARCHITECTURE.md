@@ -21,6 +21,11 @@
 un 5xx de casa no conmuta. Todas las celdas comparten la Valkey `litellm-valkey` (`litellm-valkey-ovh`, fuera de casa).
 La reserva es solo para cortes cortos de x86 y sale por `squid-ovh`; casa sale directa. Un corte en toda la casa es un
 riesgo aceptado (Dani, 25-12). `plan-gateway` sigue en OVH con `PreferSameZone`.
+
+**Relevo de casa** (INFRA-2127): `maxSurge 0` / `maxUnavailable 1` y PriorityClass `litellm-casa` (valor de
+`inferencia-critica`, `preemptionPolicy: Never`), porque `ubuntu` no tiene hueco y un surge desalojaba pods ajenos. La
+copia nueva espera Pending a que la vieja termine de drenar. Cuesta: casa con 1 de 2 copias hasta unos 12 min por paso
+(la reserva solo entra si casa no contesta), y LiteLLM no puede desalojar a otros para volver a un `ubuntu` lleno.
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
