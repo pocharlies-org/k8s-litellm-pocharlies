@@ -51,7 +51,9 @@ def test_tooling_admission_follows_the_ready_resident_during_transitions():
         "desired_mode": "llm-tp",
         "effective_mode": "creative",
         "components": {
-            "dgx1": [{"name": "dense-uncensored", "ready": True,
+            "dgx1": [{"name": "ds41f-exl3-rank1", "ready": True,
+                      "desired_replicas": 1, "ready_replicas": 1}],
+            "dgx2": [{"name": "ds41f-exl3-rank0", "ready": True,
                       "desired_replicas": 1, "ready_replicas": 1}],
         },
     }
@@ -114,7 +116,8 @@ def test_hook_checks_mode_before_tracking_a_new_local_request():
     assert "_compute_mode_allows_local(state, model)" in source
     assert '"deepseek-worker"' in source
     assert '"deepseek-head"' in source
-    assert '"dense-uncensored"' in source
+    assert '"ds41f-exl3-rank0"' in source
+    assert '"ds41f-exl3-rank1"' in source
     assert 'status_code=503' in source
     assert 'headers={"Retry-After": str(COMPUTE_MODE_RETRY_AFTER_SECONDS)}' in source
 

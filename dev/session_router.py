@@ -172,6 +172,7 @@ OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-fl
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
+    "deepseek-v41-flash-exl3": "alibaba-ds41f1214",
 }
 # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
 # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
@@ -179,6 +180,7 @@ RESIDENT_TWINS = {
 ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
     f"{RESIDENT_MODEL}-uncensored",
     "deepseek-v41-flash-uncensored",
+    "deepseek-v41-flash-exl3-uncensored",
 } | {OVERFLOW_MODEL}
 
 REDIS_URL = os.environ.get(
@@ -452,13 +454,17 @@ VALVE_PROFILES = {
     "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
                ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+    # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
+    # (el presupuesto KV queda apagado); model_name vacío = todas las series.
+    "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
+                 ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
 }
 _valve_profile = {"name": "llm-tp"}
 
 
 def use_valve_profile(state):
     """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
-    válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+    válvula se queda en el que estaba. Al cambiar, las lecturas del motor viejo
     se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
     global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
     perfil = state.get("effective_mode") if isinstance(state, dict) else None
@@ -1213,20 +1219,21 @@ async def _sticky_set_bg(sid, plan):
 def _parse_vllm_gauges(text, model_name=None):
     """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
     las series que haya (una por engine). (None, None) si no aparece ninguna."""
-    model_name = model_name or VLLM_MODEL_NAME
-    marca = f'model_name="{model_name}"'
+    model_name = VLLM_MODEL_NAME if model_name is None else model_name
+    marca = f'model_name="{model_name}"' if model_name else ""
     waiting = running = None
     for line in (text or "").splitlines():
         if line.startswith("#") or marca not in line:
             continue
-        nombre = line.split("{", 1)[0]
-        if nombre not in ("vllm:num_requests_waiting", "vllm:num_requests_running"):
+        nombre = line.split("{", 1)[0].split(" ", 1)[0]
+        esperando = nombre in ("vllm:num_requests_waiting", "tensorfold:requests_waiting")
+        if not esperando and nombre not in ("vllm:num_requests_running", "tensorfold:requests_running"):
             continue
         try:
             valor = float(line.rsplit(" ", 1)[1])
         except (IndexError, ValueError):
             continue
-        if nombre == "vllm:num_requests_waiting":
+        if esperando:
             waiting = (waiting or 0.0) + valor
         else:
             running = (running or 0.0) + valor

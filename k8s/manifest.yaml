@@ -987,6 +987,61 @@ data:
         id: correo-clasificador-ds
         supported_reasoning_efforts: [none]
         reasoning_effort_levels: [none]
+    # INFRA-2075 (26-12-2026, Dani): el residente del perfil `creative`, DeepSeek-V4.1-Flash-1214 en EXL3 con TensorFold,
+    # TP=2 en dgx2+dgx1 (receta MiaAI-Lab; DGX-2548). Sirve el pack ABLITERADO: los dos nombres van al mismo motor y lo
+    # que cambia es la política (puerta de keys del `-uncensored`, que además no desborda a Alibaba). Sin `cache_salt`:
+    # este motor no lo anuncia y contestaría 400. 4 plazas entre todos los pods (VALVE_PROFILES), no las 12 de llm-ds.
+    # Contrato del servidor dado por la sesión de DGX-2548, sin medir: contexto, razonamiento e imágenes.
+    - model_name: deepseek-v41-flash-exl3
+      litellm_params: &exl3_resident_params
+        model: openai/deepseek-v4.1-flash-exl3
+        api_base: http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        timeout: 600
+        stream_timeout: 600
+        max_parallel_requests: 2
+      model_info:
+        <<: &exl3_resident_info
+          id: deepseek-v41-flash-exl3
+          mode: chat
+          backend: dgx1+dgx2
+          max_input_tokens: 360000
+          max_output_tokens: 32768
+          supports_function_calling: true
+          supports_vision: true
+          supports_reasoning: true
+          supports_custom_tool_grammar: false
+          deferred_tools: emulate
+          supported_reasoning_efforts: [none, low, medium, xhigh]
+          reasoning_effort_levels: [none, low, medium, xhigh]
+          disable_background_health_check: true
+          <<: *resident_never_cools
+        name: DeepSeek V4.1 Flash EXL3
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 51
+    - model_name: deepseek-v41-flash-exl3-uncensored
+      litellm_params:
+        <<: *exl3_resident_params
+      model_info:
+        name: DeepSeek V4.1 Flash EXL3 · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 61
+        <<: *exl3_resident_info
+        id: deepseek-v41-flash-exl3-uncensored
+    - model_name: correo-clasificador-exl3
+      litellm_params:
+        <<: *exl3_resident_params
+        timeout: 6
+        stream_timeout: 6
+        num_retries: 0
+      model_info:
+        <<: *exl3_resident_info
+        id: correo-clasificador-exl3
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 100
     # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
     # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
     # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Con el Mac dormido o Splash parado cae al
@@ -4372,6 +4427,7 @@ data:
         - correo-clasificador: ["alibaba-q38-flash"]
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
+        - correo-clasificador-exl3: ["alibaba-ds41f1214"]
         - qwen4-35b: ["qwen38-flash-next", "deepseek-v41-flash"]
         # INFRA-1243: embedder, reranker y STT caen a mac-casa (ver sus entradas). No
         # sale nada de casa: es hardware propio con los mismos pesos.
@@ -4599,9 +4655,8 @@ data:
         "llm-tp": "qwen38-flash-next",
         # DGX-2254 (15-12-2026, Dani): el perfil llm-ds, DeepSeek-V4.1-Flash en TP=3 sobre los tres Sparks.
         "llm-ds": "deepseek-v41-flash",
-        # 26-09-2026: fuera `creative` -> `qwen38-27b`. El alias ya no existe en
-        # el model_list (ver su lapida arriba): dejarlo aqui era un destino
-        # colgado, no un perfil en pausa.
+        # INFRA-2075: creative sirve el EXL3 de dos Sparks.
+        "creative": "deepseek-v41-flash-exl3",
     }
     # Componentes que prueban que un residente esta REALMENTE operativo. El
     # estado desired/effective/phase describe la transicion del arbitro, no la
@@ -4609,7 +4664,7 @@ data:
     # Qwen sigue Ready, o puede haber cambiado `desired_mode` antes de que DeepSeek
     # termine de cargar. `tooling` debe seguir al que responde, no al que se desea.
     # El residente llm-tp requiere sus dos ranks (desde el 26-08 es
-    # Qwen3.8-Flash-Next TP=2); el de creative es un unico Deployment en DGX1.
+    # Qwen3.8-Flash-Next TP=2); el de creative es el EXL3 TP=2 (dgx2+dgx1).
     # OJO: las keys "deepseek-head"/"deepseek-worker" son HISTORICAS a proposito
     # — son el contrato de componentes de compute_mode.COMPONENTS del dashboard,
     # que hoy apunta con esas keys a los deploys qwen38-flash-next-*.
@@ -4624,7 +4679,7 @@ data:
         ),
         # DGX-2254: los tres rangos del TP=3 de DeepSeek (claves de compute_mode.COMPONENTS del dashboard).
         "llm-ds": ((("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2")),),
-        "creative": ((("dgx1", "dense-uncensored"),),),
+        "creative": ((("dgx2", "ds41f-exl3-rank0"), ("dgx1", "ds41f-exl3-rank1")),),
     }
     # 24-09-2026 (Dani, DGX-366): la capacidad cae a su gemelo cloud cuando NINGUN
     # residente esta Ready, para TODAS las keys salvo NO_FALLBACK_KEY_ALIASES
@@ -4665,8 +4720,7 @@ data:
     # la entrada del nombre directo y la lambda NO es la misma en los dos:
     # 1.5 DeepSeek / 1.0 Qwen3.8, medidas y no intercambiables.
     TOOLING_UNCENSORED_MODE_TARGETS = {
-        # 26-09-2026: fuera `creative` -> `qwen38-27b-uncensored`, pareja del que
-        # sale de TOOLING_MODE_TARGETS: el alias ya no esta en el model_list.
+        "creative": "deepseek-v41-flash-exl3-uncensored",
         # 01-09-2026: vuelve `llm-tp`. Estaba fuera desde el 26-08 porque el
         # residente era Qwen3.8-Flash-Next SIN port rank-1 y un alias que promete
         # y no cumple es peor que no tenerlo. Con el anclaje de
@@ -4710,7 +4764,8 @@ data:
     }
     # DGX-2264 C9 (16-12-2026, Dani): el clasificador de correo de Synapse sigue al perfil igual que local-flash. Con
     # llm-tp (y en frio) se queda en su nombre; con llm-ds, su entrada sobre DeepSeek (ver `correo-clasificador-ds`).
-    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds"}
+    CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-tp": "correo-clasificador", "llm-ds": "correo-clasificador-ds",
+                                        "creative": "correo-clasificador-exl3"}
     # Nombre pedido -> su destino por perfil. Lo que reescribe el pre-call antes de cualquier puerta.
     PROFILE_TARGETS = {
         "local-flash": TOOLING_MODE_TARGETS,
@@ -5627,6 +5682,9 @@ data:
         "deepseek-v41-flash-uncensored": [
             "http://deepseek-v41-flash.llm.svc.cluster.local:8000/health",
         ],
+        "deepseek-v41-flash-exl3-uncensored": [
+            "http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/health",
+        ],
     }
     ABLITERATED_HEALTH_TIMEOUT_SECONDS = float(
         os.environ.get("LITELLM_ABLITERATED_HEALTH_TIMEOUT_SECONDS", "2.0")
@@ -6503,7 +6561,7 @@ data:
         for row, name in names:
             target = name
             if name in aliases:
-                if "llm-ds" not in _ready_tooling_modes(state):
+                if not {"llm-ds", "creative"} & set(_ready_tooling_modes(state)):
                     continue
                 if name in PROFILE_TARGETS:
                     target = _profile_model_target(name, state)
@@ -6511,7 +6569,8 @@ data:
                     target, _ = _tooling_target_for_compute_mode(state)
                 else:
                     target, _ = _tooling_uncensored_target(state)
-            if target not in {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds"}:
+            if target not in {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds",
+                              "deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored", "correo-clasificador-exl3"}:
                 continue
             info = catalog.get(target, {})
             input_tokens, output_tokens = info.get("max_input_tokens"), info.get("max_output_tokens")
@@ -7053,7 +7112,7 @@ data:
     # Postgres (fallback_access_check); el gate le sigue negando pedirlo por su nombre.
     # CONTRACT: dgx.litellm.key-fallbacks.hindsight.v1
     KEY_DIRECT_FALLBACK_MODELS = {
-        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": ()},
+        "synapse": {"correo-clasificador": (), "correo-clasificador-ds": (), "correo-clasificador-exl3": ()},
         "hindsight": {"gpt-6-luna": ({"model": "anthropic-haiku-5-5", "thinking": {"type": "disabled"}},)},
         # 22-12-2026 (NOVA-3, architect): los alias STT de `nova` van sin sello. Su unica
         # arista en router_settings.fallbacks es hacia `stt-turbo-mac` (casa), nunca a
@@ -10892,6 +10951,7 @@ data:
     RESIDENT_TWINS = {
         RESIDENT_MODEL: OVERFLOW_MODEL,
         "deepseek-v41-flash": "alibaba-ds41f1214",
+        "deepseek-v41-flash-exl3": "alibaba-ds41f1214",
     }
     # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
     # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
@@ -10899,6 +10959,7 @@ data:
     ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
         f"{RESIDENT_MODEL}-uncensored",
         "deepseek-v41-flash-uncensored",
+        "deepseek-v41-flash-exl3-uncensored",
     } | {OVERFLOW_MODEL}
 
     REDIS_URL = os.environ.get(
@@ -11172,13 +11233,17 @@ data:
         "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
         "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
                    ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+        # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
+        # (el presupuesto KV queda apagado); model_name vacío = todas las series.
+        "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
+                     ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
     }
     _valve_profile = {"name": "llm-tp"}
 
 
     def use_valve_profile(state):
         """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
-        válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+        válvula se queda en el que estaba. Al cambiar, las lecturas del motor viejo
         se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
         global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
         perfil = state.get("effective_mode") if isinstance(state, dict) else None
@@ -11933,20 +11998,21 @@ data:
     def _parse_vllm_gauges(text, model_name=None):
         """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
         las series que haya (una por engine). (None, None) si no aparece ninguna."""
-        model_name = model_name or VLLM_MODEL_NAME
-        marca = f'model_name="{model_name}"'
+        model_name = VLLM_MODEL_NAME if model_name is None else model_name
+        marca = f'model_name="{model_name}"' if model_name else ""
         waiting = running = None
         for line in (text or "").splitlines():
             if line.startswith("#") or marca not in line:
                 continue
-            nombre = line.split("{", 1)[0]
-            if nombre not in ("vllm:num_requests_waiting", "vllm:num_requests_running"):
+            nombre = line.split("{", 1)[0].split(" ", 1)[0]
+            esperando = nombre in ("vllm:num_requests_waiting", "tensorfold:requests_waiting")
+            if not esperando and nombre not in ("vllm:num_requests_running", "tensorfold:requests_running"):
                 continue
             try:
                 valor = float(line.rsplit(" ", 1)[1])
             except (IndexError, ValueError):
                 continue
-            if nombre == "vllm:num_requests_waiting":
+            if esperando:
                 waiting = (waiting or 0.0) + valor
             else:
                 running = (running or 0.0) + valor
@@ -14552,6 +14618,7 @@ data:
         "qwen38-flash-next-tp1": "qwen38-flash-next-worker-dgx3",
         # DGX-2264: el TP=3 de DeepSeek (llm-ds) recibe por su rango 0; sin esto, en vuelo salía «LiteLLM · sin servidor».
         "deepseek-v41-flash": "ds41f-tp3-rank0",
+        "deepseek-v41-flash-exl3": "ds41f-exl3-rank0",
     }
 
 
@@ -17346,7 +17413,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9dbeb83592b6
+        config.k8s.e-dani.com/revision: config-f6d917c8f22d
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18428,7 +18495,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9dbeb83592b6
+        config.k8s.e-dani.com/revision: config-f6d917c8f22d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -18771,7 +18838,7 @@ spec:
         litellm-proxy: "true"
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9dbeb83592b6
+        config.k8s.e-dani.com/revision: config-f6d917c8f22d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19168,7 +19235,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9dbeb83592b6
+        config.k8s.e-dani.com/revision: config-f6d917c8f22d
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19769,7 +19836,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a07ea1c5f626
+        config.k8s.e-dani.com/revision: config-f6d917c8f22d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

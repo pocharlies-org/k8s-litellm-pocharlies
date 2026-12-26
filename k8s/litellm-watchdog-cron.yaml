@@ -210,8 +210,6 @@ spec:
                   # si no contesta (Recreate en curso o caida; el Role del namespace
                   # llm los clava por nombre). Medidos: `--served-model-name
                   # qwen38-flash-next` (29-09) y `deepseek-v4.1-flash` (17-12).
-                  # 26-09-2026: fuera `creative` -> `vllm-qwen38-27b-uncensored`
-                  # (perfil retirado el 21-09; si volviera, vuelve su linea).
                   RESIDENTES = {
                       "llm-tp": ("http://qwen38-flash-next.llm.svc.cluster.local:8000",
                                  "qwen38-flash-next", "qwen38-flash-next",
@@ -219,6 +217,9 @@ spec:
                       "llm-ds": ("http://deepseek-v41-flash.llm.svc.cluster.local:8000",
                                  "deepseek-v4.1-flash", "deepseek-v41-flash",
                                  "ds41f-tp3-rank0"),
+                      "creative": ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000",
+                                   "deepseek-v4.1-flash-exl3", "deepseek-v41-flash-exl3",
+                                   "ds41f-exl3-rank0"),
                   }
                   # Ventana de credibilidad: la fija el startupProbe del head
                   # (failureThreshold 120 x periodSeconds 30 = 1 h). Fuera de
@@ -823,7 +824,7 @@ metadata:
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    resourceNames: ["qwen38-flash-next-head", "ds41f-tp3-rank0"]
+    resourceNames: ["qwen38-flash-next-head", "ds41f-tp3-rank0", "ds41f-exl3-rank0"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

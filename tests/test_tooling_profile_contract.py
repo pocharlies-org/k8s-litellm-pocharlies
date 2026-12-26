@@ -49,7 +49,7 @@ def hook():
     return module
 
 
-def _state(*, deepseek=False, qwen=False, desired="llm-tp", effective="llm-tp", phase="ready"):
+def _state(*, deepseek=False, exl3=False, desired="llm-tp", effective="llm-tp", phase="ready"):
     component = lambda name, ready: {
         "name": name,
         "ready": ready,
@@ -63,9 +63,9 @@ def _state(*, deepseek=False, qwen=False, desired="llm-tp", effective="llm-tp", 
         "components": {
             "dgx1": [
                 component("deepseek-worker", deepseek),
-                component("dense-uncensored", qwen),
+                component("ds41f-exl3-rank1", exl3),
             ],
-            "dgx2": [component("deepseek-head", deepseek)],
+            "dgx2": [component("deepseek-head", deepseek), component("ds41f-exl3-rank0", exl3)],
         },
     }
 
@@ -86,18 +86,9 @@ def test_tooling_uses_the_tp2_resident_only_when_both_ranks_are_ready(hook):
     )
 
 
-def test_tooling_uses_qwen_when_qwen_is_the_ready_resident(hook):
-    # 26-09-2026: `creative` perdio su destino cuando el 27B salio del
-    # model_list. El arbitro puede seguir REPORTANDO el modo (el contrato de
-    # COMPONENTS del dashboard vive aparte), pero tooling ya no tiene a quien
-    # reescribir ahi: falla en visible y la ruta degrada a la red de nube,
-    # nunca a un nombre que ya no existe.
-    state = _state(qwen=True, desired="creative", effective="creative")
-    assert hook._tooling_target_for_compute_mode(state) == (
-        None, "compute_mode_invalid")
-    assert hook._tooling_route_for_state(
-        state, lambda name: name == "alibaba-q38-flash") == (
-        "alibaba-q38-flash", "degraded", "compute_mode_invalid")
+def test_tooling_in_creative_uses_the_exl3_resident(hook):
+    state = _state(exl3=True, desired="creative", effective="creative")
+    assert hook._tooling_target_for_compute_mode(state) == ("deepseek-v41-flash-exl3", None)
 
 
 def test_transition_keeps_whichever_resident_is_actually_ready(hook):
@@ -191,6 +182,7 @@ def test_proxy_fallbacks_never_leave_local_models():
     PERMITIDAS = {
         "correo-clasificador": ["alibaba-q38-flash"],
         "correo-clasificador-ds": ["alibaba-ds41f1214"],
+        "correo-clasificador-exl3": ["alibaba-ds41f1214"],
         "bge-m3": ["bge-m3-mac"],
         "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],

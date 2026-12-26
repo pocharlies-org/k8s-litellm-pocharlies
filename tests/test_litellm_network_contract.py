@@ -90,6 +90,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "correo-clasificador": 6,
             # DGX-2264 C9: el mismo clasificador cuando el perfil es llm-ds (el DeepSeek de casa).
             "correo-clasificador-ds": 6,
+            # INFRA-2075: y con creative (el DeepSeek EXL3).
+            "correo-clasificador-exl3": 6,
             "bge-m3-mac": 60,
             "bge-reranker-mac": 120,
             "stt-turbo-mac": 120,
