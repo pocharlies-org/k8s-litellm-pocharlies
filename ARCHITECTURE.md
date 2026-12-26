@@ -85,7 +85,7 @@ Antes de desplegar, security debe guardar un login dedicado de `devopsai@cloudbl
 `speedo.json` (daniel.speedo@cloudblue.com) sale igual del campo `CHATGPT_SPEEDO_OAUTH_AUTH_JSON`, y `correo.json` (correo@e-dani.com) del campo `CHATGPT_CORREO_OAUTH_AUTH_JSON`. El keeper verifica el correo y el id de la cuenta de cada perfil (`EXTRA_PROFILES`) al crearlo y renovarlo. Nunca copiar un login de otro
 cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keeper, comprobar `chatgpt:profiles` en
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
-Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
+Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
 **Claude por suscripción** (DGX-1099): siete entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
 (la octava, info, se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con

@@ -323,3 +323,29 @@ def test_claude_readings_retry_once(pool):
     slow = ValkeyParada(store, 0.7)
     assert asyncio.run(module._claude_readings(slow, ['info'])) == {'info': {'a': 1}}
     assert slow.calls == 2
+
+
+def test_an_image_request_rotates_like_codex_and_charges_the_serving_account(pool):
+    """INFRA-2064: imagen con la misma lista y topes que Codex; 429 y cuota van a la cuenta que sirvio."""
+    module, store = pool
+    callback = _module(store).proxy_handler_instance
+    deps = [{'model_info': {'id': f'gpt-acct-{name}-image-2'}} for name in PROFILES]
+
+    def image():
+        kwargs = _kw(alias='studio-chatgpt', sid=None)
+        result = asyncio.run(module.codex_account_filter('gpt-image-2', deps, kwargs))
+        return [module.codex_account(dep['model_info']['id']) for dep in result]
+
+    now = time.time()
+    store.data['chatgpt:quota'] = json.dumps({'observed_at': now, 'primary': {
+        'window_minutes': 10080, 'reset_at': now + 3600, 'used_percent': 100}})
+    assert image() == ['cloudblue']
+    asyncio.run(callback.async_log_failure_event(
+        {'model': 'chatgpt/gpt-image-2', 'litellm_params': {'model_info': {'id': 'gpt-acct-cloudblue-image-2'}},
+         'standard_logging_object': {'metadata': {'user_api_key_alias': 'studio-chatgpt'}},
+         'exception': SimpleNamespace(status_code=429)}, None, None, None))
+    assert 'chatgpt:park:cloudblue:studio-chatgpt' in store.data
+    assert 'chatgpt:quota:cloudblue' in store.data
+    assert image() == []
+    module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH + [{'id': 'speedo'}]})
+    assert image() == ['speedo']
