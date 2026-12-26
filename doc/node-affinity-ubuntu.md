@@ -1,10 +1,20 @@
 # Celdas de litellm: casa (`topology=lan`) y OVH (INFRA-1746, 12-12-2026)
 
-> **22-12-2026: la celda de casa está apagada (0 réplicas) y sirve solo la de OVH.** El corte de
-> luz del 21-12 apagó el x86 y con él la entrada a LiteLLM. Lo que daba la celda de casa era la IP
-> residencial, y esa la conserva la OVH: `squid-ovh` → `casa-egress`, que vive en dgx3 (SAI).
-> `litellm-ovh` lleva 4 réplicas (2 en `atlantic`, 2 en `sauvage`) y el Service `litellm-valkey`
-> apunta a `litellm-valkey-ovh`. Lo de abajo describe las dos celdas encendidas.
+## Reparto vigente (INFRA-2046, Dani, 25-12-2026)
+
+| dónde | qué | recibe tráfico |
+|---|---|---|
+| `ubuntu` (x86) | 2 copias `litellm` | siempre |
+| `ks5-cp-1/2/3` | 1 copia `litellm-reserva` cada uno | solo en cortes cortos de x86 |
+| `ubuntu` y masters | nginx `litellm-failover` | todo pasa por él |
+
+Dani levanta el 25-12-2026 la exclusión de los masters de SC-381, **solo como reserva**. Condiciones de security: sin
+token de la API, sin privilegios, límite de 2 CPU (etcd corre en esos nodos) y toleración solo del taint del plano de
+control. Vuelta atrás: revertir el commit que pasa los Services al nginx; casa sigue detrás de `litellm-proxy`.
+
+Un corte en toda la casa es un riesgo aceptado por Dani (25-12-2026): la entrada por `traefik-lan` se queda como está.
+
+Lo de abajo es el historial de las celdas anteriores.
 
 **Vigente desde el 12-12-2026 (INFRA-1746).** Hay DOS celdas detras del mismo
 Service `litellm` (contrato `litellm.litellm.svc:4000`):

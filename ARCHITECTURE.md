@@ -11,14 +11,16 @@
 | Proxy LiteLLM | `k8s/manifest.yaml` | `harbor.lan.e-dani.com/homelab/litellm` (v1.115.0 + Codex, fork `pocharlies-org/litellm`) | ArgoCD app `litellm` (path `k8s`, `main`) |
 | Redis (`redis:7-alpine`), CronJobs (watchdog, spendlogs index/retention; `python:3.12-slim`, `postgres:16-alpine`) | `k8s/litellm-watchdog-cron.yaml`, `spendlogs-*.yaml` | tags | ídem |
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
-| Celda OVH (INFRA-1746): `litellm-ovh`, `plan-gateway-ovh`, `litellm-valkey-ovh` (espejos de casa, `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Celda OVH (INFRA-1746, sin proxy desde INFRA-2046): `plan-gateway-ovh`, `litellm-valkey-ovh` (la Valkey que usa todo LiteLLM; `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
+| Reserva y conmutación (INFRA-2046): `litellm-reserva` (espejo de casa más la salida por `squid-ovh`, en `ks5-cp-1/2/3`) y `litellm-failover` (nginx con `backup`, patrón de `llm/bge-failover`) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa; nginx por digest | ídem |
 | Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
 
-**Dos celdas, un contrato** (INFRA-1746): las celdas de casa (`topology=lan`) y OVH sirven detras del MISMO Service
-`litellm` (selector de igualdad sobre la etiqueta comun de celda `litellm-proxy: "true"`, que llevan las plantillas de pod de ambas; igual para los alias y `plan-gateway` con `plan-gateway-proxy`; los Services que cambian de selector van en `argocd.argoproj.io/sync-wave: "1"` para no quedarse sin endpoints durante el rollout). Los Services de
-tráfico llevan `trafficDistribution: PreferSameZone`, **inerte hoy**: no existen las zonas
-(`topology.kubernetes.io/zone`, INFRA-1754 — Longhorn v1.13 la usa para repartir réplicas y por eso no se pone antes);
-cuando INFRA-1754 las etiquete, el reparto deja de cruzar la WAN sin tocar nada aquí.
+**Activo y reserva** (INFRA-2046). Los Services `litellm` y sus alias apuntan a `litellm-failover` (nginx, DaemonSet en
+`ubuntu` y los tres masters, `PreferSameNode`). Primario: `litellm-casa` (2 copias en `ubuntu`). `backup`:
+`litellm-reserva` (1 copia por master), solo si casa no acepta conexión o no responde; un POST ya enviado no se repite y
+un 5xx de casa no conmuta. Todas las celdas comparten la Valkey `litellm-valkey` (`litellm-valkey-ovh`, fuera de casa).
+La reserva es solo para cortes cortos de x86 y sale por `squid-ovh`; casa sale directa. Un corte en toda la casa es un
+riesgo aceptado (Dani, 25-12). `plan-gateway` sigue en OVH con `PreferSameZone`.
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
@@ -122,7 +124,7 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2`/`l
 **MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
 `glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
 `connect_timeout_seconds` de su `model_info` sin recortar la lectura. `qwen4-35b` es su Qwen4 en el Splash del 8704
-(INFRA-2030): mismo corte, y con el Mac dormido cae a `qwen38-flash-next` y luego a `deepseek-v41-flash`.
+(INFRA-2030): mismo corte, sin fallback: con el Mac dormido da error (INFRA-2040).
 
 ## 3. Stack
 
@@ -198,6 +200,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 - `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+- De `ci.yml`: En el tronco no se cancela la ejecución en marcha; queda como mucho una pendiente, que la fusión siguiente sustituye (sale `cancelled`). La tanda de un fallo es `git log <sha del push anterior cuya ejecución de ese workflow acabó en success o failure>..<sha que falla>` (INFRA-2082).
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
