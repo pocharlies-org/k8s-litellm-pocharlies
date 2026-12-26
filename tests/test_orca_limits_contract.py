@@ -657,7 +657,7 @@ def test_adquiere_con_el_modelo_final_y_antes_del_tracker():
     src = _pre_call_src()
     i_routing = src.index("session_router.apply_session_routing")
     i_tid = src.index('model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id')
-    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)")
+    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract,")
     i_tracker = src.index("request_tracker.start(")
     assert i_routing < i_tid < i_orca < i_tracker
     assert "raise HTTPException(status_code=429, detail=_orca_tope)" in src
