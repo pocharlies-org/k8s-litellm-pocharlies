@@ -150,7 +150,7 @@ def test_ac1_el_volumen_tracking_es_empty_dir_y_no_queda_rastro_del_nodo():
         for d in _docs() if d.get("kind") == "Deployment"
         for v in d["spec"]["template"]["spec"].get("volumes", []) if v["name"] == "tracking"
     }
-    assert set(tracking) == {"litellm", "litellm-ovh", "litellm-reserva"}
+    assert set(tracking) == {"litellm", "litellm-reserva"}
     for volume in tracking.values():
         assert volume == {"name": "tracking", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
 

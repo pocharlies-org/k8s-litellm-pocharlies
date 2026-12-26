@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   standard:
@@ -58,7 +58,8 @@ jobs:
   # unitarios (tests/test_alibaba_account_affinity.py) van en la suite de arriba.
   alibaba-account-affinity:
     name: Alibaba account affinity (integration)
-    runs-on: arc-k8s-light
+    # INFRA-2087: usa Docker y arc-k8s-light no lo garantiza.
+    runs-on: arc-k8s
     timeout-minutes: 20
     permissions:
       contents: read

@@ -182,7 +182,7 @@ def test_startup_budget_covers_measured_boot_three_times(deploy):
 # 18-10-2026 (DGX-1090): la celda de casa es solo el x86. El failover a
 # `sauvage` del 29-09 fallo en su primer uso real (disco de OVH al 100 %,
 # proceso en estado D). Desde INFRA-1746 el failover existe de verdad, pero por
-# la celda OVH (`litellm-ovh`), no por mover esta: casa sigue siendo un unico
+# la reserva `litellm-reserva` (INFRA-2046), no por mover esta: casa sigue siendo un unico
 # nodo, hoy `ubuntu`, declarado con las etiquetas que el clúster pone en vivo
 # (topology=lan, workload=cpu, amd64) y no por nombre de host. Detalle en
 # doc/node-affinity-ubuntu.md.
