@@ -17613,7 +17613,7 @@ spec:
         - name: harbor-pull   # DGX-1035: la imagen con Codex vive en Harbor (ExternalSecret harbor-runtime-pull)
       containers:
         - name: litellm
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.116.0-codex-107eb56296c@sha256:91c9b7f516128521f86e2a3f6af5bfd40c8b769320b0b8b216705daeb126bd0e
           args:
             - --config=/config/config.yaml
             - --host=0.0.0.0
@@ -18647,7 +18647,7 @@ spec:
       containers:
         - name: plan-gateway
           # MISMO digest que el Deployment `litellm` (trae httpx y uvicorn).
-          image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+          image: harbor.lan.e-dani.com/homelab/litellm:v1.116.0-codex-107eb56296c@sha256:91c9b7f516128521f86e2a3f6af5bfd40c8b769320b0b8b216705daeb126bd0e
           command:
             - python
             - -m
@@ -18990,7 +18990,7 @@ spec:
       - name: harbor-pull
       containers:
       - name: plan-gateway
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.116.0-codex-107eb56296c@sha256:91c9b7f516128521f86e2a3f6af5bfd40c8b769320b0b8b216705daeb126bd0e
         command:
         - python
         - -m
@@ -19605,7 +19605,7 @@ spec:
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: { drop: [ALL] }
-        image: harbor.lan.e-dani.com/homelab/litellm:v1.115.0-codex-404d3606a43@sha256:869fc63d26170eed3b0625f687ef530d21f9489d9eafcbc811e393f1b324ca4b
+        image: harbor.lan.e-dani.com/homelab/litellm:v1.116.0-codex-107eb56296c@sha256:91c9b7f516128521f86e2a3f6af5bfd40c8b769320b0b8b216705daeb126bd0e
         args:
         - --config=/config/config.yaml
         - --host=0.0.0.0
