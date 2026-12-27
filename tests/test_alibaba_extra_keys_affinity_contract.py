@@ -46,7 +46,7 @@ MIRRORED_MODEL_INFO = (
     "mode", "backend", "supports_function_calling", "supports_vision",
     "supports_reasoning", "supported_reasoning_efforts", "cooldown_time",
     # Prorrateo del pack (dgx.litellm.alibaba-pack-pricing.v1): un twin sin
-    # precios dejaria de facturar las peticiones clavadas en las cuentas 2 y 3.
+    # precios dejaria de facturar las peticiones clavadas en la cuenta 2.
     "input_cost_per_token", "cache_read_input_token_cost", "output_cost_per_token",
 )
 
