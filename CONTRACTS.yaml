@@ -531,7 +531,10 @@ contracts:
       [hermes, aurora-rca]) — which keys are bots for the threshold. Unknown
       or malformed field = module default; the valve additionally stays off
       until KV capacity is discovered and the sessions hash has a fresh read
-      (fail-open).
+      (fail-open). Since 2026-12-27 (INFRA-2199) it also reads the ADDITIVE
+      field local_primero_plazas (int 1-64, 20 if absent or invalid): local
+      slots in use at which a new local-primero-* conversation goes to its
+      backup.
   - id: dgx.model-routing.config.stream.v1
     kind: http-route
     value: /api/model-routing/config/stream

@@ -184,8 +184,8 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
 } | {OVERFLOW_MODEL}
 
 # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
-# nueva va al residente si hay plaza bajo orca_limites; si no, al `sonnet` de su familia en `subagentes_familias` del
-# panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
+# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
 # CONTRACT: dgx.litellm.local-first-alias.v1
 LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
 LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
@@ -269,6 +269,9 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
+# INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
+# en el panel (`local_primero_plazas`).
+DEFAULT_LOCAL_FIRST_SLOTS = 20
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando.
@@ -645,6 +648,7 @@ DEFAULT_CONFIG = {
     "priority_by_alias": {},
     "subagentes_familias": {},
     "modos_local_primero": {},
+    "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1006,6 +1010,7 @@ def _sanitize(raw):
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
+        ("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS, 1, LOCAL_SLOTS_CAP),
         ("kv_budget_pct", DEFAULT_KV_BUDGET_PCT, 1, 100),
         ("bot_budget_pct", DEFAULT_BOT_BUDGET_PCT, 1, 100),
         ("session_idle_s", DEFAULT_SESSION_IDLE_S, 30, 86400),
@@ -3426,7 +3431,7 @@ def _local_first_guardar(clave, destino):
 
 async def local_first(data, alias, local_ready, intentar, clave=None):
     """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
-    plaza local sin esperar turno (None = cogida; un dict = lo que la frena)."""
+    plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
     config = await _config()
     familia = LOCAL_FIRST_ALIASES[alias]
     respaldo = config.get("subagentes_familias", {}).get(familia)
@@ -3449,7 +3454,7 @@ async def local_first(data, alias, local_ready, intentar, clave=None):
     elif not local_ready:
         destino, motivo = respaldo, "residente_no_ready"
     else:
-        freno = await intentar()
+        freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
         destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
     _local_first_guardar(key, destino)
     log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],

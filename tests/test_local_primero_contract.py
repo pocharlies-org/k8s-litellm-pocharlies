@@ -31,9 +31,9 @@ def _montaje(topes):
     router._config, router._redis = fake_config, sin_redis
 
     async def elegir(data, rid, listo=True):
-        async def intentar():
+        async def intentar(plazas):
             return await orca.adquirir({**data, "model": "residente"}, None, "anthropic_messages", rid,
-                                       "local-flash", siempre=True, esperar=False)
+                                       "local-flash", siempre=True, esperar=False, plazas=plazas)
 
         return await router.local_first(data, ALIAS, listo, intentar)
 
@@ -99,5 +99,32 @@ def test_c8_solo_entra_la_conversacion_principal_nueva_de_una_mesa_en_sonnet():
         assert await router.local_first_mesa(mesa("m1"), "sonnet-claude") is not None  # la empezada no se mueve
         elegir.config.update(router._sanitize(panel))
         assert await router.local_first_mesa(mesa("m5"), "sonnet-claude") is None  # ni la que empezó sin el modo
+
+    asyncio.run(run())
+
+
+def test_umbral_del_panel_por_debajo_en_el_umbral_y_encima():
+    async def run():
+        elegir = _montaje({"proveedores": {"local": 20}})
+        assert elegir.router._sanitize({})["local_primero_plazas"] == 20
+        for malo in (0, 65, "2", True, None):
+            assert elegir.router._sanitize({"local_primero_plazas": malo})["local_primero_plazas"] == 20
+        elegir.config["local_primero_plazas"] = 2
+        assert await elegir(_data("a"), "r1") is None
+        assert await elegir(_data("b"), "r2") is None
+        # wait_for: llena, salta al respaldo sin esperar turno
+        assert await asyncio.wait_for(elegir(_data("c"), "r3"), 1) == "sonnet-chatgpt"
+        assert await asyncio.wait_for(elegir(_data("d"), "r4"), 1) == "sonnet-chatgpt"
+        elegir.config["local_primero_plazas"] = 3
+        assert await elegir(_data("e"), "r5") is None
+
+    asyncio.run(run())
+
+
+def test_el_umbral_no_sube_el_tope_global_de_locales():
+    async def run():
+        elegir = _montaje({"proveedores": {"local": 1}})
+        assert await elegir(_data("a"), "r1") is None
+        assert await elegir(_data("b"), "r2") == "sonnet-chatgpt"
 
     asyncio.run(run())
