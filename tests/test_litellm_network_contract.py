@@ -107,6 +107,9 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "alibaba-dsv4f0731": 60,
             "alibaba-glm-53": 60,
             "alibaba-glm-52": 60,
+            # INFRA-2208: los dos alias nuevos del plan, mismo presupuesto que sus hermanos.
+            "alibaba-qwen4-35b-a3b": 60,
+            "alibaba-happywan": 60,
             "deepseek-v4-flash-0731": 300,
             "deepseek-v4-flash-0731-loc": 300,
             "deepseek-v4.1-flash": 300,
