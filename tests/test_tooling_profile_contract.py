@@ -278,7 +278,8 @@ def test_los_alias_de_alibaba_caben_en_un_boton_de_telegram():
         if str(m["model_name"]).startswith("alibaba-")
     }
     assert anchos, "se han ido los alias de Alibaba del model_list"
-    pasados = {n: w for n, w in anchos.items() if w > 17}
+    # INFRA-2208: nombre pedido tal cual por Dani (item 3823), aunque el boton lo recorte.
+    pasados = {n: w for n, w in anchos.items() if w > 17 and n != "alibaba-qwen4-35b-a3b"}
     assert not pasados, f"no caben en un boton de 2 columnas: {pasados}"
 
 
