@@ -136,7 +136,7 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 
 - **Depende de** — `k8s-ai-pocharlies` (modelos vLLM locales en `llm`, pools `tooling`…), Alibaba (dos cuentas del Token Plan, afinidad por
   sesión), OpenRouter y otros proveedores de pago, Postgres compartido, `gpu-arbiter-state` (admisión por compute mode),
-  Langfuse (callbacks), 1Password/ExternalSecrets.
+  1Password/ExternalSecrets. Langfuse (trazas): **apagado** desde el 27-12-2026 (INFRA-2235, ver §8).
 - **Dependen de él** — todo el estate: sesiones de la compañía (router local de Claude), Hermes, document-intake, auto-reply,
   dashboards. **`CONTRACTS.yaml`** publica ~23 contratos (`dgx.claude.class-header.v1`, `dgx.session-router.*`,
   `dgx.model-routing.config.v1/v2`, `dgx.litellm.active-requests.v1`, `dgx.hermes.profile-header.v1`, `dgx.litellm.virtual-key.*`,
@@ -251,6 +251,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 ## 8. Decisiones y trampas
 
+- `2026-12-27` · INFRA-2235 (orden de Dani): **Langfuse apagado.** El proxy (casa, reserva y canario) no lleva el
+  callback `langfuse_otel` ni las variables `LANGFUSE_*`; no se guardan trazas y las anteriores se borraron sin
+  recuperación. Solo se enciende para depurar algo y se vuelve a apagar: pasos exactos en `ARCHITECTURE.md` §9 de
+  `k8s-langfuse-pocharlies`.
 - README es de plantilla (k3s v1.32.5); la documentación real está en `doc/` y en los comentarios del manifiesto.
 - El manifiesto cambia mucho (varias sesiones a la vez): releer justo antes de escribir.
 - `doc/node-affinity-ubuntu.md`: celdas de casa (hoy `ubuntu`, declarado por etiquetas) y OVH; por qué casa sigue siendo
