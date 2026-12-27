@@ -187,7 +187,9 @@ texto libre). El deployment que lo rechaza lo declara en su `model_info` con
 `supports_custom_tool_grammar: false` (hoy el DeepSeek TP=3: `deepseek-v41-flash`, su `-uncensored` y
 `correo-clasificador-ds`), y el hook por deployment manda TODAS las herramientas custom con gramática de
 esa petición como `format: text` sin mirar el nombre ni la sintaxis (DGX-2318, generaliza el DGX-2305);
-vLLM las devuelve como `custom_tool_call`. Las herramientas `function` no se tocan. El desborde a Alibaba
+vLLM las devuelve como `custom_tool_call`. Además, vLLM copia tal cual las partes `input_text` de un
+`custom_tool_call_output` y el modelo no ve la salida: en esos deployments, la que llega como lista va como
+`function_call_output` (INFRA-2160). Las herramientas `function` no se tocan. El desborde a Alibaba
 y el resto de residentes que admiten gramática (Infernix `qwen4-35b-uncensored`, Splash `qwen4-35b`) conservan la petición original; el
 catálogo sigue anunciando la herramienta nativa, y las herramientas custom sin gramática no cambian.
 

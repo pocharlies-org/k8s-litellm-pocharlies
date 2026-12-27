@@ -9917,6 +9917,13 @@ data:
                                 if tools is not None:
                                     nuevos[index] = {**item, "tools": tools}
                                     cambios["input"] = nuevos
+                            # INFRA-2160: vLLM copia tal cual las partes `input_text` de un `custom_tool_call_output`
+                            # y la plantilla no las pinta (el modelo no ve la salida y repite la orden). Como
+                            # `function_call_output`, la misma lista sí le llega.
+                            elif (isinstance(item, dict) and item.get("type") == "custom_tool_call_output"
+                                  and isinstance(item.get("output"), list)):
+                                nuevos[index] = {**item, "type": "function_call_output"}
+                                cambios["input"] = nuevos
                     if cambios:
                         return {**kwargs, **cambios}
             return kwargs if bounded else None
@@ -17716,7 +17723,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-689546bb0bd0
+        config.k8s.e-dani.com/revision: config-f92a23be9e5c
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18783,7 +18790,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-689546bb0bd0
+        config.k8s.e-dani.com/revision: config-f92a23be9e5c
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19104,7 +19111,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-689546bb0bd0
+        config.k8s.e-dani.com/revision: config-f92a23be9e5c
         plan-gateway/revision: plan-gateway-baab3462c170
     spec:
       enableServiceLinks: false
@@ -19703,7 +19710,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-689546bb0bd0
+        config.k8s.e-dani.com/revision: config-f92a23be9e5c
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
