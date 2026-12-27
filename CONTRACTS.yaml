@@ -219,9 +219,8 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
-      model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
+      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" (sufijo del
+      model_info.id estable `<grupo>-kN`); SET NX = gana el primero. <api-key-hash>
       = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
@@ -531,7 +530,10 @@ contracts:
       [hermes, aurora-rca]) — which keys are bots for the threshold. Unknown
       or malformed field = module default; the valve additionally stays off
       until KV capacity is discovered and the sessions hash has a fresh read
-      (fail-open).
+      (fail-open). Since 2026-12-27 (INFRA-2199) it also reads the ADDITIVE
+      field local_primero_plazas (int 1-64, 20 if absent or invalid): local
+      slots in use at which a new local-primero-* conversation goes to its
+      backup.
   - id: dgx.model-routing.config.stream.v1
     kind: http-route
     value: /api/model-routing/config/stream
@@ -2266,6 +2268,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-27 (INFRA-2207): la tercera cuenta se retira — fuera los doce `-k3`,
+      su ExternalSecret, el env `DASHSCOPE_API_KEY_3` y el `k3` del reparto
+      (`ALIBABA_EXTRA_KEY_ENVS` y `ACCOUNT_ENVS`).
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -2306,8 +2311,13 @@ contracts:
     role: publisher
     files:
       - k8s/manifest.yaml
-    status: active
+    status: removed
+    approved_by: dani 2026-12-27 (no volver a usar correo@e-dani.com para Alibaba, INFRA-2207)
     note: >-
+      2026-12-27 (INFRA-2207): RETIRADA. Ya no hay ExternalSecret `litellm-alibaba-3`,
+      env `DASHSCOPE_API_KEY_3` ni `-k3`; el hook (`ALIBABA_EXTRA_KEY_ENVS`) y el
+      plan-gateway (`ACCOUNT_ENVS`) reparten solo k1 y k2. Un pin vivo que diga
+      "k3" se muda a otra cuenta en la siguiente eleccion (alibaba_account_filter).
       2026-12-09 (DGX-2141): reactivada a peticion de Dani tras la retirada del 06-12 (DGX-2086).
       2026-11-27 (DGX-1912). Tercera cuenta del Token Plan de Alibaba Model
       Studio (correo@e-dani.com), mismo patron que
@@ -2467,8 +2477,8 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
-      2026-11-27, DGX-1912, aditivo). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k1|k2` (k3 desde
+      2026-11-27, DGX-1912, hasta su retirada el 27-12-2026, INFRA-2207). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
       desconocido, 400), sin ella prueba las cuentas disponibles en el orden del sorteo y devuelve
@@ -2740,9 +2750,11 @@ contracts:
     role: provider
     files:
       - k8s/manifest.yaml
-    status: active
+    status: deprecated
+    replaced_by: "ninguno (excepcion temporal de INFRA-2005, retirada)"
+    remove_after: 2026-12-28
     note: >-
       INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
       `gpt-live-1-codex` por la llamada (`arealtime_calls`) y el observador interno que la mide
       (`_arealtime` con id de llamada y sin websocket de cliente); no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
-      Se retira al acabar la prueba de INFRA-2001 (key, item de 1Password y excepcion).
+      Retirada el 2026-12-25 tras la prueba de INFRA-2001 (201, WebRTC y cierre a las 15:29:34Z): sin excepcion en el hook.

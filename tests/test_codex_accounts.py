@@ -346,6 +346,7 @@ def test_an_image_request_rotates_like_codex_and_charges_the_serving_account(poo
          'exception': SimpleNamespace(status_code=429)}, None, None, None))
     assert 'chatgpt:park:cloudblue:studio-chatgpt' in store.data
     assert 'chatgpt:quota:cloudblue' in store.data
-    assert image() == []
+    with pytest.raises(module.SinCuotaChatGPT, match='Sin cuota de ChatGPT'):
+        image()
     module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH + [{'id': 'speedo'}]})
     assert image() == ['speedo']

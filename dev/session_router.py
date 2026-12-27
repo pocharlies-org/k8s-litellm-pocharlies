@@ -184,8 +184,8 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
 } | {OVERFLOW_MODEL}
 
 # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
-# nueva va al residente si hay plaza bajo orca_limites; si no, al `sonnet` de su familia en `subagentes_familias` del
-# panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
+# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
 # CONTRACT: dgx.litellm.local-first-alias.v1
 LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
 LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
@@ -269,6 +269,9 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
+# INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
+# en el panel (`local_primero_plazas`).
+DEFAULT_LOCAL_FIRST_SLOTS = 20
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando.
@@ -645,6 +648,7 @@ DEFAULT_CONFIG = {
     "priority_by_alias": {},
     "subagentes_familias": {},
     "modos_local_primero": {},
+    "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1006,6 +1010,7 @@ def _sanitize(raw):
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
+        ("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS, 1, LOCAL_SLOTS_CAP),
         ("kv_budget_pct", DEFAULT_KV_BUDGET_PCT, 1, 100),
         ("bot_budget_pct", DEFAULT_BOT_BUDGET_PCT, 1, 100),
         ("session_idle_s", DEFAULT_SESSION_IDLE_S, 30, 86400),
@@ -1836,7 +1841,7 @@ def _rewrite(data, sid, reason):
 
 # ── Afinidad de sesion por CUENTA de Alibaba (26-09-2026, rehecha 28-09) ──
 # Cada grupo `alibaba-*` tiene un deployment por cuenta del Token Plan
-# (`-k1`, `-k2`, `-k3`). El cache de contexto de Model Studio es POR CUENTA:
+# (`-k1`, `-k2`). El cache de contexto de Model Studio es POR CUENTA:
 # partir una conversacion entre cuentas paga el prefijo entero en cada salto. Desde el 28-09 el filtro es
 # PROPIO (alibaba_account_filter, mas abajo: un pin sesion -> cuenta para
 # todos los grupos); el session_affinity nativo por grupo quedo retirado.
@@ -1848,7 +1853,7 @@ def _rewrite(data, sid, reason):
 #   (b) monta una vez la Valkey del namespace sobre el DualCache del
 #       Router (cooldowns compartidos entre replicas).
 #   (c) activa cada cuenta extra SOLO si existe: ensure_alibaba_accounts_active
-#       sube los -k2/-k3 de order 2 a 1 en memoria cuando su key
+#       sube los -k2 de order 2 a 1 en memoria cuando su key
 #       (ALIBABA_EXTRA_KEY_ENVS) esta en el entorno. Sin la key RETIRA esos
 #       deployments del Router; con una sola cuenta no estampa sid (la
 #       afinidad corre antes que el filtro de order: con un -kN sin key
@@ -1863,9 +1868,9 @@ def _rewrite(data, sid, reason):
 # sesiones que ya tenian pin nativo por grupo; nadie las escribe ya.
 
 # Cuenta extra del Token Plan -> env con su key (la cuenta 1, DASHSCOPE_API_KEY,
-# es la base y no se retira nunca). k2 = me@e-dani.com (28-09), k3 =
-# correo@e-dani.com (27-11, DGX-1912).
-ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
+# es la base y no se retira nunca). k2 = me@e-dani.com (28-09). La k3
+# (correo@e-dani.com) se retiro el 27-12-2026 (INFRA-2207).
+ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2"}
 _alibaba_accounts_checked = False
 _affinity_redis_tried = False
 
@@ -2005,7 +2010,7 @@ def stamp_alibaba_session_affinity(data):
 #      cuentas, asi que mudar sale gratis y repartir bien importa (DGX-592).
 #
 # Aqui:
-#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" | "k3" en la
+#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" en la
 #     Valkey del session router (misma URL/password). TTL de inactividad (el del
 #     vinculo de plan a Alibaba) renovado por keepalive en cada acierto.
 #   - Cuenta de una sesion NUEVA o CADUCADA = hash(api-key-hash, sid, epoca) por
@@ -2025,7 +2030,7 @@ def stamp_alibaba_session_affinity(data):
 #     sin Valkey; cualquier excepcion deja intactas las CANDIDATAS (fail-open):
 #     con pesos conocidos la cuenta sin cupo no vuelve a entrar (rework DGX-639).
 # CONTRACT: dgx.session-router.alibaba-account-pin.v1
-# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2" | "k3", Valkey del session router.
+# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2", Valkey del session router.
 ALIBABA_ACCOUNT_PIN_PREFIX = "alibaba_account_pin:v1"
 # TTL DE INACTIVIDAD (se renueva en cada peticion), el MISMO tiempo que el
 # vinculo de plan a Alibaba (STICKY_TTL_ALIBABA_SECONDS, DGX-592): lo
@@ -2084,7 +2089,7 @@ ACCOUNT_AFFINITY_STATS = {"hits": 0, "claims": 0, "moves": 0, "seeded": 0, "weig
 
 
 def _deployment_account(deployment):
-    """"k1" / "k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
+    """"k1" / "k2" del id estable del deployment (`<grupo>-kN`), o None."""
     info = deployment.get("model_info") if isinstance(deployment, dict) else None
     model_id = info.get("id") if isinstance(info, dict) else None
     m = _ACCOUNT_RE.search(str(model_id or ""))
@@ -2889,6 +2894,11 @@ CODEX_LAST_READ_MAX_SECONDS = 60
 _codex_last_read = {}
 
 
+class SinCuotaChatGPT(Exception):
+    """INFRA-2064: imagen sin cuenta con hueco; el proxy contesta 429 con este mensaje."""
+    status_code = 429
+
+
 async def codex_account_filter(model, deployments, request_kwargs):
     if not deployments or str(model).startswith(("gpt-live-", "gpt-realtime")):
         return deployments
@@ -2926,8 +2936,11 @@ async def codex_account_filter(model, deployments, request_kwargs):
     now = time.time()
     readings = {account: _codex_reading(headers, now, usage, park)
                 for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
-    return await _select_subscription(model, kwargs, alias, by_account, order,
-                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    chosen = await _select_subscription(model, kwargs, alias, by_account, order,
+                                        client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    if not chosen and str(model).startswith("gpt-image-"):
+        raise SinCuotaChatGPT("Sin cuota de ChatGPT: ninguna cuenta de Codex tiene hueco para imágenes")
+    return chosen
 
 
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
@@ -3418,7 +3431,7 @@ def _local_first_guardar(clave, destino):
 
 async def local_first(data, alias, local_ready, intentar, clave=None):
     """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
-    plaza local sin esperar turno (None = cogida; un dict = lo que la frena)."""
+    plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
     config = await _config()
     familia = LOCAL_FIRST_ALIASES[alias]
     respaldo = config.get("subagentes_familias", {}).get(familia)
@@ -3441,7 +3454,7 @@ async def local_first(data, alias, local_ready, intentar, clave=None):
     elif not local_ready:
         destino, motivo = respaldo, "residente_no_ready"
     else:
-        freno = await intentar()
+        freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
         destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
     _local_first_guardar(key, destino)
     log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],

@@ -177,12 +177,6 @@ spec:
               name: litellm-alibaba-2
               key: DASHSCOPE_API_KEY_2
               optional: true
-        - name: DASHSCOPE_API_KEY_3
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba-3
-              key: DASHSCOPE_API_KEY_3
-              optional: true
         - name: LITELLM_OPENROUTER_ALLOWED_KEYS
           value: hermes,hermes-batch,copilot-jake-chat
         - name: LITELLM_UNCENSORED_ALLOWED_KEYS
