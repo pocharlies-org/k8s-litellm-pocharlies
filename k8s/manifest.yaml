@@ -2412,6 +2412,97 @@ data:
     # dashboard DGX (skills `dgx-image-apis` y `video-generation`), no del router de
     # LLM. Si algun dia entran, van con `mode: image_generation` como los
     # `grok-imagine*`.
+    # ── Qwen4-35B-A3B y HappyWan (INFRA-2208) ───────────────────────────────
+    #
+    # Medido el 27-12-2026 contra el plan. `qwen4-35b-a3b` NO sale en `GET /models` pero contesta:
+    # texto, razonamiento (los seis esfuerzos), vision y tools (tambien `required`).
+    # `alibaba-happywan` es VIDEO por el proveedor nativo `dashscope` de LiteLLM:
+    #   POST /v1/videos {"model": "alibaba-happywan", "prompt": ..., "seconds": 2,
+    #     "extra_body": {"reference_task_type": "reference", "media": [{"type": "reference_image", "url": ...}]}}
+    #   GET /v1/videos/{id} y /v1/videos/{id}/content
+    # Probado el ciclo entero por el Router (r2v, 2 s, sale 1080P) y t2v, i2v y r2v a 480P contra el plan.
+    # Por este alias SIEMPRE 1080P: la v1.100.0 rechaza `resolution` (registra `dashscope/happywan` sin
+    # precios por tramo). Tampoco video de entrada (edit, extend) ni `seconds: -1`. Todo eso: `plan-gateway`.
+    # UNA sola cuenta: el sondeo de un video resuelve al grupo, no al deployment, y la tarea es de una cuenta.
+    - model_name: alibaba-qwen4-35b-a3b
+      litellm_params:
+        model: openai/qwen4-35b-a3b
+        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+        api_key: os.environ/DASHSCOPE_API_KEY
+        timeout: 60
+        num_retries: 0
+        order: 1
+      model_info:
+        ui_group: Plan Alibaba
+        ui_group_order: 30
+        ui_order: 110
+        id: alibaba-qwen4-35b-a3b-k1
+        name: Qwen4 35B A3B (Alibaba)
+        description: Qwen4-35B-A3B en Alibaba - texto + razonamiento + vision. No es el `qwen4-35b` del MacBook.
+        mode: chat
+        backend: alibaba-model-studio
+        # CONTRACT: dgx.litellm.alibaba-pack-pricing.v1
+        # Lista oficial Singapur (27-12: 0,06 / 0,003 / 0,36 $ por M) x k del prorrateo del pack.
+        input_cost_per_token: 0.00000000529178
+        cache_read_input_token_cost: 0.00000000026459
+        output_cost_per_token: 0.00000003175069
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        deferred_tools: emulate
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
+        disable_background_health_check: true
+    - model_name: alibaba-qwen4-35b-a3b
+      litellm_params:
+        model: openai/qwen4-35b-a3b
+        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+        api_key: os.environ/DASHSCOPE_API_KEY_2
+        timeout: 60
+        num_retries: 0
+        order: 2
+      model_info:
+        ui_group: Plan Alibaba
+        ui_group_order: 30
+        ui_order: 110
+        id: alibaba-qwen4-35b-a3b-k2
+        name: Qwen4 35B A3B (Alibaba)
+        description: Qwen4-35B-A3B en Alibaba - texto + razonamiento + vision. No es el `qwen4-35b` del MacBook.
+        mode: chat
+        backend: alibaba-model-studio
+        # CONTRACT: dgx.litellm.alibaba-pack-pricing.v1
+        # Lista oficial Singapur (27-12: 0,06 / 0,003 / 0,36 $ por M) x k del prorrateo del pack.
+        input_cost_per_token: 0.00000000529178
+        cache_read_input_token_cost: 0.00000000026459
+        output_cost_per_token: 0.00000003175069
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        deferred_tools: emulate
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
+        disable_background_health_check: true
+    - model_name: alibaba-happywan
+      litellm_params:
+        model: dashscope/happywan
+        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com
+        api_key: os.environ/DASHSCOPE_API_KEY
+        timeout: 60
+        num_retries: 0
+        order: 1
+      model_info:
+        ui_group: Plan Alibaba
+        ui_group_order: 30
+        ui_order: 130
+        id: alibaba-happywan  # sin `-kN`: el filtro de cuenta no la mira y no muda la sesion de cuenta.
+        name: HappyWan (Alibaba, video)
+        description: HappyWan - video t2v, i2v y r2v por POST /v1/videos. No es un modelo de chat.
+        mode: video_generation
+        backend: alibaba-model-studio
+        # CONTRACT: dgx.litellm.alibaba-pack-pricing.v1
+        # Lista Singapur 1080P por segundo (27-12: 0,20 $) x k del pack; por aqui solo sale 1080P.
+        output_cost_per_second: 0.01763926
+        disable_background_health_check: true
     # ── Qwen4 Max: la gama alta del plan ────────────────────────────────────
     #
     # Entra por `GET /models` del token plan (medido el 11-11-2026: 21 servidos, antes 18).
@@ -17239,7 +17330,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a51f4429a161
+        config.k8s.e-dani.com/revision: config-db5dd4be4b7f
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18303,7 +18394,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a51f4429a161
+        config.k8s.e-dani.com/revision: config-db5dd4be4b7f
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18621,7 +18712,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a51f4429a161
+        config.k8s.e-dani.com/revision: config-db5dd4be4b7f
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19214,7 +19305,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a51f4429a161
+        config.k8s.e-dani.com/revision: config-db5dd4be4b7f
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

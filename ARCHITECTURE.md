@@ -124,6 +124,14 @@ consume (cuelga de omnivoice). Depende de `session_router.draw_account` (selecto
 vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2` (las dos keys del Token Plan desde la retirada de la tercera cuenta, INFRA-2207) y `plan-gateway-tokens`. Contrato
 `dgx.alibaba.plan-gateway.v1`. El chat sigue yendo por el proxy :4000, nunca por el gateway.
 
+**`alibaba-qwen4-35b-a3b` y `alibaba-happywan`** (INFRA-2208) van por el proxy :4000. El primero es chat
+(`openai/qwen4-35b-a3b`, cuentas 1 y 2; no sale en `GET /models` del plan y contesta); no es `qwen4-35b`, que es solo del
+MacBook y no tiene fallback. El segundo es vídeo con el proveedor nativo `dashscope` de LiteLLM, **solo cuenta 1** (el
+sondeo resuelve al grupo y la tarea es de una cuenta): `POST /v1/videos` (`model`, `prompt`, `seconds`;
+`reference_task_type` y `media` en `extra_body`), `GET /v1/videos/{id}` y `/content`. Por ese alias sale siempre 1080P y
+no admite `resolution`, vídeo de entrada (edit, extend) ni duración -1: para eso, `plan-gateway` con `model: happywan`.
+Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 480P contra el plan.
+
 ## 2. Dependencias, en ambos sentidos
 
 - **Depende de** — `k8s-ai-pocharlies` (modelos vLLM locales en `llm`, pools `tooling`…), Alibaba (dos cuentas del Token Plan, afinidad por
