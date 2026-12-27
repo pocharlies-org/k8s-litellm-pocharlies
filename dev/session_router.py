@@ -184,8 +184,8 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
 } | {OVERFLOW_MODEL}
 
 # INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
-# nueva va al residente si hay plaza bajo orca_limites; si no, al `sonnet` de su familia en `subagentes_familias` del
-# panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
+# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
 # CONTRACT: dgx.litellm.local-first-alias.v1
 LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
 LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
