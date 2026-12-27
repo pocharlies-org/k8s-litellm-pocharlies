@@ -138,6 +138,11 @@ def test_dos_deployments_por_grupo_y_espejo_exacto(deployments_by_group):
                 assert k1["model_info"].get(f) == kn["model_info"].get(f), (g, f)
 
 
+def test_el_video_de_una_cuenta_no_lleva_sufijo_de_cuenta(deployments_by_group):
+    """INFRA-2208: con `-k1` el filtro de cuenta mudaba a k1 las sesiones de k2 al pedir un video."""
+    assert [d["model_info"]["id"] for d in deployments_by_group["alibaba-happywan"]] == ["alibaba-happywan"]
+
+
 def test_cada_cuenta_su_key(deployments_by_group):
     for g in GROUPS:
         k1, k2 = deployments_by_group[g]
@@ -277,7 +282,7 @@ def test_tier_redis_se_monta_una_sola_vez(router_src):
     assert "_update_redis_cache" in body, "el seam documentado de litellm"
     # El claim y la lectura del pin van EN el camino de la peticion: timeout
     # duro y corto (el default de RedisCache eran 5 s).
-    assert "socket_timeout=0.5" in router_src
+    assert "socket_timeout=2.0" in router_src
 
 
 def test_stamp_llama_al_tier_antes_de_estampar(router_src):
