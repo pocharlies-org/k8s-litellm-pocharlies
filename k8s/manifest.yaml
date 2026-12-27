@@ -432,8 +432,8 @@ data:
     # Los clientes lo piden por `local-flash` / `local-flash-uncensored`
     # cuando el arbitro tiene el perfil llm-ds (LOCAL_MODEL_ALIASES y _local_model_target del hook). Solo el
     # censurado desborda a `alibaba-ds41f1214`, el mismo snapshot (session_router.RESIDENT_TWINS); el
-    # `-uncensored` nunca sale de local (DGX-2311). Con llm-tp el Service no tiene
-    # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
+    # `-uncensored` nunca sale de local (DGX-2311). Fuera de llm-ds el Service no tiene
+    # endpoints: la entrada falla en el acto. Sin ficha de familia en el hook:
     # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
     # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
     # Tope 6 por pod = 12 entre las dos copias de casa (INFRA-2046; la reserva solo sirve si casa cae); el motor admite
@@ -494,8 +494,8 @@ data:
     # DGX-2264 C9 (16-12-2026, Dani): `correo-clasificador` sigue al perfil. Con llm-ds el hook reescribe ese nombre a
     # este (CORREO_CLASIFICADOR_MODE_TARGETS, por _local_model_target): el DeepSeek de casa con los mismos 6 s, sin
     # reintento del mismo deployment y su propio respaldo, el gemelo DeepSeek de Alibaba (`router_settings.fallbacks`;
-    # la key `synapse` lo deja pasar por KEY_DIRECT_FALLBACK_MODELS). Con llm-tp no se usa. El porque de cada pisada,
-    # en `correo-clasificador`. Su allowlist no hace falta: la key `synapse` va con `models: []` (medido el 16-12).
+    # la key `synapse` lo deja pasar por KEY_DIRECT_FALLBACK_MODELS). Fuera de llm-ds no se usa.
+    # Su allowlist no hace falta: la key `synapse` va con `models: []` (medido el 16-12).
     - model_name: correo-clasificador-ds
       litellm_params:
         <<: *ds41f_resident_params
@@ -675,7 +675,7 @@ data:
         # atrás: por tooling entraban la compañía, synapse y openclaw y el
         # motor se llenaba por encima de la zona usable medida. Mismo cambio
         # para tooling-uncensored vía el anchor compartido: mismo motor.
-        # DGX-587: 8 -> 4 (por pod). Detalle en el comentario de qwen38-flash-next.
+        # DGX-587: 8 -> 4 (por pod).
         max_parallel_requests: 4
         # 03-09-2026: sello EXPLICITO a 0, y es una correccion, no un detalle.
         #
@@ -2189,7 +2189,7 @@ data:
         ui_order: 100
         id: alibaba-q38-flash-k1
         name: Qwen 3.8 Flash
-        description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
+        description: Qwen3.8-Flash en Alibaba.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -2243,7 +2243,7 @@ data:
         ui_order: 100
         id: alibaba-q38-flash-k2
         name: Qwen 3.8 Flash
-        description: Qwen3.8-Flash en Alibaba - mismo modelo que el residente del Spark. Es su fallback.
+        description: Qwen3.8-Flash en Alibaba.
         mode: chat
         backend: alibaba-model-studio
         # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
@@ -3599,7 +3599,7 @@ data:
       # este cooldown es lo UNICO que aparta a un backend colgado. No bajarlo.
       allowed_fails: 3
       # 20-09-2026: 120 -> 300. Desde 19-10-2026 este valor ya no es del residente: los
-      # `qwen38-flash-next*`, `tooling*` y `correo-clasificador` llevan `cooldown_time: 0` y
+      # `deepseek-v41-flash*`, `tooling*` y `correo-clasificador` llevan `cooldown_time: 0` y
       # `allowed_fails_policy` (ancla `&resident_never_cools`) y nunca aparcan. Lo que queda
       # a 300 es el default del resto de grupos (Claude, ChatGPT, Alibaba...), que siguen
       # rotando por cooldown. Un residente caido sale de la rotacion por `live_backends`.
@@ -3658,55 +3658,23 @@ data:
       # 2026-07-03: removed bge-*-cpu fallbacks (and the -cpu model_list entries).
       # Embedding+reranker are HA across both GPU nodes via the `bge-pool` label +
       # KEDA scale-to-zero, and the -cpu Services no longer exist (dead fallback).
-      # 20-09-2026: VUELVE `fallbacks`, con UNA entrada y por un motivo que no
-      # existia cuando se retiro. Lo de arriba sigue siendo cierto: `tooling` no
-      # lleva fallback, porque representa al residente del perfil global y tiene
-      # que fallar de forma VISIBLE. Esto es otra cosa — es el NOMBRE DIRECTO del
-      # residente cayendo a su GEMELO EXACTO en la nube: `qwen38-flash-next`
-      # (Spark, TP=2) -> `alibaba-q38-flash` (Qwen3.8-Flash en Alibaba). Mismo
-      # modelo, misma familia de sampling, misma semantica de thinking; lo unico
-      # que cambia es quien pone la GPU. En agosto no habia a donde caer (ver
-      # `project_dgx_storage_cleanup`), y por eso no habia entrada.
+      # 20-09-2026: VUELVE `fallbacks`. `tooling` no lleva entrada: representa al residente del perfil y
+      # tiene que fallar de forma VISIBLE. El fallback NO hereda el `cache_salt` (el sello `refusal:N` es
+      # una extension de NUESTRO vLLM y Alibaba no la conoce), asi que ninguna variante abliterada tiene
+      # arista (DGX-2319).
       #
-      # Dispara en el modo de fallo que el comentario de arriba deja vivo: alias
-      # PUBLICADO pero sin deployment sano (cooldown tras `allowed_fails`, o un
-      # head en CrashLoop como el del 20-09). El Router lanza desde dentro del
-      # try de `async_function_with_fallbacks`, asi que la entrada SI se aplica.
-      #
-      # OJO: el fallback NO hereda el `cache_salt` de la entrada local — el sello
-      # `refusal:N` es una extension de NUESTRO vLLM y Alibaba no la conoce. Una
-      # peticion que caiga aqui sale con el comportamiento base del modelo de
-      # Alibaba. Por eso NO se pone fallback en `-uncensored`: ahi el sello es el
-      # proposito de la ruta y perderlo en silencio seria peor que un error. Ninguna
-      # variante abliterada tiene arista (DGX-2319: fuera tambien la local de DGX-2158).
-      #
-      # 12-10-2026 (DGX-841): la arista tambien cubre `Connection refused` con el
-      # Service del residente SIN endpoints (Sparks ocupados, rollout): el fallo sale
-      # en ~2 s (medido: 500 `Connection error` en 2-5 s) y el Router sigue a
-      # Alibaba. La consumio `synapse` con `qwen38-flash-next` directo hasta el 13-10
-      # (KEY_DIRECT_FALLBACK_MODELS en el hook); desde DGX-874 C1 esa key va sellada con
-      # ese nombre y solo la usan las keys sin sello. `tooling` y `-uncensored` siguen SIN
-      # entrada.
-      #
-      # 13-10-2026 (DGX-874): segunda arista, la de `correo-clasificador`, el mismo
-      # residente con `timeout: 6` y `num_retries: 0` (ver su entrada en el model_list):
-      # la de arriba solo disparaba a los 240 s y el clasificador de Synapse corta a los
-      # 30. Mismo gemelo de destino, misma excepcion de la key `synapse` en el hook.
+      # 13-10-2026 (DGX-874): las aristas del clasificador de correo (`timeout: 6`, `num_retries: 0`):
+      # Synapse corta a los 30 s. La key `synapse` las deja pasar (KEY_DIRECT_FALLBACK_MODELS).
       #
       # INFRA-2040 (25-12-2026, Dani): FUERA la arista de `qwen4-35b` (OWU-165). O contesta el Splash del MacBook o
       # la peticion da error visible: ningun otro modelo contesta en su lugar.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
-      # 12-12-2026 (DGX-2205, Dani): FUERA la arista `qwen38-flash-next -> alibaba-q38-flash`, la primera
-      # de este mapa. Su presupuesto era mas corto que el del propio residente: Alibaba va con `timeout: 60`
-      # (INFRA-1425) y el residente con 600 (DGX-2205), asi que un turno largo que caia aqui moria donde el
-      # local todavia esperaba, y el rebote se cobraba el prefijo entero dos veces. Precedente: `tooling` no
-      # lleva arista a proposito — sin residente utilizable hay que fallar de forma VISIBLE (bloque de arriba).
-      # La otra capa NO se toca: la cadena de capacidad del `pre_call_hook` (valvula de hueco/cola, presupuesto
-      # KV y re-bind con el residente no Ready) sigue pudiendo mover una sesion a Alibaba, pero no es un
-      # fallback de fallo — decide en la admision, antes de gastar prefijo, y la gobierna su interruptor del
-      # panel («Fallback Alibaba» / `instant_reject`). Detalle y motivo en el PR de DGX-2205.
+      # 12-12-2026 (DGX-2205, Dani): FUERA la arista del residente a Alibaba. La cadena de capacidad del
+      # `pre_call_hook` (valvula de hueco/cola, presupuesto KV y re-bind con el residente no Ready) sigue
+      # pudiendo mover una sesion a Alibaba, pero no es un fallback de fallo: decide en la admision, antes
+      # de gastar prefijo, y la gobierna su interruptor del panel («Fallback Alibaba» / `instant_reject`).
       fallbacks:
         # DGX-2264 C9: el clasificador con llm-ds (ver su entrada) cae al gemelo DeepSeek.
         - correo-clasificador-ds: ["alibaba-ds41f1214"]
@@ -3930,10 +3898,6 @@ data:
     # en Qwen, el repetition_penalty 1.08. Una entrada al pool no puede llevar eso
     # porque no sabe quien va a contestar.
     TOOLING_MODE_TARGETS = {
-        # 26-08: el residente llm-tp pasa a Qwen3.8-Flash-Next NVFP4 (TP=2,
-        # k8s-ai-pocharlies#3; entonces SGLang, hoy vLLM). DeepSeek conserva su
-        # entrada del model_list como rollback: el EndpointSlice decide quien
-        # publica.
         # DGX-2254 (15-12-2026, Dani): el perfil llm-ds, DeepSeek-V4.1-Flash en TP=3 sobre los tres Sparks.
         "llm-ds": "deepseek-v41-flash",
         # INFRA-2075: creative sirve el EXL3 de dos Sparks.
@@ -3944,15 +3908,9 @@ data:
     # disponibilidad para servir: durante minutos puede decir `waiting` mientras
     # Qwen sigue Ready, o puede haber cambiado `desired_mode` antes de que DeepSeek
     # termine de cargar. `tooling` debe seguir al que responde, no al que se desea.
-    # El residente llm-tp requiere sus dos ranks (desde el 26-08 es
-    # Qwen3.8-Flash-Next TP=2); el de creative es el EXL3 TP=2 (dgx2+dgx1).
-    # OJO: las keys "deepseek-head"/"deepseek-worker" son HISTORICAS a proposito
-    # — son el contrato de componentes de compute_mode.COMPONENTS del dashboard,
-    # que hoy apunta con esas keys a los deploys qwen38-flash-next-*.
-    # Cada perfil es una tupla de ALTERNATIVAS; basta una con todos sus
-    # componentes Ready. DGX-955h (18-10-2026): llm-tp son dos motores, el TP=2
-    # (dgx1+dgx2) y el TP=1 de dgx3; tras el corte de luz del 18-10 el TP=2 quedo
-    # sin enlace y el TP=1 sano no recibia nada porque aqui solo contaba el par.
+    # El residente de llm-ds requiere sus tres ranks; el de creative es el EXL3 TP=2 (dgx2+dgx1).
+    # Las keys son las de compute_mode.COMPONENTS del dashboard.
+    # Cada perfil es una tupla de ALTERNATIVAS; basta una con todos sus componentes Ready (DGX-955h).
     TOOLING_MODE_COMPONENTS = {
         "llm-ds": ((("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2")),),
         "creative": ((("dgx2", "ds41f-exl3-rank0"), ("dgx1", "ds41f-exl3-rank1")),),
@@ -3997,17 +3955,6 @@ data:
     # 1.5 DeepSeek / 1.0 Qwen3.8, medidas y no intercambiables.
     TOOLING_UNCENSORED_MODE_TARGETS = {
         "creative": "deepseek-v41-flash-exl3-uncensored",
-        # 01-09-2026: vuelve `llm-tp`. Estaba fuera desde el 26-08 porque el
-        # residente era Qwen3.8-Flash-Next SIN port rank-1 y un alias que promete
-        # y no cumple es peor que no tenerlo. Con el anclaje de
-        # k8s-ai-pocharlies@claude/qwen38-flash-next-vllm-rank1-20260901 el port
-        # existe; queda pendiente el build y el lambda=0 bit-exact.
-        #
-        # Mientras el backend no lleve la capa, esto NO sirve censurado: el health
-        # fail-closed responde 200 (el backend esta arriba) y el alias resuelve,
-        # pero sin capa rank-1 el cache_salt no hace nada. Es un alias inerte, no
-        # un alias mentiroso, y la diferencia importa: quien pida el alias recibe
-        # el residente del perfil, que es lo que `tooling-uncensored` siempre fue.
         # DGX-2334 (17-12): el motor de DeepSeek (spark-ds41f) ya honra el sello: GLP 1214 con λ por cache_salt
         # (medido: refusal 58/60 -> 15/60 a λ 0.65). El nombre aparte existe por la puerta de keys
         # (UNCENSORED_GATED_ALIASES va por nombre).
@@ -4039,7 +3986,7 @@ data:
         "correo-clasificador": "correo-clasificador-ds",
     }
     # DGX-2264 C9 (16-12-2026, Dani): el clasificador de correo de Synapse sigue al perfil igual que local-flash. Con
-    # llm-tp (y en frio) se queda en su nombre; con llm-ds y creative, sus entradas `-ds` y `-exl3`.
+    # llm-ds (y en frio) va a su entrada `-ds`; con creative, a la `-exl3`.
     CORREO_CLASIFICADOR_MODE_TARGETS = {"llm-ds": "correo-clasificador-ds",
                                         "creative": "correo-clasificador-exl3"}
     # Nombre pedido -> su destino por perfil. Lo que reescribe el pre-call antes de cualquier puerta.
@@ -4315,8 +4262,8 @@ data:
 
         Hoy el mapa `router_settings.fallbacks` ya va por nombre de grupo EXACTO
         (`item.keys()[0] == model_group`, leido en el Router de v1.100.0), asi que
-        `qwen38-flash-next-uncensored` no cae a ninguna parte: la entrada existe
-        solo para `qwen38-flash-next`. Esto es el SEGURO, no la puerta: cubre el
+        ningun grupo abliterado cae a ninguna parte.
+        Esto es el SEGURO, no la puerta: cubre el
         dia que alguien anada una entrada para el grupo abliterado, o un
         `default_fallbacks` con "*", que se aplica a TODOS los grupos sin preguntar.
 
@@ -5224,11 +5171,9 @@ data:
     # LOS RUNTIMES NO COMPARTEN EL VALOR DE ENCENDIDO. Ese es el motivo de que esto
     # sea una LISTA y no el escalar unico que habia antes:
     #
-    #   qwen38-flash-next       on=1.0  La ablacion de orcarouter, proyeccion
-    #                                   canonica lambda=1, rechazo medido
-    #                                   64-100% -> 0-3,3%.
+    # Hoy el registro por defecto esta vacio (solo entra por LITELLM_REFUSAL_RUNTIMES).
     #   (qwen38-27b-nvfp4 llevaba on=1.0 — reproducia el perfil POR CAPA del
-    #    checkpoint Ektome horneado, el MISMO numero que flash-next y NO la misma
+    #    checkpoint Ektome horneado, el MISMO numero que qwen38-flash-next y NO la misma
     #    escala: dos direcciones distintas sobre dos bases distintas, coinciden
     #    por casualidad. Fuera 26-09 junto con su alias del model_list.)
     #   (deepseek-v4-flash-0731 llevaba on=1.5 — lambda=1 aun rechazaba 5-7/10.
@@ -5462,7 +5407,7 @@ data:
         # pruebas. El trafico real usa alias.
         #
         # Y por eso NO vale una lista fija de nombres: `tooling`/`dense` cambian de
-        # head con el perfil de computo (llm-tp -> Qwen3.8, llm-ds y creative -> DeepSeek).
+        # head con el perfil de computo (llm-ds -> DeepSeek, creative -> DeepSeek EXL3).
         # Sellar por lista seria mentir sobre que modelo contesto en cuanto el
         # arbitro conmuta. Se resuelve por el api_base vivo del router.
         # DGX-852: si el alias lo sirven dos motores y el cliente no manda
@@ -6962,16 +6907,6 @@ data:
         # sampling del cliente a recibir temperature 1.0 / top_p 0.95 y a perder
         # top_k/min_p/penalties. Con salida estructurada se sigue respetando lo
         # que mande el cliente. Es el mismo trato que ya tenia `tooling`.
-        # 26-08: mismo arrastre por THINKING_TIERS para el residente nuevo
-        # (test_los_tres_tiers_son_swappable exige tier ⊆ swappable).
-        # 21-09 (OWU-50): los cuatro perfiles de chat entran ARRASTRADOS por su
-        # entrada en THINKING_TIERS, igual que `deepseek-v4-flash-0731` y
-        # `qwen38-flash-next` antes que ellos — no es una eleccion de sampling, es
-        # el precio de tener tier: fuera de aqui `_apply_family_sampling` sale antes
-        # de tiempo y el alias se queda con el sampling que pida el cliente.
-        # Consecuencia que hay que tener presente, la misma que ya documenta
-        # `tooling`: estos cuatro reciben temperature 1.0 / top_p 0.95 de la familia
-        # y pierden top_k/min_p/penalties. Con salida estructurada manda el cliente.
     })
 
     # ── Nivel de pensamiento por ALIAS (2026-08-10) ─────────────────────────────
@@ -7016,17 +6951,7 @@ data:
         #
         # `deepseek-v4-flash-0731-uncensored` NO entra: esta en ABLITERATED y
         # test_the_abliterated_aliases_are_not_router_selectable lo prohibe.
-        # 26-08: el nombre directo del residente llm-tp nuevo, con el mismo
-        # trato que el de DeepSeek y por el mismo motivo del 25-08: fuera de
-        # esta tabla el default seria el del SERVIDOR, y el chat template de
-        # Qwen3.8-Flash-Next arranca con thinking ON.
-        # 05-09-2026 (SC-203): "off" -> "low". Mismo cambio que `tooling` — hoy
-        # son el MISMO residente (el service `tooling` apunta al head de
-        # qwen38-flash-next), y el default efectivo que pide el owner es `low`.
-        # Sin esta linea el default seria el del servidor, que segun la model
-        # card es el xhigh de fabrica: pensar al maximo sin que nadie lo pida.
-        # DGX-2066 (04-12): los dos nombres de Qwen4, con el mismo default que su hermano de
-        # qwen38. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
+        # DGX-2066 (04-12): los dos nombres de Qwen4 con `low`. Fuera de esta tabla el tier es None, `_apply_thinking_tier` hace return y manda el default
         # del SERVIDOR: el motor de dgx3 arranca con --reasoning-effort high, o sea el alias «rapido» se pasaría el
         # presupuesto pensando (es exactamente el fallo que cazó el 25-08 con DeepSeek). Con `low` el censurado
         # y el abliterado piensan igual.
@@ -7037,32 +6962,8 @@ data:
         # `tooling-uncensored` no entra aqui: la ablacion es una capacidad
         # solicitada de forma explicita, no un nivel de pensamiento.
         #
-        # 21-09-2026 (OWU-50): los perfiles de chat SI entran, y hay que decir por
-        # que esto no contradice la linea de arriba. Arriba se excluye un NOMBRE DE
-        # CAPACIDAD (`tooling-uncensored`): ponerlo en la tabla daria a entender que
-        # abliter es un nivel de pensamiento, y no lo es. Aqui se declaran
-        # combinaciones elegidas a proposito de capacidad + nivel, y el nivel es
-        # justo lo que esta tabla pone.
-        # 22-09-2026: `qwen38-flash-next-uncensored` ENTRA con `low`. Estaba fuera,
-        # y no era inocuo: sin entrada el tier es None y manda el default del
-        # servidor (xhigh) — el "mudo" de content vacio y finish=length. Con `low`
-        # el nombre que dice "pensando" piensa en el mismo nivel que su hermano
-        # censurado, y los dos `-think` (low explicito) dejan de tener razon de
-        # ser: se retiran y su trafico va al puente de model_group_alias.
-        #
-        # Y no es opcional. Un alias fuera de esta tabla devuelve tier=None,
-        # `_apply_thinking_tier` hace return sin tocar nada y manda el default del
-        # SERVIDOR — que en el chat template de Qwen3.8-Flash-Next es
-        # `reasoning_effort|default('xhigh')`, o sea pensar al maximo sin que nadie
-        # lo pida (medido 31-08: 17658 chars de razonamiento, content VACIO,
-        # finish=length). Un `qwen38-off` sin entrada no seria "sin pensar": seria
-        # "piensa mas que ninguno". Es el mismo fallo que se documento el 25-08 con
-        # el nombre directo de DeepSeek.
-        #
-        # Consecuencia para la ruta abliterada, que queda dicha en voz alta:
-        # `tooling-uncensored` sigue SIN entrada, asi que hoy piensa en xhigh por
-        # defecto. No se le pone nivel aqui porque OpenClaw lo usa tal cual y
-        # cambiarle el default es otra decision.
+        # Un alias fuera de esta tabla manda el default del SERVIDOR. `tooling-uncensored` sigue SIN
+        # entrada: OpenClaw lo usa tal cual y cambiarle el default es otra decision.
     }
     # `/effort` de OpenClaw, que viaja como `reasoning_effort` de primer nivel.
     #
@@ -9287,8 +9188,8 @@ data:
                 and not session_rerouted
                 and _served_by_local_vllm(model)
             ):
-                # El residente por su NOMBRE DIRECTO (claude-x86, opencode,
-                # hermes piden `qwen38-flash-next`) no esta en LOCAL_VLLM_ALIASES
+                # El residente por su NOMBRE DIRECTO (`deepseek-v41-flash`)
+                # no esta en LOCAL_VLLM_ALIASES
                 # a proposito: esa lista tambien arma la admision de compute-mode,
                 # que responde 503 en el pre-call y le quitaria su fallback a
                 # Alibaba. Aqui solo se pide el uso continuo -- sin el, el panel no
@@ -9844,7 +9745,7 @@ data:
     # NO ES UN SEGUNDO CALLBACK (veredicto del arquitecto, mandato 2): este módulo
     # lo IMPORTA litellm_strip_params.py y lo llama desde su async_pre_call_hook,
     # justo después de la RED FINAL de visión y antes del sampling por familia. Ahí
-    # data["model"] ya está resuelto (tooling/qwen38-off -> qwen38-flash-next), los
+    # data["model"] ya está resuelto (tooling/qwen38-off -> deepseek-v41-flash), los
     # gates uncensored/openrouter ya pasaron, y el rewrite —si lo hay— llega ANTES
     # del sello, del template strict-system, de la admisión compute-mode y del
     # tracker de peticiones activas, que ven todos el modelo final.
@@ -10005,11 +9906,9 @@ data:
 
     RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "deepseek-v41-flash")
     OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-ds41f1214")
-    # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
-    # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
-    # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
-    # re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
-    # (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
+    # DGX-2254 (15-12-2026, Dani): cada residente local desborda al gemelo de Alibaba DE SU MODELO; el de DeepSeek
+    # es el mismo snapshot 1214 en el Token Plan. Plan, sticky, re-bind y, desde DGX-2264 C10, la válvula de
+    # capacidad y el presupuesto KV (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
     RESIDENT_TWINS = {
         RESIDENT_MODEL: OVERFLOW_MODEL,
         "deepseek-v41-flash": "alibaba-ds41f1214",
@@ -10256,8 +10155,7 @@ data:
             or f"{RESIDENT_MODEL},{RESIDENT_MODEL}-uncensored"
         ).split(",") if n.strip()
     )
-    # Lista separada por comas: desde DGX-852 el residente son DOS vLLM (TP=2 y
-    # TP=1) con metricas propias, y la valvula decide sobre el POOL. Un URL que no
+    # Lista separada por comas (DGX-852): la válvula decide sobre el POOL. Un URL que no
     # contesta se salta (fail-open como hoy); la capacidad suma solo los que
     # contestan, o sea que se APRIETA cuando un backend deja de publicar /metrics,
     # que es la direccion segura: a un motor que no dice nada no le mandas contexto
@@ -10290,8 +10188,8 @@ data:
     VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "12"))
     # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
     # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
-    # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-ds: el de arriba, por env.
-    # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
+    # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes).
+    # llm-ds (los valores de arriba, por env): el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
     # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
     # el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
     # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
@@ -12812,10 +12710,8 @@ data:
 
     # ── Afinidad por BACKEND del residente (14-10-2026, DGX-852) ─────────────────
     #
-    # Desde el 2+1 el residente son DOS vLLM que sirven el MISMO modelo: TP=2
-    # (`qwen38-flash-next`, ~3,2M de tokens KV y 16 secuencias) y TP=1
-    # (`qwen38-flash-next-tp1`, ~1,0M y 8). Sus cachés de prefijo NO se comparten:
-    # si los turnos de una conversacion alternan entre los dos, cada salto
+    # Cuando un residente lo sirven varios motores, sus cachés de prefijo NO se comparten:
+    # si los turnos de una conversacion alternan entre ellos, cada salto
     # re-prefría el contexto entero (25-30 s medidos a 64K). Criterio de Dani: UN
     # solo pool, cada conversacion clavada a UN backend, y las nuevas repartidas por
     # capacidad.
@@ -13818,10 +13714,9 @@ data:
 
     # Servicios de vLLM cuyo nombre NO empieza por `vllm-` (el regex de abajo no
     # los ve) -> el id de su tarjeta en el panel (srv.id de /api/activity). Sin
-    # esto el residente llm-tp salia con server_id null: sus peticiones no caian
-    # en su tarjeta y el panel no podia cruzarlas con la cola de su motor.
+    # esto un residente sale con server_id null: sus peticiones no caen
+    # en su tarjeta y el panel no puede cruzarlas con la cola de su motor.
     SERVER_BY_SERVICE = {
-        # DGX-906: el TP=1 de dgx3 del 2+1; sin el, sus peticiones salian «not attributed».
         # DGX-2264: el TP=3 de DeepSeek (llm-ds) recibe por su rango 0; sin esto, en vuelo salía «LiteLLM · sin servidor».
         "deepseek-v41-flash": "ds41f-tp3-rank0",
         "deepseek-v41-flash-exl3": "ds41f-exl3-rank0",
@@ -16587,7 +16482,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-707b1f9cef53
+        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17642,7 +17537,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-707b1f9cef53
+        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -17960,7 +17855,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-707b1f9cef53
+        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18553,7 +18448,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-707b1f9cef53
+        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

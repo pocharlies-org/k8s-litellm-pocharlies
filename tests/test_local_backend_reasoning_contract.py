@@ -15,7 +15,6 @@ borro del repo — llevaba muerto desde el 18-08 —, asi que la unica fuente es
 import ast
 from pathlib import Path
 
-import pytest
 import yaml
 
 
@@ -91,14 +90,6 @@ def test_ningun_alias_local_anuncia_un_effort_que_el_hook_descarta():
     for alias, efforts in locales:
         sobran = set(efforts) - honrados
         assert not sobran, f"{alias} anuncia {sorted(sobran)}, que el hook descarta"
-
-
-def _llm_tp_backend() -> dict:
-    config = yaml.safe_load(_configmap_value("model_list:"))
-    for entry in config["model_list"]:
-        if entry["model_name"] == "qwen4-35b":
-            return entry.get("model_info") or {}
-    raise AssertionError("no encuentro qwen4-35b en el model_list")
 
 
 def test_la_ruta_abliterada_del_residente_tambien_publica_low():

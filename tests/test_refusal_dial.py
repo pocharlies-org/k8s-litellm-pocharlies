@@ -50,14 +50,10 @@ sys.modules.setdefault("litellm", types.ModuleType("litellm"))
 sys.modules.setdefault("litellm.proxy", types.ModuleType("litellm.proxy"))
 sys.modules["litellm.proxy.proxy_server"] = proxy_server
 
-# El registro REAL de produccion tiene dos runtimes desde DGX-852, los dos del
-# MISMO modelo y con la misma lambda (1.0). El mecanismo es N-runtime, y sus
+# El registro por defecto esta vacio. El mecanismo es N-runtime, y sus
 # invariantes --que cada uno sella SU lambda, con su cache y su TTL, sin
 # contaminar al otro-- necesitan dos con lambdas distintas para poder fallar.
-# Se inyectan por el override de entorno, que es la via soportada. El registro
-# de verdad se fija aparte, en
-# `test_el_registro_real_de_produccion_es_el_backend_con_capa`, que lee
-# REFUSAL_RUNTIMES_DEFAULT sin override.
+# Se inyectan por el override de entorno, que es la via soportada.
 SYNTH = [
     {"key": "qwen38-27b-nvfp4",
      "label": "Qwen3.8-27B NVFP4 (dense)",

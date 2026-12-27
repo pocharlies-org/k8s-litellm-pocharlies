@@ -3,7 +3,7 @@
 # NO ES UN SEGUNDO CALLBACK (veredicto del arquitecto, mandato 2): este módulo
 # lo IMPORTA litellm_strip_params.py y lo llama desde su async_pre_call_hook,
 # justo después de la RED FINAL de visión y antes del sampling por familia. Ahí
-# data["model"] ya está resuelto (tooling/qwen38-off -> qwen38-flash-next), los
+# data["model"] ya está resuelto (tooling/qwen38-off -> deepseek-v41-flash), los
 # gates uncensored/openrouter ya pasaron, y el rewrite —si lo hay— llega ANTES
 # del sello, del template strict-system, de la admisión compute-mode y del
 # tracker de peticiones activas, que ven todos el modelo final.
@@ -164,11 +164,9 @@ _extend_anthropic_beta_allowlist()
 
 RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "deepseek-v41-flash")
 OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-ds41f1214")
-# DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
-# qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
-# siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
-# re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
-# (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
+# DGX-2254 (15-12-2026, Dani): cada residente local desborda al gemelo de Alibaba DE SU MODELO; el de DeepSeek
+# es el mismo snapshot 1214 en el Token Plan. Plan, sticky, re-bind y, desde DGX-2264 C10, la válvula de
+# capacidad y el presupuesto KV (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
@@ -415,8 +413,7 @@ RESIDENT_FAMILY = frozenset(
         or f"{RESIDENT_MODEL},{RESIDENT_MODEL}-uncensored"
     ).split(",") if n.strip()
 )
-# Lista separada por comas: desde DGX-852 el residente son DOS vLLM (TP=2 y
-# TP=1) con metricas propias, y la valvula decide sobre el POOL. Un URL que no
+# Lista separada por comas (DGX-852): la válvula decide sobre el POOL. Un URL que no
 # contesta se salta (fail-open como hoy); la capacidad suma solo los que
 # contestan, o sea que se APRIETA cuando un backend deja de publicar /metrics,
 # que es la direccion segura: a un motor que no dice nada no le mandas contexto
@@ -449,8 +446,8 @@ def _parse_slots(raw):
 VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "12"))
 # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
 # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
-# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-ds: el de arriba, por env.
-# llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
+# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes).
+# llm-ds (los valores de arriba, por env): el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
 # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
 # el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
 # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
@@ -2971,10 +2968,8 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
 
 # ── Afinidad por BACKEND del residente (14-10-2026, DGX-852) ─────────────────
 #
-# Desde el 2+1 el residente son DOS vLLM que sirven el MISMO modelo: TP=2
-# (`qwen38-flash-next`, ~3,2M de tokens KV y 16 secuencias) y TP=1
-# (`qwen38-flash-next-tp1`, ~1,0M y 8). Sus cachés de prefijo NO se comparten:
-# si los turnos de una conversacion alternan entre los dos, cada salto
+# Cuando un residente lo sirven varios motores, sus cachés de prefijo NO se comparten:
+# si los turnos de una conversacion alternan entre ellos, cada salto
 # re-prefría el contexto entero (25-30 s medidos a 64K). Criterio de Dani: UN
 # solo pool, cada conversacion clavada a UN backend, y las nuevas repartidas por
 # capacidad.

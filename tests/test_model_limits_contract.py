@@ -33,7 +33,6 @@ MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 
 # La ventana que sirve de verdad cada checkpoint. Si alguien cambia un
 # --max-model-len, este numero y el del model_list tienen que moverse juntos.
-QWEN38_FLASH_NEXT = "qwen38-flash-next"
 
 
 @pytest.fixture(scope="module")

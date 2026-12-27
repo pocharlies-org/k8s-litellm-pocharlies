@@ -89,8 +89,6 @@ def test_hook_checks_mode_before_tracking_a_new_local_request():
     assert "httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS)" in source
     assert "COMPUTE_MODE_RETRY_AFTER_SECONDS" in source
     assert "_compute_mode_allows_local(state, model)" in source
-    assert '"deepseek-worker"' in source
-    assert '"deepseek-head"' in source
     assert '"ds41f-exl3-rank0"' in source
     assert '"ds41f-exl3-rank1"' in source
     assert 'status_code=503' in source
