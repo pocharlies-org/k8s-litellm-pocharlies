@@ -54,10 +54,15 @@ def _install_modules():
     return yaml.safe_load(cm["data"]["config.yaml"])
 
 
+def _con_cuentas(m):
+    """Grupos repartidos por cuenta; el video (`alibaba-happywan`) va con una sola y sin `-kN`."""
+    return str(m["model_name"]).startswith("alibaba-") and m["model_info"].get("mode") != "video_generation"
+
+
 def _alibaba_model_list(config):
     out = []
     for m in config["model_list"]:
-        if not str(m["model_name"]).startswith("alibaba-"):
+        if not _con_cuentas(m):
             continue
         m = json.loads(json.dumps(m))
         params = m["litellm_params"]
@@ -191,14 +196,12 @@ def phase_check():
     # Los grupos esperados, leidos del manifiesto: con el literal (12) este contrato
     # se caia solo por anadir un alias nuevo, que es justo lo que no tenia que hacer.
     model_list = yaml.safe_load(_configmap()["data"]["config.yaml"])["model_list"]
-    esperado = {m["model_name"] for m in model_list
-                if str(m["model_name"]).startswith("alibaba-")}
+    esperado = {m["model_name"] for m in model_list if _con_cuentas(m)}
     assert groups == esperado, f"grupos observados {sorted(groups ^ esperado)}"
     assert len(pods) >= 2
     # Una cuenta por sufijo `-kN` declarado en el manifiesto (hoy k1 y k2; la
     # tercera se retiro, INFRA-2207): reparto parejo, 0,2 deja margen al hash.
-    cuentas = {str(m["model_info"]["id"]).rpartition("-")[2] for m in model_list
-               if str(m["model_name"]).startswith("alibaba-")}
+    cuentas = {str(m["model_info"]["id"]).rpartition("-")[2] for m in model_list if _con_cuentas(m)}
     assert len(accounts) == len(cuentas), f"cuentas observadas {sorted(accounts)} de {sorted(cuentas)}"
     assert min(accounts.values()) > 0.2 * len(by_session)
 
