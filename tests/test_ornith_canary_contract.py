@@ -95,4 +95,4 @@ def test_los_alias_de_capacidad_siguen_teniendo_dueno():
             "Service de pool, no a un checkpoint concreto"
         )
     # Y el residente llm-tp vivo sigue publicando su nombre directo.
-    assert "qwen38-flash-next" in entradas
+    assert "deepseek-v41-flash" in entradas

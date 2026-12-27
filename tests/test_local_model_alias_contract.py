@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
-ABSTRACT = {"local-flash", "local-flash-uncensored"}
+ABSTRACT = {"local-flash", "local-flash-uncensored", "correo-clasificador"}
 
 
 def _configmap():
@@ -108,20 +108,20 @@ EXL3 = (("dgx2", "ds41f-exl3-rank0"), ("dgx1", "ds41f-exl3-rank1"))
     ({"desired_mode": "creative", "effective_mode": "creative", "components": _ready(*EXL3)},
      "deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"),
     ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": _ready(*QWEN)},
-     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+     "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
     ({"desired_mode": "llm-ds", "effective_mode": "llm-ds", "components": _ready(*DS)},
      "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
     # cambiando a llm-ds con el qwen38 aun Ready: sigue en el qwen38 mientras sirva
     ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": _ready(*QWEN)},
-     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+     "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
     # hueco del cambio (nadie Ready): el que pide el arbitro, para que el desborde vaya a SU gemelo
     ({"desired_mode": "llm-ds", "effective_mode": "llm-tp", "components": {}},
      "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
     # ventana abierta a mano (DGX-2240): DeepSeek Ready pero el arbitro sigue en llm-tp; los bots no se mueven
     ({"desired_mode": "llm-tp", "effective_mode": "llm-tp", "phase": "sync-paused", "components": _ready(*DS)},
-     "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+     "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
     # sin lectura del arbitro: el destino en frio, pareja del router
-    (None, "qwen38-flash-next", "qwen38-flash-next-uncensored"),
+    (None, "deepseek-v41-flash", "deepseek-v41-flash-uncensored"),
 ])
 def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
     ns = _hook_pure(state)
@@ -129,11 +129,11 @@ def test_el_destino_sigue_al_perfil(state, censurado, abliterado):
     assert asyncio.run(ns["_local_model_target"]("local-flash-uncensored")) == abliterado
     # DGX-2264 C9: el clasificador de correo va donde va local-flash.
     clasificador = {"deepseek-v41-flash": "correo-clasificador-ds",
-                    "deepseek-v41-flash-exl3": "correo-clasificador-exl3"}.get(censurado, "correo-clasificador")
+                    "deepseek-v41-flash-exl3": "correo-clasificador-exl3"}.get(censurado, "correo-clasificador-ds")
     assert asyncio.run(ns["_local_model_target"]("correo-clasificador")) == clasificador
 
 
-@pytest.mark.parametrize("pedido, destino", [(1, "deepseek-v41-flash-exl3"), (0, "qwen38-flash-next")])
+@pytest.mark.parametrize("pedido, destino", [(1, "deepseek-v41-flash-exl3"), (0, "deepseek-v41-flash")])
 def test_el_llm_tp_con_el_exl3_pedido_es_creative(pedido, destino):
     componentes = _ready(*EXL3, *QWEN) if not pedido else _ready(*EXL3)
     for c in componentes["dgx2"]:
@@ -190,10 +190,10 @@ def _count_target(state, monkeypatch):
 @pytest.mark.parametrize("state, pedido, rutado", [
     (LLM_DS, "local-flash", "deepseek-v41-flash"),
     (LLM_DS, "local-flash-uncensored", "deepseek-v41-flash-uncensored"),
-    (LLM_TP, "local-flash", "qwen38-flash-next"),
-    (LLM_TP, "local-flash-uncensored", "qwen38-flash-next-uncensored"),
+    (LLM_TP, "local-flash", "deepseek-v41-flash"),
+    (LLM_TP, "local-flash-uncensored", "deepseek-v41-flash-uncensored"),
     (LLM_DS, "correo-clasificador", "correo-clasificador-ds"),
-    (LLM_TP, "correo-clasificador", "correo-clasificador"),
+    (LLM_TP, "correo-clasificador", "correo-clasificador-ds"),
     (LLM_DS, "deepseek-v41-flash", None),
     (LLM_DS, "claude-haiku-5-5", None),
 ])

@@ -1,7 +1,7 @@
 """SKIRM-183 (C2.2): las facturas de clientes de Skirmbooks no salen a la nube.
 
 El OCR de facturas pide `tooling` con la clave virtual `skirmbooks-ui`. Sin sello, con
-los residentes caídos `tooling` degradaba a `alibaba-q38-flash` (`TOOLING_FALLBACKS`) y
+los residentes caídos `tooling` degradaba a `alibaba-ds41f1214` (`TOOLING_FALLBACKS`) y
 el texto de una factura de cliente viajaba a un tercero de pago. La decisión de SKIRM-177
 (P2) es que esa clave esté en `NO_FALLBACK_KEY_ALIASES`: sin residente la llamada falla a
 la vista (el workflow pasa la factura a `cancelled` con motivo «OCR cancelado») y el
@@ -18,14 +18,14 @@ Se carga el hook REAL del manifiesto y se ejecutan solo sus funciones puras, igu
 """
 import pytest
 
-from test_aurora_fallback_policy_contract import READY_TP, _policy, hook  # noqa: F401
+from test_aurora_fallback_policy_contract import READY_DS, _policy, hook  # noqa: F401
 from test_session_routing_contract import _cfg  # noqa: F401
 from test_session_routing_contract import configmap, docs, router_mod, router_src  # noqa: F401
 from test_synapse_resident_fallback_contract import _cadena  # noqa: F401
 
 ALIAS = "skirmbooks-ui"
 PEDIDO = "tooling"  # LITELLM_OCR_MODEL del despliegue de Skirmbooks
-NUBE = "alibaba-q38-flash"
+NUBE = "alibaba-ds41f1214"
 
 
 def test_la_clave_de_skirmbooks_esta_sellada(hook):  # noqa: F811
@@ -46,7 +46,7 @@ def test_el_body_del_cliente_no_deshace_el_sellado(hook):  # noqa: F811
 def test_sin_residente_tooling_no_degrada_a_alibaba(hook):  # noqa: F811
     """C2.2: residente caído con Alibaba vivo = fallo visible, nunca el gemelo de la nube.
 
-    Es la ruta que llevaba el OCR de una factura a `alibaba-q38-flash` (TOOLING_FALLBACKS).
+    Es la ruta que llevaba el OCR de una factura a `alibaba-ds41f1214` (TOOLING_FALLBACKS).
     El `disable_fallbacks` es el que estampa la política de la clave, no uno puesto a mano:
     si la clave deja de estar sellada, este test cae con ella.
     """
@@ -54,7 +54,7 @@ def test_sin_residente_tooling_no_degrada_a_alibaba(hook):  # noqa: F811
     solo_nube_viva = lambda alias: alias == NUBE
 
     assert hook._tooling_route_for_state(
-        READY_TP, solo_nube_viva, disable_fallbacks=disabled
+        READY_DS, solo_nube_viva, disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 

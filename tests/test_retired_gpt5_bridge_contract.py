@@ -80,5 +80,5 @@ def test_watchdog_uses_tooling():
     ancla que debe quedar en el YAML es el residente que sondea L1/L2, y los
     alias retirados siguen sin poder volver."""
     text = (ROOT / "k8s" / "litellm-watchdog-cron.yaml").read_text()
-    assert json.dumps("qwen38-flash-next") in text
+    assert json.dumps("deepseek-v41-flash") in text
     assert all(json.dumps(name) not in text for name in RETIRED)

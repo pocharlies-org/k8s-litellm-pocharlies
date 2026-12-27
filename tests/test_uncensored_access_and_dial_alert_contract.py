@@ -135,8 +135,7 @@ def test_the_watchdog_reads_the_global_dial():
     # que el watchdog hubiera cambiado (fue justo como este test se quedo viejo).
     bloque = src[src.index("DIALES = {"):src.index("dial_alto = []")]
     # 26-09: `qwen38-27b` sale con el perfil `creative` (lapida en el cron).
-    for nombre in ("qwen38-flash-next",
-                   "deepseek-v4-flash-0731"):
+    for nombre in ("deepseek-v4-flash-0731",):
         assert '"%s"' % nombre in bloque, nombre
 
 
@@ -178,7 +177,7 @@ def test_las_cuatro_superficies_del_owner_pueden_pedir_la_abliterada(hook):
     """OWU-50: los cuatro perfiles de chat tienen que estar operativos en Open
     WebUI, Claude Code CLI, Hermes y Synapse.
 
-    El picker puede ofrecer `qwen38-flash-next-uncensored` y aun asi devolver 403: la puerta de
+    El picker puede ofrecer `deepseek-v41-flash-uncensored` y aun asi devolver 403: la puerta de
     keys corre ANTES que la del hook, asi que cada key que ofrece los perfiles
     tiene que estar en la allowlist. Se comprueba por alias, que es lo que lee el
     gate, y con el nombre del perfil (no el del residente): si manana se renombra
@@ -188,7 +187,7 @@ def test_las_cuatro_superficies_del_owner_pueden_pedir_la_abliterada(hook):
     # promete lo mismo que el de hermes: fuera de la lista, la fila mentiria 403.
     for alias in ("open-webui-v3", "claude-atlantic-compania", "hermes", "hermes-batch", "synapse"):
         assert alias in hook.UNCENSORED_ALLOWED_KEY_ALIASES, alias
-        for perfil in ("tooling-uncensored", "qwen38-flash-next-uncensored"):
+        for perfil in ("tooling-uncensored", "deepseek-v41-flash-uncensored"):
             denied, _ = hook._uncensored_access_denied(perfil, alias)
             assert denied is False, f"{alias} no puede pedir {perfil}"
 
@@ -196,5 +195,5 @@ def test_las_cuatro_superficies_del_owner_pueden_pedir_la_abliterada(hook):
 def test_una_key_que_no_esta_en_la_lista_si_sigue_rechazando(hook):
     """Que abrir dos keys no convierta esto en un no-control."""
     assert "benchmark" not in hook.UNCENSORED_ALLOWED_KEY_ALIASES
-    denied, _ = hook._uncensored_access_denied("qwen38-flash-next-uncensored", "benchmark")
+    denied, _ = hook._uncensored_access_denied("deepseek-v41-flash-uncensored", "benchmark")
     assert denied is True

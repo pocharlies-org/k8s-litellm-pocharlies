@@ -162,8 +162,8 @@ except Exception as _exc:
     log.warning("session_router: no se pudo enganchar el reload de betas (%s)", _exc)
 _extend_anthropic_beta_allowlist()
 
-RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "qwen38-flash-next")
-OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-flash")
+RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "deepseek-v41-flash")
+OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-ds41f1214")
 # DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
 # qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
 # siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
@@ -424,29 +424,19 @@ RESIDENT_FAMILY = frozenset(
 VLLM_METRICS_URLS = tuple(
     u.strip() for u in os.environ.get(
         "SESSION_ROUTER_VLLM_METRICS_URL",
-        "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,"
-        "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics",
+        "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",
     ).split(",") if u.strip()
 )
-VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", RESIDENT_MODEL)
+VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", "deepseek-v4.1-flash")
 WAIT_TOLERANCE_SECONDS = float(os.environ.get("SESSION_ROUTER_WAIT_TOLERANCE_S", "5"))
 VLLM_POLL_SECONDS = 1.0
 VLLM_POLL_TIMEOUT_SECONDS = 0.8
 # Sin lectura buena en este tiempo el dato no vale: la válvula de cola no actúa.
 VLLM_STALE_SECONDS = 5.0
 _vllm_queue = {"waiting": None, "running": None, "since": None, "read_at": None}
-# DGX-897 (14-10-2026, Dani): el desborde a Alibaba salta a la SUMA del tope de los
-# servidores que contestan su /metrics, en el MISMO orden que
-# SESSION_ROUTER_VLLM_METRICS_URL (TP=2, TP=1). Cada tope es el `--max-num-seqs` de
-# su vLLM. El `local_slots` del panel queda como techo global (manda el menor) y,
-# sin ninguna lectura fresca (sondeo caido), manda solo el panel, como antes.
-# DGX-955h (18-10-2026, Dani): 16,8 -> 8,5 con los `--max-num-seqs` nuevos
-# (k8s-ai-pocharlies#197): el desborde salta a 13, la capacidad REAL del residente;
-# con el 24 viejo se admitían 11 peticiones más de las que cabían y encolaban dentro
-# del motor (lento sin desbordar).
-# DGX-1291 (25-10-2026, Dani): 8,5 -> 10,5 con el TP=2 a 10 secuencias a prueba con
-# auditoría a 24 h (k8s-ai-pocharlies#217); el desborde salta a 15 y `local_slots` del
-# panel con él — manda el menor, así que con el 13 viejo las 3 plazas nuevas no se usan.
+# DGX-897 (14-10-2026, Dani): el desborde a Alibaba salta a la SUMA del tope de los servidores que contestan su
+# /metrics, en el MISMO orden que SESSION_ROUTER_VLLM_METRICS_URL. Cada tope es el `--max-num-seqs` de su motor.
+# El `local_slots` del panel queda como techo global (manda el menor) y, sin ninguna lectura fresca, manda solo él.
 
 
 def _parse_slots(raw):
@@ -456,24 +446,22 @@ def _parse_slots(raw):
         return ()
 
 
-VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "12"))
 # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
 # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
-# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
+# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-ds: el de arriba, por env.
 # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
 # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
 # el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
 # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
 VALVE_PROFILES = {
-    "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
-    "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
-               ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+    "llm-ds": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
     # (el presupuesto KV queda apagado); model_name vacío = todas las series.
     "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
                  ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
 }
-_valve_profile = {"name": "llm-tp"}
+_valve_profile = {"name": "llm-ds"}
 
 
 def use_valve_profile(state):

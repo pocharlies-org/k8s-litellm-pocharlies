@@ -107,7 +107,7 @@ def test_el_perfil_se_elige_por_el_alias_RESUELTO_no_por_el_que_pidio_el_cliente
     residente. Se usa un nombre inexistente como sonda porque el sintoma es
     exactamente ese: alias no reconocido -> sin perfil.
     """
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
 
     # 01-09-2026: el discriminador ya no puede ser `temperature`. Con DeepSeek
     # retirado la familia de la sonda es `qwen`, cuyo perfil la pone en 0.7 -- el mismo
@@ -128,7 +128,7 @@ def test_un_alias_que_nombra_un_modelo_concreto_no_se_toca(hook):
     """`deepseek-v4-flash-opencode` y compania ya llevan su sampling en el
     model_list: quien los pide sabe con que habla y no se le pisa."""
     _install_fake_litellm({
-        "deepseek-v4-flash-opencode": _dep("openai/qwen38-flash-next")})
+        "deepseek-v4-flash-opencode": _dep("openai/qwen3.8-flash")})
     data = {"model": "deepseek-v4-flash-opencode", "temperature": 0.2}
     hook._apply_family_sampling(data)
     assert data["temperature"] == 0.2
@@ -163,7 +163,7 @@ def _structured(**extra):
 def test_estructurada_respeta_la_temperatura_del_cliente(hook):
     """El esquema fija la FORMA, no los VALORES: a temperatura 1.0 los numeros
     bailan, y quien pide un esquema quiere un dato. Si mando 0, se respeta."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = _structured(temperature=0)
     hook._apply_family_sampling(data)
     assert data["temperature"] == 0, "el perfil de familia no debe subirla a 1.0"
@@ -178,7 +178,7 @@ def test_estructurada_respeta_el_sampling_del_cliente(hook):
     -- y es lo que se fija aqui -- es que con salida estructurada el perfil NO
     pisa lo que mande el cliente.
     """
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = _structured(temperature=0, presence_penalty=1.5, top_k=20)
     hook._apply_family_sampling(data)
     assert data["temperature"] == 0, "con esquema no se pisa la temperatura"
@@ -188,7 +188,7 @@ def test_estructurada_respeta_el_sampling_del_cliente(hook):
 def test_sin_esquema_el_perfil_de_familia_manda_como_siempre(hook):
     """La ruta normal no cambia: sin `response_format` se sigue aplicando el
     sampling agentico que recomienda el model card, y no se toca el pensamiento."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = {"model": "tooling", "temperature": 0}
     hook._apply_family_sampling(data)
     # Perfil de la familia `qwen`.
@@ -227,7 +227,7 @@ def test_qwen_no_gradua_pero_si_enciende_y_apaga(hook):
     """Qwen enciende y apaga, y ademas ACOTA el nivel. Lo que NO puede pasar es
     que se le cuelen las claves de DeepSeek (`thinking`, effort `high`/`max`).
 
-    Actualizado 31-08-2026: qwen38-flash-next SI gradua. Su chat template hace `reasoning_effort|default('xhigh')` y valida ('xhigh','medium','low'), asi que no traducir dejaba TODO en el maximo. `medium` cae en una rama elif de la plantilla sin `reasoning_instructions` propio (hecho de la plantilla, sigue en pie). CORREGIDO 05-09-2026 (SC-203): el corolario "medium 2721 vs low 2993, indistinguibles" esta refutado — medido hoy via proxy con el razonamiento encendido, medium da reasoning real por encima de low. 22-09 (mismo dia, medido contra el head VIVO): `high` NO lo acepta el motor — 400 "Unexpected reasoning effort high" y chat_template.jinja:48 del snapshot en piedra; el `high` del cliente se traduce a `xhigh`, el techo real de la plantilla."""
+    Actualizado 31-08-2026: qwen4-35b SI gradua. Su chat template hace `reasoning_effort|default('xhigh')` y valida ('xhigh','medium','low'), asi que no traducir dejaba TODO en el maximo. `medium` cae en una rama elif de la plantilla sin `reasoning_instructions` propio (hecho de la plantilla, sigue en pie). CORREGIDO 05-09-2026 (SC-203): el corolario "medium 2721 vs low 2993, indistinguibles" esta refutado — medido hoy via proxy con el razonamiento encendido, medium da reasoning real por encima de low. 22-09 (mismo dia, medido contra el head VIVO): `high` NO lo acepta el motor — 400 "Unexpected reasoning effort high" y chat_template.jinja:48 del snapshot en piedra; el `high` del cliente se traduce a `xhigh`, el techo real de la plantilla."""
     _install_fake_litellm({"tooling": _dep("openai/nvidia-qwen36-35b-nvfp4")})
     esperado = {"high": "xhigh", "max": "xhigh", "medium": "medium"}
     for effort, backend_effort in esperado.items():
@@ -250,7 +250,7 @@ def test_el_tier_sale_de_lo_PEDIDO_no_del_modelo_resuelto(hook):
     el tier se calculara sobre el resuelto, un `max` degradado se quedaria sin
     pensar, que es justo el nivel contrario al que se pidio.
     """
-    _install_fake_litellm({"dense": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"dense": _dep("openai/qwen3.8-flash")})
     data = {"model": "dense", "reasoning_effort": "max"}
     hook._apply_thinking_tier(data, "tooling")
     # Se deriva de la tabla del hook en vez de fijarla a mano: asi el test
@@ -261,7 +261,7 @@ def test_el_tier_sale_de_lo_PEDIDO_no_del_modelo_resuelto(hook):
 
 def test_un_nombre_desconocido_no_tiene_tier_propio(hook):
     """La funcion pura no inventa un tier para un nombre desconocido."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     for alias in ("dense", "desconocido", ""):
         data = {"model": "tooling"}
         hook._apply_thinking_tier(data, alias)
@@ -272,7 +272,7 @@ def test_el_cliente_explicito_gana_al_alias(hook):
     """Quien sabe mandar extra_body no necesita que le elijan el nivel: es lo que
     hacen los perfiles del playground. Si el alias ganara, no habria forma de
     probar `max` contra un alias que no se llame `max`."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     # 01-09-2026: el cliente manda en el dialecto del residente vivo (`qwen`
     # usa `enable_thinking`, DeepSeek usaba `thinking`). Lo que se fija es que
     # SU valor sobrevive intacto, no que coincida con la tabla del hook: si
@@ -288,7 +288,7 @@ def test_la_salida_estructurada_apaga_el_pensamiento_pida_lo_que_pida_el_alias(h
     """Medido el 2026-08-10: con thinking activo se cuela una llave suelta del
     razonamiento delante del JSON guiado y el parse revienta (3/3). Pedir `max` y
     un json_schema a la vez no es mas pensamiento, es una contradiccion."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = {
         "model": "tooling",
         "reasoning_effort": "max",
@@ -310,7 +310,7 @@ def test_ningun_tier_manda_un_effort_que_el_backend_no_tiene(hook):
 
     05-09-2026 (SC-203): este test se LLAMABA `test_ningun_tier_dice_medium` y
     prohibia que existiera un tier `medium`. Esa prohibicion se RETIRA con el
-    menu oficial: el backend de qwen38-flash-next SI acepta `medium` — su
+    menu oficial: el backend de qwen4-35b SI acepta `medium` — su
     propio 400 lo dice: "Supported types are xhigh (default), medium, and low"
     — y la model card lo lista. Lo que el test protege de verdad, y sigue
     protegiendo, es que ningun valor CRUDO viaje al backend: los unicos efforts
@@ -357,7 +357,7 @@ def test_qwen_sin_pensar_lleva_los_cuatro_del_model_card(hook):
     05-09-2026 (SC-203): el default de `tooling` es `low` desde hoy, asi que
     el perfil de no-pensar se sondea pidiendo `none` explicito (era el caso
     "sin effort" antes de ese cambio)."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = {"model": "tooling", "reasoning_effort": "none"}
     hook._apply_family_sampling(data, "tooling")
     assert data["temperature"] == 0.7 and data["top_p"] == 0.8
@@ -367,7 +367,7 @@ def test_qwen_sin_pensar_lleva_los_cuatro_del_model_card(hook):
 def test_qwen_pensando_cambia_al_perfil_de_pensar(hook):
     """La regresion que arregla este commit: `high` encendia el pensamiento en
     THINKING_KWARGS y se quedaba con 0.7/0.8, que es el perfil de NO pensar."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = {"model": "tooling", "reasoning_effort": "high"}
     hook._apply_family_sampling(data, "tooling")
     assert data["temperature"] == 0.6 and data["top_p"] == 0.95
@@ -401,14 +401,14 @@ def test_el_alias_que_no_piensa_no_se_lleva_el_perfil_de_pensar(hook):
     """Un alias con tier "off" no piensa sin effort explicito, y su perfil
     tiene que ser el de no pensar.
 
-    05-09-2026 (SC-203): `qwen38-flash-next` ya NO esta en THINKING_TIERS como
+    05-09-2026 (SC-203): `qwen4-35b` ya NO esta en THINKING_TIERS como
     "off" — su default es `low`. La propiedad que este test fija (tier off ->
     perfil de no pensar) sigue en pie y se sondea con el alias de nombre
     desconocido, que no tiene tier propio."""
     _install_fake_litellm(
-        {"qwen38-flash-next": _dep("openai/qwen38-flash-next")})
-    data = {"model": "qwen38-flash-next", "reasoning_effort": "none"}
-    hook._apply_family_sampling(data, "qwen38-flash-next")
+        {"qwen4-35b": _dep("openai/qwen3.8-flash")})
+    data = {"model": "qwen4-35b", "reasoning_effort": "none"}
+    hook._apply_family_sampling(data, "qwen4-35b")
     assert data["temperature"] == 0.7 and data["top_p"] == 0.8
 
 
@@ -417,10 +417,10 @@ def test_el_cliente_que_manda_extra_body_decide_tambien_el_sampling(hook):
     cliente, asi que el sampling tampoco puede ignorarlo: si el cliente
     enciende el pensamiento a mano, el perfil es el de pensar."""
     _install_fake_litellm(
-        {"qwen38-flash-next": _dep("openai/qwen38-flash-next")})
-    data = {"model": "qwen38-flash-next",
+        {"qwen4-35b": _dep("openai/qwen3.8-flash")})
+    data = {"model": "qwen4-35b",
             "extra_body": {"chat_template_kwargs": {"enable_thinking": True}}}
-    hook._apply_family_sampling(data, "qwen38-flash-next")
+    hook._apply_family_sampling(data, "qwen4-35b")
     assert data["temperature"] == 0.6 and data["top_p"] == 0.95
 
 
@@ -428,7 +428,7 @@ def test_estructurada_nunca_usa_el_perfil_de_pensar(hook):
     """El esquema apaga el pensamiento pase lo que pase (medido 3/3 el 10-08),
     asi que pedir `max` y un json_schema no puede dar el perfil de pensar. Y con
     esquema no se pisa el sampling del cliente en absoluto."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = _structured(temperature=0, reasoning_effort="max")
     hook._apply_family_sampling(data, "tooling")
     assert data["temperature"] == 0
@@ -441,7 +441,7 @@ def test_sin_saber_si_piensa_manda_el_perfil_de_siempre(hook):
     05-09-2026 (SC-203): la sonda pasa a `max`. Con `tooling` ya no se puede
     sondear el "no lo se": su default es `low` desde hoy, asi que
     `_thinking_is_on` responde True (lo sabe) y el perfil es el de pensar."""
-    _install_fake_litellm({"max": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"max": _dep("openai/qwen3.8-flash")})
     assert hook._thinking_is_on({"model": "max"}, "dense") is None
     data = {"model": "max"}
     hook._apply_family_sampling(data, "max")
@@ -485,7 +485,7 @@ def test_con_tools_qwen_si_piensa_el_effort_pedido(hook):
     el guard se retira, y lo que fija el test es la traduccion normal del
     effort (`high` -> `low` del backend) CON tools presentes. Si el bucle del
     issue volviera con una subida de SGLang, esto es un test rojo."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = _tools(reasoning_effort="high")
     hook._apply_thinking_tier(data, "tooling")
     assert _ctk(data) == hook.THINKING_KWARGS["qwen"]["high"]
@@ -495,7 +495,7 @@ def test_sin_tools_qwen_sigue_pensando_si_se_lo_piden(hook):
     El `high` del cliente se traduce a `xhigh` (el techo real de la plantilla,
     que rechaza `high` crudo con 400 medido contra el head vivo el 22-09; ver
     la nota en test_qwen_no_gradua_pero_si_enciende_y_apaga)."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = {"model": "tooling", "reasoning_effort": "high"}
     hook._apply_thinking_tier(data, "tooling")
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
@@ -509,7 +509,7 @@ def test_con_tools_el_sampling_usa_el_perfil_de_pensar(hook):
     pensar, 0.6/0.95. La propiedad fijada no cambia: `_thinking_is_on` y
     `_apply_thinking_tier` tienen que responder lo MISMO sobre las mismas
     entradas; lo que cambia es la respuesta."""
-    _install_fake_litellm({"tooling": _dep("openai/qwen38-flash-next")})
+    _install_fake_litellm({"tooling": _dep("openai/qwen3.8-flash")})
     data = _tools(reasoning_effort="high")
     hook._apply_family_sampling(data, "tooling")
     assert data["temperature"] == 0.6 and data["top_p"] == 0.95

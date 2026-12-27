@@ -42,18 +42,10 @@ MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 # Todo alias de CHAT servido dentro del cluster. Si se anade uno nuevo hay que
 # tocar esta lista a proposito: es justo el momento de decidir si ve o no.
 ALIAS_LOCALES = {
-    "qwen38-flash-next",
-    "qwen38-flash-next-uncensored",
     # 26-09: fuera `qwen38-27b` / `qwen38-27b-uncensored` con sus alias del
     # model_list (perfil `creative` retirado el 21-09, Deployment a 0 replicas).
     "tooling",
     "tooling-uncensored",
-    # 13-10-2026 (DGX-874): el alias del clasificador de correo. Misma decision
-    # heredada: su `model_info` sale por ancla del residente (`qwen38_resident_info`),
-    # asi que declara `supports_vision: true` como el. Es un alias de TEXTO (el
-    # adapter solo manda remitente, asunto y cuerpo): el flag describe al backend, no
-    # el uso.
-    "correo-clasificador",
     # DGX-2264 C9: el clasificador con llm-ds; su `model_info` sale por ancla del DeepSeek. Alias de TEXTO, como arriba.
     "correo-clasificador-ds",
     # DGX-2142 / DGX-2156: vision verificada en el motor de dgx3.
@@ -99,27 +91,6 @@ def test_estan_todos_los_alias_locales_esperados():
         "cambio la lista de alias locales de chat: revisa si el nuevo ve o no "
         "antes de tocar ALIAS_LOCALES"
     )
-
-
-def test_qwen38_flash_next_declara_que_ve():
-    """01-09-2026: hereda el ancla que tenia DeepSeek-V4-Flash al retirarse.
-
-    Y aqui importa mas que antes: al irse DeepSeek, este backend pasa a ser el
-    destino de LITELLM_VISION_FALLBACK_MODEL. Ver el checkpoint:
-    `quantization_config.ignore` incluye `model.visual.*`, sus 333 tensores
-    visuales no llevan weight_scale (van en BF16), y vLLM registra
-    Qwen4ExpForConditionalGeneration en _MULTIMODAL_MODELS. El servidor arranca
-    SIN --language-model-only desde el mismo cambio.
-
-    Comprobado contra el pod: describe correctamente una imagen de prueba.
-    """
-    for alias in ("qwen38-flash-next", "qwen38-flash-next-uncensored"):
-        assert _alias_locales()[alias]["supports_vision"] is True, (
-            f"{alias} es el backend de vision desde que se retiro DeepSeek. Con "
-            "False, _vision_target desvia toda imagen al fallback -- que es EL "
-            "MISMO backend -- y los clientes responden 'no admite imagenes' sin "
-            "preguntar al modelo."
-        )
 
 
 def test_qwen4_declara_que_ve():

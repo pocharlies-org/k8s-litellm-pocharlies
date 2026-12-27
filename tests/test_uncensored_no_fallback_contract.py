@@ -1,6 +1,6 @@
 """La ruta abliterada no puede degradar a un modelo censurado.
 
-Quien pide `qwen38-flash-next-uncensored` (o el alias de capacidad
+Quien pide `deepseek-v41-flash-uncensored` (o el alias de capacidad
 `tooling-uncensored`) está pidiendo explícitamente que NO haya rechazo. Si el
 residente del Spark está saturado o caído, degradar a `alibaba-q38-flash`
 devolvería el modelo BASE de Alibaba: el fallback no hereda el `cache_salt`,
@@ -41,7 +41,7 @@ MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 # test_uncensored_alias_contract.py.
 UNCENSORED_NAMES = (
     "tooling-uncensored",
-    "qwen38-flash-next-uncensored",
+    "deepseek-v41-flash-uncensored",
     # DGX-2066 (04-12): la ruta abliterada de dgx3. Estar aqui es lo que le quita el fallback: el sello
     # `refusal:<L>` es una extension de nuestros motores (vLLM e Infernix), y caer a otro proveedor seria perderlo en silencio.
     # No hay adonde caer de todas formas: en Alibaba no existe este checkpoint.
@@ -153,7 +153,7 @@ def test_cada_nombre_abliterado_va_en_el_gate(hook):
 def test_pedir_abliterado_estampa_disable_fallbacks(hook, name):
     """Tanto por el nombre PEDIDO (nombre directo) como por el RESUELTO.
 
-    `tooling-uncensored` llega como nombre pedido; `qwen38-flash-next-uncensored`
+    `tooling-uncensored` llega como nombre pedido; `deepseek-v41-flash-uncensored`
     puede llegar pedido o escrito por el hook tras resolver el perfil vivo. Las
     dos vias se comprueban.
     """
@@ -180,9 +180,9 @@ def test_el_body_del_cliente_no_puede_quitar_la_politica(hook):
     Un `disable_fallbacks: false` en el body llega en `data` antes del hook. Con
     `setdefault` la política se la saltaba un cliente que la pidiera.
     """
-    data = {"model": "qwen38-flash-next-uncensored", "disable_fallbacks": False}
+    data = {"model": "deepseek-v41-flash-uncensored", "disable_fallbacks": False}
     assert hook._apply_uncensored_fallback_policy(
-        data, "qwen38-flash-next-uncensored", "qwen38-flash-next-uncensored"
+        data, "deepseek-v41-flash-uncensored", "deepseek-v41-flash-uncensored"
     ) is True
     assert data["disable_fallbacks"] is True
 
@@ -227,8 +227,8 @@ def test_qwen4_abliterado_queda_sellado_sin_fallbacks(hook):
     assert data["disable_fallbacks"] is True
     # El body del cliente no puede colar una lista de fallbacks.
     assert data["fallbacks"] == ["alibaba-q38-flash"]
-    gemelo = {"model": "qwen38-flash-next-uncensored"}
+    gemelo = {"model": "deepseek-v41-flash-uncensored"}
     assert hook._apply_uncensored_fallback_policy(
-        gemelo, "qwen38-flash-next-uncensored"
+        gemelo, "deepseek-v41-flash-uncensored"
     ) is True
     assert gemelo["disable_fallbacks"] is True

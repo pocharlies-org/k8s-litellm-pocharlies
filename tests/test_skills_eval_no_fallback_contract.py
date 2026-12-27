@@ -1,15 +1,15 @@
 """SC-4384 (epica SC-1823, C5): el juez de skills mide contra el modelo registrado o falla.
 
 La evaluacion de una skill (`tools/evaluar.py` de k8s-skills-catalog, pool `arc-skills-eval`)
-pide el veredicto con `qwen38-flash-next` y la clave virtual `skills-eval`; `docs/evaluacion.md`
+pide el veredicto con `deepseek-v41-flash` y la clave virtual `skills-eval`; `docs/evaluacion.md`
 del catalogo fija ese modelo como el registrado. Sin sello, la clave podia acabar en
-`alibaba-q38-flash` por dos caminos que su allowlist de Postgres no cierra (esa allowlist
+`alibaba-ds41f1214` por dos caminos que su allowlist de Postgres no cierra (esa allowlist
 gobierna lo que la key PUEDE PEDIR, no a donde DEGRADA despues):
 
 * el session router (`session_router.py`): valvula de capacidad, sticky y plan por defecto
   reescriben el residente a su gemelo de la nube — medidos 42 en la ventana del run
   cancelado 41647405969;
-* la arista del Router `qwen38-flash-next` -> `alibaba-q38-flash`
+* la arista del Router `deepseek-v41-flash` -> `alibaba-ds41f1214`
   (`router_settings.fallbacks`) y `TOOLING_FALLBACKS` cuando el residente no esta Ready.
 
 Un veredicto medido con otro modelo no es una medida: es una medida falsa (mismo criterio que
@@ -18,22 +18,22 @@ Un veredicto medido con otro modelo no es una medida: es una medida falsa (mismo
 publica ni «verificada» ni «retirada» con el modelo equivocado.
 
 El alias es `skills-eval`, verificado el 03-11-2026 contra `/key/list` de LiteLLM:
-`models: ["qwen38-flash-next", "tooling"]`.
+`models: ["deepseek-v41-flash", "tooling"]`.
 
 Se carga el hook REAL del manifiesto y se ejecutan solo sus funciones puras, igual que
 `test_aurora_fallback_policy_contract.py` y `test_skirmbooks_ui_no_fallback_contract.py`.
 """
 import pytest
 
-from test_aurora_fallback_policy_contract import READY_TP, _policy, hook  # noqa: F401
+from test_aurora_fallback_policy_contract import READY_DS, _policy, hook  # noqa: F401
 from test_session_routing_contract import _cfg  # noqa: F401
 from test_session_routing_contract import configmap, docs, router_mod, router_src  # noqa: F401
 from test_synapse_resident_fallback_contract import _cadena  # noqa: F401
 
 ALIAS = "skills-eval"
-RESIDENTE = "qwen38-flash-next"   # el modelo que fija docs/evaluacion.md del catalogo
+RESIDENTE = "deepseek-v41-flash"   # el modelo que fija docs/evaluacion.md del catalogo
 PEDIDO = "tooling"                 # el otro alias de su allowlist (mismo residente)
-NUBE = "alibaba-q38-flash"
+NUBE = "alibaba-ds41f1214"
 
 
 def test_la_clave_del_juez_esta_sellada(hook):  # noqa: F811
@@ -76,7 +76,7 @@ def test_sin_residente_no_degrada_a_alibaba(hook):  # noqa: F811
     solo_nube_viva = lambda alias: alias == NUBE  # noqa: E731
 
     assert hook._tooling_route_for_state(
-        READY_TP, solo_nube_viva, disable_fallbacks=disabled
+        READY_DS, solo_nube_viva, disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 

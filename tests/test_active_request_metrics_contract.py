@@ -180,20 +180,13 @@ def test_embedded_python_files_are_syntactically_valid():
 
 
 def test_resident_service_maps_to_its_dashboard_card():
-    # El residente llm-tp se sirve desde `qwen38-flash-next.llm.svc`, que no
-    # empieza por `vllm-`: sin el mapa, server_id salia null y el panel no podia
-    # poner sus peticiones en su tarjeta ni cruzarlas con la cola del motor.
+    # El residente se sirve desde un Service que no empieza por `vllm-`: sin el mapa, server_id salia null y el panel
+    # no podia poner sus peticiones en su tarjeta ni cruzarlas con la cola del motor.
     tracker_module = _exec_module(
         _config_data()["active_request_tracking.py"],
         "active_request_tracking_resident_contract",
     )
     resolve = tracker_module["resolve_server_id"]
-    base = "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"
-    assert resolve(None, base) == "qwen38-flash-next-head"
-    assert resolve("openai/qwen38-flash-next", base) == "qwen38-flash-next-head"
-    # DGX-906: el TP=1 del 2+1 cae en la tarjeta de dgx3, no en «not attributed».
-    tp1 = "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1"
-    assert resolve("openai/qwen38-flash-next", tp1) == "qwen38-flash-next-worker-dgx3"
     # DGX-2264: el TP=3 de DeepSeek cae en la tarjeta de su rango 0, no en «LiteLLM · sin servidor».
     ds = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/v1"
     assert resolve("openai/deepseek-v4.1-flash", ds) == "ds41f-tp3-rank0"
@@ -273,7 +266,7 @@ def test_server_is_stamped_when_the_router_dispatches():
 
     namespace = {"request_tracker": Tracker()}
     exec(compile(ast.Module(body=[stamp], type_ignores=[]), "stamp", "exec"), namespace)
-    tp1 = "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1"
+    tp1 = "http://qwen4-35b-tp1.llm.svc.cluster.local:8000/v1"
     namespace["_stamp_backend"]({"litellm_params": {"api_base": tp1}}, "r1")
     namespace["_stamp_backend"]({"litellm_params": {}, "api_base": None}, "r2")
     assert calls == [("r1", None, tp1)]
@@ -343,7 +336,7 @@ def test_tracker_speed_ignores_bursts_after_a_pause_and_right_after_reset():
             "request-1",
             trace_id="trace-1",
             key_alias="claude-atlantic-compania",
-            model="qwen38-flash-next",
+            model="qwen4-35b",
             call_type="anthropic_messages",
             api_base=None,
         )

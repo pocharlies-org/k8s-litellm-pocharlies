@@ -13,7 +13,7 @@ explicitos): solo apaga desvios automaticos, no reescribe ni bloquea el modelo p
 import yaml
 import pytest
 
-from test_aurora_fallback_policy_contract import READY_TP, _policy, hook  # noqa: F401
+from test_aurora_fallback_policy_contract import READY_DS, _policy, hook  # noqa: F401
 from test_session_routing_contract import _cfg  # noqa: F401
 from test_session_routing_contract import configmap, docs, router_mod, router_src  # noqa: F401
 from test_synapse_resident_fallback_contract import _cadena  # noqa: F401

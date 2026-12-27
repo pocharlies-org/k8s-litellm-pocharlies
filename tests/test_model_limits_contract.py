@@ -109,36 +109,6 @@ def test_ningun_alias_hereda_sus_limites(despliegues):
     assert not sin_limites, f"alias locales sin limites propios: {sin_limites}"
 
 
-def test_qwen38_flash_next_publica_la_ventana_del_motor(locales):
-    info = locales[QWEN38_FLASH_NEXT]["model_info"]
-    assert info["max_input_tokens"] == 262144
-    assert info["max_output_tokens"] == 16384
-
-
-def test_qwen38_flash_next_publica_su_nombre_directo_solo_en_su_backend(despliegues):
-    """El nombre directo de un modelo no puede resolver a otro checkpoint.
-
-    `tooling` es el alias de CAPACIDAD y puede cambiar de dueño con el perfil;
-    `qwen38-flash-next` nombra un modelo concreto y tiene que ir a ese servidor o
-    fallar en duro.
-
-    DGX-852: «ese servidor» son DOS motores del MISMO checkpoint (el par TP=2 y el
-    TP=1 de dgx3), cada uno con su Service. Lo que sigue prohibido es un tercero que
-    no sea del residente, y que el nombre directo pierda el Service del par — es el
-    que lleva las etiquetas del pool que usan `tooling` y el arbitro.
-    """
-    bases = [e["litellm_params"]["api_base"]
-             for n, e in despliegues if n == QWEN38_FLASH_NEXT]
-    assert len(bases) == 2, f"el nombre directo debe servirse en los dos motores: {bases}"
-    assert "qwen38-flash-next.llm.svc.cluster.local" in " ".join(bases)
-    otros = {
-        n: e["litellm_params"]["api_base"]
-        for n, e in despliegues
-        if n.startswith("qwen38-flash-next")
-    }
-    assert all("qwen38-flash-next" in base for base in otros.values()), otros
-
-
 def test_los_nombres_dense_retirados_no_vuelven(config):
     """`dense`, `dense-reasoning`, `dense-uncensored` y `taxonomy` se retiraron el
     15-08 tras migrar sus consumidores. Eran alias del 27B; `qwen38-27b` y su

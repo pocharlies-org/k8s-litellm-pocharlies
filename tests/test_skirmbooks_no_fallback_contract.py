@@ -19,13 +19,13 @@ def test_la_clave_de_skirmbooks_esta_sellada(hook):  # noqa: F811
 def test_skirmbooks_y_su_ui_al_residente_salen_a_prioridad_menos_10(tmp_path):
     mod, _ = _mod_with_config(tmp_path, content=yaml.safe_dump(CONFIG_YAML))
     for alias in ("skirmbooks", "skirmbooks-ui"):
-        d = _data("qwen38-flash-next", alias)
+        d = _data("deepseek-v41-flash", alias)
         mod.apply_priority(d)
         assert d["extra_body"]["priority"] == -10, alias
 
 
 def test_skirmbooks_a_alibaba_no_inyecta_prioridad(tmp_path):
     mod, _ = _mod_with_config(tmp_path, content=yaml.safe_dump(CONFIG_YAML))
-    d = _data("alibaba-q38-flash", "skirmbooks")
+    d = _data("alibaba-ds41f1214", "skirmbooks")
     mod.apply_priority(d)
     assert "extra_body" not in d

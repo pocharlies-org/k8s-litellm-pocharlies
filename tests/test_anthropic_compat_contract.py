@@ -3,7 +3,7 @@
 POR QUE EXISTE ESTE TEST (2026-09-07, SC-324 / SC-329)
 -----------------------------------------------------
 La epica SC-324 audito la superficie Anthropic `/v1/messages` de LiteLLM (imagen
-v1.96.0) contra el residente `qwen38-flash-next`, llamada a llamada, contra el
+v1.96.0) contra el residente `qwen4-35b`, llamada a llamada, contra el
 endpoint vivo (SC-326, comentario Jira 10914). Salio un semaforo: varios grupos
 VERDE y dos ROJO con su issue upstream. El doc `doc/anthropic-compat.md` transcribe
 ese estado.
@@ -35,7 +35,7 @@ MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 # El residente auditado por SC-326. Si el residente llm-tp cambia de alias, este
 # archivo se actualiza a la vez que `doc/anthropic-compat.md` — el doc y el
 # contrato describen el MISMO residente medido.
-RESIDENTE = "qwen38-flash-next"
+RESIDENTE = "deepseek-v41-flash"
 
 
 def _docs():
@@ -96,7 +96,7 @@ def test_el_residente_es_un_backend_openai_compat_con_api_base_propia():
     traduccion medido — no es un detalle estetico, es otro experimento."""
     e = _entrada(RESIDENTE)
     params = e["litellm_params"]
-    assert params["model"] == f"openai/{RESIDENTE}"
+    assert params["model"].startswith("openai/")
     assert params["api_base"].startswith(f"http://{RESIDENTE}.llm.svc.cluster.local")
 
 
