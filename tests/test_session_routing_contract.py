@@ -235,8 +235,10 @@ def test_timeouts_del_camino_de_peticion_hasta_100ms(router_src):
             for target in node.targets:
                 if getattr(target, "id", "").endswith("TIMEOUT_SECONDS"):
                     constantes[target.id] = node.value.value
-    for nombre in ("REDIS_OP_TIMEOUT_SECONDS", "CONFIG_TIMEOUT_SECONDS"):
-        assert constantes[nombre] <= 0.1, f"{nombre} = {constantes[nombre]} > 100 ms"
+    assert constantes["CONFIG_TIMEOUT_SECONDS"] <= 0.1
+    # INFRA-2214: Valkey vive en sauvage (~33 ms desde ubuntu, máx 274 ms medidos); con 100 ms la lectura de pines
+    # caducaba con la Valkey sana. Más de 0,1 s para no fallar, 0,5 s como mucho para no estirar la petición.
+    assert 0.1 < constantes["REDIS_OP_TIMEOUT_SECONDS"] <= 0.5
     # 25-09-2026: el sidecar salió del camino de la petición. Su agregado tarda
     # ~160 ms (DNS de pares vía relay) y con el tope síncrono de 100 ms fallaba
     # SIEMPRE: cada pod solo se contaba a sí mismo. Ahora lo lee un sondeo en
@@ -316,7 +318,7 @@ def test_socket_del_cliente_no_topa_a_100ms(router_src):
     socket_timeout=REDIS_OP_TIMEOUT_SECONDS ninguna conexión fría llegaba jamás,
     ni la de la escritura en background (su wait_for de 2 s no aplicaba: el
     socket moría antes a los 100 ms). El cliente usa el presupuesto holgado;
-    los 100 ms del camino de la petición los impone el wait_for de _sticky_get."""
+    el presupuesto del camino de la petición lo impone el wait_for de _sticky_get."""
     redis_fn = next(n for n in ast.parse(router_src).body
                     if isinstance(n, ast.AsyncFunctionDef) and n.name == "_redis")
     src_redis = ast.get_source_segment(router_src, redis_fn)
@@ -326,7 +328,7 @@ def test_socket_del_cliente_no_topa_a_100ms(router_src):
                   if isinstance(n, ast.AsyncFunctionDef) and n.name == "_sticky_get")
     src_get = ast.get_source_segment(router_src, get_fn)
     assert "timeout=REDIS_OP_TIMEOUT_SECONDS" in src_get, \
-        "el camino de petición mantiene su presupuesto de 100 ms vía wait_for"
+        "el camino de petición mantiene su presupuesto corto vía wait_for"
 
 
 def test_fallos_de_valkey_dejan_rastro_throttled(router_src):
