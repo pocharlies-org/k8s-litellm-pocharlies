@@ -97,10 +97,10 @@
 # justo cuando el cómputo local está apagado, que es cuando más falta hace.
 #
 # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
-# False sin tocar data. Presupuesto por petición: ≤100 ms por operación
+# False sin tocar data. Presupuesto por operación:
 # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-# refresca en background con último-bueno; Valkey y sidecar con timeout duro de
-# 0,1 s). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
+# refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+# INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
 import hashlib
@@ -226,7 +226,9 @@ CONFIG_TIMEOUT_SECONDS = 0.1
 # backend paga un subprocess kubectl por lectura — un fetch síncrono con tope de
 # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
 CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
-REDIS_OP_TIMEOUT_SECONDS = 0.1
+# INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
+# la lectura de pines caducaba con la Valkey sana.
+REDIS_OP_TIMEOUT_SECONDS = 0.5
 # Timeout de la ESCRITURA sticky, que va en background (fire-and-forget, fix del
 # defecto 1 del QA live 21-09: con 100 ms en el camino de la petición ~99% de los
 # sticky_set morían bajo carga y el binding no aterrizaba nunca). Fuera del
@@ -1168,8 +1170,8 @@ async def _redis():
                     # DNS=82 ms y conectar+AUTH en frío ≈ 220 ms — con 100 ms de
                     # socket_timeout NINGUNA conexión fría llegaba nunca, ni
                     # siquiera la escritura en background (el wait_for de 2 s no
-                    # aplicaba: moría antes en el socket). El presupuesto de 100 ms
-                    # del camino de la petición (mandato 10) lo impone el
+                    # aplicaba: moría antes en el socket). El presupuesto
+                    # del camino de la petición lo impone el
                     # asyncio.wait_for de _sticky_get, no el socket; la operación
                     # en curso se cancela y la conexión se descarta (fail-open).
                     socket_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
@@ -1555,7 +1557,7 @@ def _albind_clear(sid):
 
 async def _albind_get(sid):
     """Época de nacimiento en Alibaba o None. Va EN el camino de la petición
-    (la regla de retorno decide ahora) con el presupuesto de 100 ms de
+    (la regla de retorno decide ahora) con el mismo presupuesto que
     _sticky_get: sin dato, el retorno por tiempo NO actúa y la sesión sigue
     en Alibaba = comportamiento de hoy (fail-open)."""
     try:
@@ -1957,10 +1959,10 @@ def ensure_affinity_redis():
             password=os.environ.get("SESSION_ROUTER_REDIS_PASSWORD") or None,
             db=int((parts.path or "/0").lstrip("/") or 0),
             # El claim y la lectura del pin van EN el camino de la peticion
-            # (litellm los espera): tope duro y corto, Valkey colgada no
+            # (litellm los espera): tope duro, Valkey colgada no
             # puede estirar un chat. 5 s era el default de RedisCache.
-            socket_timeout=0.5,
-            socket_connect_timeout=0.5,
+            socket_timeout=2.0,
+            socket_connect_timeout=2.0,
         )
         llm_router._update_redis_cache(cache=cache)
         log.warning("session_router: tier redis montado en el DualCache del Router (afinidad cross-pod)")

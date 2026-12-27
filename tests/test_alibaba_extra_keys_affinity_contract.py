@@ -282,7 +282,7 @@ def test_tier_redis_se_monta_una_sola_vez(router_src):
     assert "_update_redis_cache" in body, "el seam documentado de litellm"
     # El claim y la lectura del pin van EN el camino de la peticion: timeout
     # duro y corto (el default de RedisCache eran 5 s).
-    assert "socket_timeout=0.5" in router_src
+    assert "socket_timeout=2.0" in router_src
 
 
 def test_stamp_llama_al_tier_antes_de_estampar(router_src):
