@@ -17178,7 +17178,7 @@ spec:
       remoteRef: { key: 7olzkpl4g4q57np4qe5pcyzsvi, property: password }  # alibaba-model-studio
 ---
 ## Segunda cuenta del plan Team de Alibaba Model Studio (26-09-2026).
-## Cada grupo `alibaba-*` tiene TRES deployments: este Secret alimenta el segundo
+## Cada grupo `alibaba-*` tiene DOS deployments: este Secret alimenta el segundo
 ## (`DASHSCOPE_API_KEY_2`). El reparto NO es round-robin: es afinidad por cuenta
 ## y sesion (session_router.alibaba_account_filter), porque el cache de contexto de
 ## Model Studio es POR CUENTA y partir una conversacion entre cuentas pagaria el
@@ -18447,7 +18447,7 @@ spec:
             - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
             # Las dos keys del plan, de los MISMOS Secrets que el proxy
             # (litellm-alibaba y litellm-alibaba-2). `optional`:
-            # sin una, el gateway sirve con las otras; sin ninguna responde 503 visible.
+            # sin una, el gateway sirve con la otra; sin ninguna responde 503 visible.
             - name: DASHSCOPE_API_KEY
               valueFrom:
                 secretKeyRef: { name: litellm-alibaba, key: DASHSCOPE_API_KEY, optional: true }
