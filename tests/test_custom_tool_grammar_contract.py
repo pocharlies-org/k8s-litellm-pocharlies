@@ -123,3 +123,16 @@ def test_custom_dentro_del_namespace_functions_sale_suelta_tambien_en_additional
     assert result["input"][0]["tools"] == [
         {**exec_tool, "format": {"type": "text"}}, {**ns, "tools": [wait]}, otro]
     assert item["tools"] == [ns, otro] and "tools" not in result
+
+
+def test_la_salida_custom_en_partes_va_como_salida_de_funcion(deployment_hook):
+    callback, infos = deployment_hook
+    call = {"type": "custom_tool_call", "call_id": "c1", "name": "exec", "input": "ls"}
+    parts = {"type": "custom_tool_call_output", "call_id": "c1", "output": [{"type": "input_text", "text": "ok"}]}
+    text = {"type": "custom_tool_call_output", "call_id": "c2", "output": "ok"}
+    request = {"model_info": dict(infos["deepseek-v41-flash"]), "input": [call, parts, text]}
+
+    result = asyncio.run(callback(None, request, "aresponses"))
+
+    assert result["input"] == [call, {**parts, "type": "function_call_output"}, text]
+    assert request["input"] == [call, parts, text] and parts["type"] == "custom_tool_call_output"
