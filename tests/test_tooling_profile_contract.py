@@ -299,6 +299,7 @@ def test_el_puente_de_renombrado_no_apunta_a_la_nada():
     config = yaml.safe_load(cm["data"]["config.yaml"])
 
     puente = (config.get("router_settings") or {}).get("model_group_alias") or {}
+    puente = {k: v["model"] if isinstance(v, dict) else v for k, v in puente.items()}
     publicados = {m["model_name"] for m in config["model_list"]}
 
     viejos = {k for k in puente if k.startswith("alibaba-")}

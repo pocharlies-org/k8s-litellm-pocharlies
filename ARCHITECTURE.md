@@ -13,7 +13,7 @@
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
 | Celda OVH (INFRA-1746, sin proxy desde INFRA-2046): `plan-gateway-ovh`, `litellm-valkey-ovh` (la Valkey que usa todo LiteLLM; `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
 | Reserva y conmutación (INFRA-2046): `litellm-reserva` (espejo de casa más la salida por `squid-ovh`, en `ks5-cp-1/2/3`) y `litellm-failover` (nginx con `backup`, patrón de `llm/bge-failover`) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa; nginx por digest | ídem |
-| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
+| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba, o los de `main` a demanda | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo la CI (job `gate-imagen` y `gate-canary.yml`) |
 
 **Activo y reserva** (INFRA-2046). Los Services `litellm` y sus alias apuntan a `litellm-failover` (nginx, DaemonSet en
 `ubuntu` y los tres masters, `PreferSameNode`). Primario: `litellm-casa` (2 copias en `ubuntu`). `backup`:
@@ -35,25 +35,14 @@ Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, 
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
-**Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
-`orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca) con menos de
-`local_primero_plazas` en uso (panel, 1-64, 20 si falta; INFRA-2199; `proveedores.local` sigue mandando si es menor); si no, al `sonnet` de su
-familia en `subagentes_familias` del panel. Pidiendo el alias, se fija por id de sesión + primer turno de usuario (un
-subagente decide solo; las mesas de C8, por id de sesión) en `session-router:localprimero:*` (7 días); en local va
-sellada (ni fallback ni desborde, salvo el rescate de abajo). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
-en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
-ChatGPT (C8; subagentes y conversaciones abiertas, no).
-Si el residente da error o no responde, `local-primero-claude` (INFRA-2286) reenvía la misma petición al `sonnet` de
-Claude con el `fallbacks` por petición del Router, sin los ajustes del local; la conversación sigue fijada en local y
-el turno siguiente vuelve a probarlo. Las keys de `NO_FALLBACK_KEY_ALIASES`, los llamantes sin cuentas de Claude y
-`local-primero-chatgpt|alibaba` siguen sellados.
+**«Local primero», retirado** (INFRA-2298): el hook renombra `local-primero-*` a `local-flash` para los chats ya abiertos; no se publica.
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, la key `orca-atlantic` es un chat de Dani o un subagente
-suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. Excepción: `local-primero-*` servido en local cuenta en local (INFRA-2074). El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
+suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
 Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
@@ -257,8 +246,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
     PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
     `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
     corre y sale roja.
-  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
-    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato. Un cambio de `main` sin cambio
+    de imagen (una cuenta retirada, INFRA-2222) no la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte
+    el grupo `gate-imagen-canario`: no lanzarlo con puertas en cola (GitHub cancela la pendiente).
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.

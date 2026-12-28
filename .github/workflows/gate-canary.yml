@@ -1,0 +1,36 @@
+# INFRA-2222 · El job gate-imagen (ci.yml) solo reescribe gate/canary en un PR que cambia la imagen.
+# Esto la regenera desde main a demanda: `gh workflow run gate-canary.yml`.
+name: gate-canary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# El mismo grupo que gate-imagen: no pisa al candidato que se este midiendo.
+concurrency:
+  group: gate-imagen-canario
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: render main en gate/canary
+    if: github.ref == 'refs/heads/main'
+    runs-on: arc-k8s-light
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Render main and push it to gate/canary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r .github/requirements/litellm-contracts.txt
+          python gate/render_canary.py --repo . --out "$RUNNER_TEMP/render"
+          gate/push_canary.sh "$RUNNER_TEMP/render" HEAD "gate-canary: main @ $GITHUB_SHA"
