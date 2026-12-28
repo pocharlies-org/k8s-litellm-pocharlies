@@ -6890,6 +6890,9 @@ data:
     # Postgres (fallback_access_check); el gate le sigue negando pedirlo por su nombre.
     # CONTRACT: dgx.litellm.key-fallbacks.hindsight.v1
     KEY_DIRECT_FALLBACK_MODELS = {
+        # INFRA-2262 (Dani 28-12, dictamen de security): `local-flash` sale de casa; lo demás de la key sigue sellado.
+        "aurora-rca": {"local-flash": ()},
+        "jarvis": {"local-flash": ()},  # solo texto (`_solo_texto`): la visión, siempre en local (SC-7517)
         "synapse": {"correo-clasificador": (), "correo-clasificador-ds": (), "correo-clasificador-exl3": ()},
         "hindsight": {"gpt-6-luna": ({"model": "anthropic-haiku-5-5", "thinking": {"type": "disabled"}},)},
         # 22-12-2026 (NOVA-3, architect): los alias STT de `nova` van sin sello. Su unica
@@ -7052,16 +7055,38 @@ data:
                     out.append({group: keep})
         return out
 
-    def _apply_key_fallback_policy(data, user_api_key_dict):
+    MEDIA_PART_TYPES = frozenset((
+        "image", "image_url", "input_image", "audio", "input_audio", "video", "video_url", "input_video",
+        "document", "file", "input_file",
+    ))
+    MEDIA_KEYS = frozenset(("image_url", "images", "audio", "input_audio", "file_data", "file_id", "inline_data"))
+
+    def _solo_texto(valor):
+        """¿Ni imagen, ni audio, ni fichero en ninguna parte (historial y tool_result incluidos)? Lo que no se sabe
+        leer cuenta como que no."""
+        if isinstance(valor, dict):
+            tipo = valor.get("type")
+            if (isinstance(tipo, str) and tipo in MEDIA_PART_TYPES) or MEDIA_KEYS & valor.keys():
+                return False
+            return all(_solo_texto(v) for v in valor.values())
+        if isinstance(valor, (list, tuple)):
+            return all(_solo_texto(v) for v in valor)
+        return valor is None or isinstance(valor, (str, int, float))
+
+    def _apply_key_fallback_policy(data, user_api_key_dict, pedido=None):
         """Stamp the Router kill switch (or a sealed key's own per-request fallback) and
         return the effective per-request policy."""
         key = _resolve_key_label(user_api_key_dict)
         excepciones = KEY_DIRECT_FALLBACK_MODELS.get(key, {})
-        if key in NO_FALLBACK_KEY_ALIASES and data.get("model") not in excepciones:
+        modelo = data.get("model")
+        if pedido == "local-flash":  # `data["model"]` ya es el del perfil: la excepción va por el nombre pedido
+            texto = key != "jarvis" or _solo_texto([data.get("messages"), data.get("input")])
+            modelo = pedido if texto else None
+        if key in NO_FALLBACK_KEY_ALIASES and modelo not in excepciones:
             data["disable_fallbacks"] = True
-        elif excepciones.get(data.get("model")):
+        elif excepciones.get(modelo):
             # copia: el Router funde cada destino en los kwargs de la llamada
-            data["fallbacks"] = copy.deepcopy(list(excepciones[data["model"]]))
+            data["fallbacks"] = copy.deepcopy(list(excepciones[modelo]))
         return data.get("disable_fallbacks") is True
 
     # ── Fallback de los alias de capacidad del residente ────────────────────────
@@ -9694,7 +9719,7 @@ data:
             # misma politica impide que el hook lo reescriba a otra ruta. La marca queda
             # en ``data`` para que el Router cubra tambien el caso distinto en que
             # el alias existe pero todos sus deployments estan unhealthy/cooldown.
-            fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict)
+            fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict, local_abstract)
             # Interruptores «Fallbacks a Alibaba» del panel (25-09-2026, tarjeta
             # ALIBABA · TOKEN PLAN de /inferencia). El de desborde lo aplica
             # session_router por su cuenta; aquí van los otros tres.
@@ -17442,7 +17467,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-72d041aba730
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18495,7 +18520,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-72d041aba730
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18813,7 +18838,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-72d041aba730
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19406,7 +19431,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-72d041aba730
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
