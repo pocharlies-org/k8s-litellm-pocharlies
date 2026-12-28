@@ -135,13 +135,11 @@ contracts:
     files:
       - dev/session_router.py
       - k8s/manifest.yaml
-    status: active
+    status: deprecated
     note: >-
-      INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
-      orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
-      /api/model-routing/config, and stays there.
-      INFRA-2286 (2026-12-28): local-primero-claude additionally resends a request that the resident fails or does not
-      answer to that Claude sonnet (per-request Router fallback); the conversation stays pinned to local.
+      INFRA-2074 (2026-12-25). «Local first» was removed by INFRA-2298 (2026-12-28, approved by dani): the three
+      names are no longer listed and are only renamed to local-flash in the pre-call hook, so chats already open
+      with them keep answering.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -532,10 +530,7 @@ contracts:
       [hermes, aurora-rca]) — which keys are bots for the threshold. Unknown
       or malformed field = module default; the valve additionally stays off
       until KV capacity is discovered and the sessions hash has a fresh read
-      (fail-open). Since 2026-12-27 (INFRA-2199) it also reads the ADDITIVE
-      field local_primero_plazas (int 1-64, 20 if absent or invalid): local
-      slots in use at which a new local-primero-* conversation goes to its
-      backup.
+      (fail-open).
   - id: dgx.model-routing.config.stream.v1
     kind: http-route
     value: /api/model-routing/config/stream
@@ -1350,8 +1345,6 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
-      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
-      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
       cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against

@@ -2202,7 +2202,7 @@ CLAUDE_CODE = {"headers": {"user-agent": "claude-cli/2.1.0 (external, cli)"}}
 ])
 def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg, pedido, esperado):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]}, **cfg))
     data = _data(metadata={"user_api_key_alias": "orca"}, proxy_server_request=CLAUDE_CODE)
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, resident_ready=True, pedido=pedido)) is True
@@ -2212,7 +2212,7 @@ def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg,
 @pytest.mark.parametrize("familia, modelo", [("claude", "claude-sonnet-5-6"), ("chatgpt", "gpt-6.2-sol")])
 def test_local_flash_sin_permiso_para_el_destino_va_a_alibaba(router_mod, monkeypatch, familia, modelo):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "otra")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo=familia, local_flash_modelo=modelo))
     data = _data(metadata={"user_api_key_alias": "sin-cuentas"})
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
@@ -2221,7 +2221,7 @@ def test_local_flash_sin_permiso_para_el_destino_va_a_alibaba(router_mod, monkey
 
 def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatch):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     vistos = []
     for modelo in ("gpt-6.2-sol", "gpt-6-luna"):
         _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
@@ -2233,7 +2233,7 @@ def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatc
 
 
 def test_local_flash_a_claude_solo_para_claude_code(router_mod):
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]},
                           local_flash_respaldo="claude", local_flash_modelo="claude-sonnet-5-6"))
     data = _data(metadata={"user_api_key_alias": "orca"},

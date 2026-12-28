@@ -157,7 +157,7 @@ def test_los_destinos_de_cada_perfil_estan_publicados():
 # DGX-2301: el CONTEO de tokens no pasa por async_pre_call_hook; el fork llama al `async_token_count_model_hook`
 # del CustomLogger de la casa antes de resolver el alias fijo del Router, y el hook lo manda al destino del chat.
 COUNT_FNS = PURE | {"_token_count_target", "_uncensored_access_denied", "_resolve_key_label", "_auth_field"}
-COUNT_TABLES = TABLES | {"TOOLING_UNCENSORED_ALIASES", "UNCENSORED_ALLOWED_KEY_ALIASES",
+COUNT_TABLES = TABLES | {"LEGACY_LOCAL_PREFIX", "TOOLING_UNCENSORED_ALIASES", "UNCENSORED_ALLOWED_KEY_ALIASES",
                          "UNCENSORED_GATED_ALIASES"}
 LLM_DS = {"desired_mode": "llm-ds", "effective_mode": "llm-ds", "components": _ready(*DS)}
 LLM_TP = {"desired_mode": "llm-tp", "effective_mode": "llm-tp", "components": _ready(*QWEN)}
@@ -333,3 +333,12 @@ def test_el_catalogo_envuelve_rutas_y_no_se_envuelve_dos_veces(monkeypatch):
     info_row = info["data"][0]
     assert info_row["model_info"]["max_model_len"] == 1048576
     assert info_row["model_info"]["max_input_tokens"] == 1032192
+
+
+def test_el_nombre_antiguo_local_primero_es_local_flash():
+    """INFRA-2298: «local primero» se borró; los chats abiertos con `local-primero-*` siguen como `local-flash`."""
+    src = _configmap()["litellm_strip_params.py"]
+    hook = src[src.index("async def async_pre_call_hook(self, user_api_key_dict"):]
+    assert hook.index("startswith(LEGACY_LOCAL_PREFIX)") < hook.index("local_abstract =")
+    assert not [n for n in yaml.safe_load(_configmap()["config.yaml"])["router_settings"]["model_group_alias"]
+                if n.startswith("local-primero-")]
