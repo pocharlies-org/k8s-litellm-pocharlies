@@ -117,6 +117,10 @@ sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compa�
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
 despachado por `Agent` pide el `model:` de git).
 
+Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
+`claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
+`session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
+
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
 (`PLAN_GATEWAY_TOKEN_<NOMBRE>`): **Studio** (dgx-infra, `control-nexus`) y **omnivoice** (k8s-ai, ns `llm`); galan no lo

@@ -2467,6 +2467,99 @@ def _claude_is_mythos(model):
     return "mythos" in str(model or "").lower()
 
 
+# Cuentas en caliente (28-12-2026): el dashboard escribe una clave `<id>.json` = {"token", "mythos"} por
+# cuenta en el Secret `claude-cuentas`, montado como directorio (optional: sin Secret, vacio). Cada
+# peticion `claude-*` mira si cambio y aplica altas, rotaciones y bajas al Router de ESTE proceso. Un id
+# que ya esta en el manifiesto manda el manifiesto. La politica por key no cambia: sigue en el panel.
+# CONTRACT: dgx.litellm.claude-cuentas-secret.v1
+# (ancla: CLAUDE_ACCOUNTS_DIR)
+CLAUDE_ACCOUNTS_DIR = os.environ.get("CLAUDE_ACCOUNTS_DIR", "/var/run/claude-cuentas")
+_CLAUDE_FILE_RE = re.compile(r"^([a-z0-9][a-z0-9-]{0,31})\.json$")
+_claude_dir_signature = [()]
+_claude_dir_accounts = {}  # id -> (token, mythos) de las cuentas que ha dado de alta este proceso
+
+
+def _claude_dir_scan():
+    """((id, ruta, inodo, mtime, tamano), ...) de los ficheros de cuenta. kubelet cambia el inodo al
+    actualizar el Secret. Sin directorio, ninguno."""
+    try:
+        names = sorted(os.listdir(CLAUDE_ACCOUNTS_DIR))
+    except FileNotFoundError:
+        return ()
+    found = []
+    for name in names:
+        match = _CLAUDE_FILE_RE.match(name)
+        if not match:
+            continue
+        path = os.path.join(CLAUDE_ACCOUNTS_DIR, name)
+        try:
+            stat = os.stat(path)
+        except FileNotFoundError:
+            continue
+        found.append((match.group(1), path, stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    return tuple(found)
+
+
+def _claude_file_account(path):
+    """(token, mythos), o None si el fichero no vale. Solo setup-tokens: una API key se factura."""
+    try:
+        with open(path) as source:
+            record = json.load(source)
+        token = record["token"].strip()
+        if not token.startswith("sk-ant-oat"):
+            return None
+        return token, record.get("mythos") is True
+    except Exception:
+        return None
+
+
+def sync_claude_accounts():
+    """Aplica al Router los cambios del directorio de cuentas; sin cambios solo cuesta los `stat`.
+    Un fichero que no vale se ignora (si la cuenta ya estaba, sigue como estaba). Nunca lanza."""
+    try:
+        signature = _claude_dir_scan()
+        if signature == _claude_dir_signature[0]:
+            return
+        from litellm.proxy.proxy_server import llm_router
+        if llm_router is None:
+            return
+        from litellm.router_api import ChangeSet
+        from litellm.types.router import Deployment
+
+        manifest = {(d.get("model_info") or {}).get("id") for d in llm_router.model_list}
+        manifest -= {f"claude-acct-{a}" for a in _claude_dir_accounts}
+        for account in set(_claude_dir_accounts) - {entry[0] for entry in signature}:
+            llm_router.apply(ChangeSet(delete=[f"claude-acct-{account}"]))
+            del _claude_dir_accounts[account]
+            log.warning("session_router: cuenta de Claude %s dada de baja", account)
+        for account, path, *_ in signature:
+            if f"claude-acct-{account}" in manifest:
+                continue
+            record = _claude_file_account(path)
+            if record is None:
+                log.warning("session_router: cuenta de Claude %s: fichero sin setup-token valido; lo ignoro",
+                            account)
+                continue
+            if _claude_dir_accounts.get(account) == record:
+                continue
+            try:
+                llm_router.apply(ChangeSet(upsert=[Deployment(
+                    model_name="claude-*",
+                    litellm_params={"model": "anthropic/claude-*", "api_key": record[0]},
+                    model_info={"id": f"claude-acct-{account}", "ui_group": "Claude", "ui_group_order": 35,
+                                "ui_order": 12, "input_cost_per_token": 0, "output_cost_per_token": 0,
+                                "disable_background_health_check": True},
+                )]))
+            except Exception as exc:  # sin el mensaje: podria llevar el token
+                log.warning("session_router: cuenta de Claude %s no cargada (%s)", account, type(exc).__name__)
+                continue
+            _claude_dir_accounts[account] = record
+            log.warning("session_router: cuenta de Claude %s cargada", account)
+        _claude_dir_signature[0] = signature
+    except Exception as exc:
+        _warn_throttled("claude-cuentas-dir", f"cuentas de Claude del Secret sin aplicar ({type(exc).__name__})")
+
+
 # CONTRACT: dgx.litellm.claude-quota.v1
 # (ancla: claude:quota:) JSON de claude_quota_from_headers por cuenta, Valkey del router.
 CLAUDE_QUOTA_PREFIX = "claude:quota"
@@ -2689,6 +2782,7 @@ def stamp_claude_request(data):
     incluido, no salian del x86 antes de las cuentas por key y no van a empezar a salir."""
     if not str(data.get("model") or "").startswith(CLAUDE_PREFIX):
         return None
+    sync_claude_accounts()
     data["turn_off_message_logging"] = True
     _strip_claude_bad_keys(data.get("messages"))
     sid = _session_id(data)
@@ -2776,10 +2870,11 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     if _claude_is_mythos(model):
         # DGX-1713: solo las cuentas con Mythos; la lista de la key manda (nunca una fuera de ella).
         # Sin contar `empty`: ese contador mide el salto (DGX-1417), no una cuenta sin el modelo.
-        con_mythos = [e for e in order if e["id"] in CLAUDE_MYTHOS_ACCOUNTS]
+        mythos = CLAUDE_MYTHOS_ACCOUNTS | {a for a, (_, tiene) in _claude_dir_accounts.items() if tiene}
+        con_mythos = [e for e in order if e["id"] in mythos]
         if not con_mythos:
             motivo = ("LITELLM_CLAUDE_MYTHOS_ACCOUNTS vacia, sin definir o sin ids validos (falla cerrado)"
-                      if not CLAUDE_MYTHOS_ACCOUNTS else
+                      if not mythos else
                       "ninguna cuenta sana de su politica esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS")
             _warn_throttled(f"claude-mythos-sin-cuenta:{alias}",
                             f"claude: la key {alias!r} no tiene cuenta con Mythos para {model}: {motivo}")
