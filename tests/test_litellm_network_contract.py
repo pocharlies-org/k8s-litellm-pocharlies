@@ -105,6 +105,7 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "alibaba-ds41f1214": 60,
             "alibaba-dsv4-pro": 60,
             "alibaba-dsv4f0731": 60,
+            "alibaba-glm-54": 60,
             "alibaba-glm-53": 60,
             "alibaba-glm-52": 60,
             # INFRA-2208: los dos alias nuevos del plan, mismo presupuesto que sus hermanos.

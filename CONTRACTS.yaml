@@ -559,9 +559,6 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
-      Desde el 28-12-2026 (INFRA-2262, aditivo, publisher DGX-2621) lee `local_flash_respaldo` =
-      ninguno|claude|chatgpt|alibaba (ausente o inválido = sin salto): respaldo de `local-flash` en Orca, con
-      `local_primero_plazas` como umbral.
       DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
       `claude-cloudblue` y, desde el 23-12-2026, `hindsight`, INFRA-1815). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       NOVA-4 (22-12-2026): la key `nova` queda fijada en código a la cuenta `personal` para los GPT de texto
@@ -1665,6 +1662,22 @@ contracts:
       el panel /inferencia (ALIBABA · TOKEN PLAN, campo alibaba.demos_fallback
       de /api/model-routing/config): apagado, la key demos se queda sin salida
       externa. Por defecto y en fail-open: encendido.
+  - id: dgx.session-router.local-flash-salto-log.v1
+    kind: schema
+    value: local-flash-salto
+    anchor: 'session_router: local-flash-salto'
+    role: provider
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    consumers:
+      - dgx-infra services/dashboard (decisiones de «Tráfico ahora», DGX-2628)
+    status: removed
+    approved_by: dani 2026-12-28 (INFRA-2262, revertir #584, #586 y #587)
+    note: >-
+      ADD 2026-12-28 (INFRA-2262 C6): `session_router: local-flash-salto origen= respaldo= conv= sid= -> destino (razon=)`,
+      WARNING, una por petición que salta. El panel la parsea desde Loki: cambiar el orden o el nombre de un campo lo rompe.
+
   - id: dgx.litellm.key-fallbacks.local-flash.v1
     kind: allowlist
     value: aurora-rca
@@ -1672,7 +1685,8 @@ contracts:
     role: provider
     files:
       - k8s/manifest.yaml
-    status: active
+    status: removed
+    approved_by: dani 2026-12-28 (INFRA-2262, revertir #584, #586 y #587)
     note: >-
       ADD 2026-12-28 (INFRA-2262, Dani; dictamen de security). Las keys selladas `aurora-rca` y `jarvis` salen a
       Alibaba solo cuando piden `local-flash`; `jarvis`, además, solo sin imagen, audio ni fichero (SC-7517).
@@ -2808,3 +2822,6 @@ contracts:
       INFRA-2208 (2026-12-27), aditivo. `alibaba-qwen4-35b-a3b` (chat, razonamiento, vision,
       herramientas; cuentas 1 y 2) y `alibaba-happywan` (video por POST/GET /v1/videos, 1080P,
       solo cuenta 1). Ninguno tiene fallback ni se mezcla con `qwen4-35b` (MacBook).
+      INFRA-2275 (2026-12-28), aditivo. `alibaba-glm-54` (chat, razonamiento, vision, herramientas; cuentas 1 y 2);
+      `alibaba-glm-53` y `alibaba-glm-52` siguen. En el mismo cambio, `or-glm`, `or-nemotron` y `or-lfm` pasan a sus
+      sucesores `:free` (los anteriores dan 404), sin renombrar ningun alias.

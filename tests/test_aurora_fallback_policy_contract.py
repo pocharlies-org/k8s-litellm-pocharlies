@@ -30,7 +30,6 @@ WANT_FN = {
     "_ready_tooling_modes",
     "_resolve_key_label",
     "_select_ready_tooling_mode",
-    "_solo_texto",
     "_tooling_mode_for_model",
     "_tooling_route_for_state",
     "_tooling_target_for_compute_mode",
@@ -38,8 +37,6 @@ WANT_FN = {
 WANT_CONST = {
     "KEY_DIRECT_FALLBACK_MODELS",
     "KEY_TOOLING_FALLBACKS",
-    "MEDIA_KEYS",
-    "MEDIA_PART_TYPES",
     "NO_FALLBACK_KEY_ALIASES",
     "TOOLING_FALLBACKS",
     "TOOLING_MODE_COMPONENTS",
@@ -165,15 +162,6 @@ def test_aurora_y_synapse_no_caen_a_la_nube(hook, key_alias):
     assert hook._tooling_route_for_state(
         READY_DS, solo_cloud, disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
-
-
-@pytest.mark.parametrize("key_alias,sale", [("aurora-rca", True), ("jarvis", True), ("hindsight", False),
-                                            ("brain", False)])
-def test_local_flash_pedido_por_su_nombre(hook, key_alias, sale):
-    """INFRA-2262: el sello se mira con el nombre pedido; el del perfil, pedido directo, sigue sellado."""
-    data = {"model": "qwen38-flash-next", "messages": [{"role": "user", "content": "hola"}]}
-    assert hook._apply_key_fallback_policy(dict(data), {"key_alias": key_alias}, "local-flash") is not sale
-    assert hook._apply_key_fallback_policy(dict(data), {"key_alias": key_alias}) is True
 
 
 def test_policy_is_wired_before_tooling_resolution():
