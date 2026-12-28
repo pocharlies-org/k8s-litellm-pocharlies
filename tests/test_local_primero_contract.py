@@ -162,7 +162,7 @@ def test_la_mesa_en_modo_chatgpt_sigue_sin_rescate_y_el_rescate_respeta_el_claud
         assert (await router.local_first_mesa(data, "sonnet-claude"))[0] == "local-primero-chatgpt"
 
         elegir.config["subagentes_familias"] = {"claude": "claude-sonnet"}
-    elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
+        elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
         elegir.config["company"] = {"claude_gate": {"mode": "block", "allow": [], "target": "", "max_tokens": 0}}
         compania = {**_data("a"), "metadata": {"user_api_key_alias": "orca"},
                     "headers": {"x-claude-class": router.COMPANY_CLASS}}
