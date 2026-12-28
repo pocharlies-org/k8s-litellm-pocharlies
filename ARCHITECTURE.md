@@ -52,6 +52,11 @@ Fuera de Orca, `local-flash` desborda a Alibaba por la válvula del `session_rou
 las keys selladas (`NO_FALLBACK_KEY_ALIASES`: `hindsight`, `brain`…), que nunca salen. `aurora-rca` y `jarvis`
 (este solo sin imagen, audio ni fichero) salen únicamente cuando piden `local-flash` (dictamen de security); `local-flash-uncensored` no desborda nunca. Selector de Orca sin `local-primero-*`: INFRA-2255 e INFRA-2259.
 
+Cada petición de `local-flash` que salta deja una línea `WARNING` (`dgx.session-router.local-flash-salto-log.v1`, la
+cuenta «Tráfico ahora», DGX-2628): `session_router: local-flash-salto origen=orca|fuera respaldo=ninguno|claude|chatgpt|alibaba
+conv=<24 últimos de la clave, o -> sid=<sesión, o -> -> <alias destino> (razon=<motivo>)`. Sin salto no hay línea. El
+respaldo nativo del Router (`router_settings.fallbacks`, si el residente falla) no la emite.
+
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
