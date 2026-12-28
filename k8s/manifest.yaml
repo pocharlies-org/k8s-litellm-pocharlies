@@ -5400,7 +5400,8 @@ data:
                 return _compute_mode_cache["state"]
             state = None
             try:
-                async with httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS) as client:
+                async with httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS,
+                                             verify=COMPUTE_MODE_URL.startswith("https")) as client:
                     response = await client.get(COMPUTE_MODE_URL)
                 response.raise_for_status()
                 candidate = response.json()
@@ -6428,6 +6429,7 @@ data:
 
 
     def _register_catalog_context_endpoint_wrappers():
+        import hashlib
         import inspect
         from litellm.proxy import proxy_server
         from starlette.responses import Response
@@ -6440,6 +6442,10 @@ data:
         # El middleware HTTP ya no se puede registrar al importar el hook: Starlette
         # rechaza `@app.middleware` cuando la aplicacion ya arranco. Envolvemos las
         # rutas del catalogo, que siguen siendo el mismo punto de respuesta.
+        # INFRA-2214: parsear y serializar el catálogo entero paraba el bucle del proxy 0,5 s por petición. Mismo
+        # cuerpo de LiteLLM y mismos residentes = misma respuesta.
+        cache = {}
+
         for route in getattr(proxy_server.app, "routes", ()):
             path = getattr(route, "path", "")
             if not _catalog_path(path):
@@ -6463,11 +6469,19 @@ data:
                             or "application/json" not in result.headers.get("content-type", "")
                         ):
                             return result
-                        payload = json.loads(body)
-                        if _path in MODEL_INFO_PATHS:
-                            _merge_catalog_reasoning_capabilities(payload, model_list)
-                        await _publish_resident_context(payload, model_list)
-                        encoded = json.dumps(payload, separators=(",", ":")).encode()
+                        state = await _compute_mode_state()
+                        key = (_path, hashlib.sha256(body).digest(), _ready_tooling_modes(state),
+                               (state or {}).get("desired_mode"), (state or {}).get("effective_mode"))
+                        encoded = cache.get(key)
+                        if encoded is None:
+                            payload = json.loads(body)
+                            if _path in MODEL_INFO_PATHS:
+                                _merge_catalog_reasoning_capabilities(payload, model_list)
+                            await _publish_resident_context(payload, model_list)
+                            encoded = json.dumps(payload, separators=(",", ":")).encode()
+                            if len(cache) >= 64:  # una entrada por vista de clave; no crece sin fin
+                                cache.clear()
+                            cache[key] = encoded
                         headers = dict(result.headers)
                         headers.pop("content-length", None)
                         return Response(
@@ -10759,7 +10773,7 @@ data:
     # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
     # False sin tocar data. Presupuesto por operación:
     # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-    # refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+    # refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
     # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
     import asyncio
     import gc
@@ -10894,8 +10908,9 @@ data:
     # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
     CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
     # INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
-    # la lectura de pines caducaba con la Valkey sana.
-    REDIS_OP_TIMEOUT_SECONDS = 0.5
+    # la lectura de pines caducaba con la Valkey sana. Y el bucle del proxy se para 0,5-0,9 s (CPU propia): el plazo
+    # vence aunque la respuesta ya haya llegado, así que va por encima de esas paradas.
+    REDIS_OP_TIMEOUT_SECONDS = 0.9
     # Timeout de la ESCRITURA sticky, que va en background (fire-and-forget, fix del
     # defecto 1 del QA live 21-09: con 100 ms en el camino de la petición ~99% de los
     # sticky_set morían bajo carga y el binding no aterrizaba nunca). Fuera del
@@ -17594,7 +17609,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eb1f10db97da
+        config.k8s.e-dani.com/revision: config-50126de1d868
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18648,7 +18663,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-eb1f10db97da
+        config.k8s.e-dani.com/revision: config-50126de1d868
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18966,7 +18981,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-eb1f10db97da
+        config.k8s.e-dani.com/revision: config-50126de1d868
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19559,7 +19574,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-eb1f10db97da
+        config.k8s.e-dani.com/revision: config-50126de1d868
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
