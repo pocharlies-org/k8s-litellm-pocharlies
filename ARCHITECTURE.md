@@ -40,7 +40,7 @@ copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, cont
 `local_primero_plazas` en uso (panel, 1-64, 20 si falta; INFRA-2199; `proveedores.local` sigue mandando si es menor); si no, al `sonnet` de su
 familia en `subagentes_familias` del panel. Pidiendo el alias, se fija por id de sesión + primer turno de usuario (un
 subagente decide solo; las mesas de C8, por id de sesión) en `session-router:localprimero:*` (7 días); en local va
-sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
+sellada (ni fallback ni desborde, salvo el rescate de abajo). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
 en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
 ChatGPT (C8; subagentes y conversaciones abiertas, no).
 Si el residente da error o no responde, `local-primero-claude` (INFRA-2286) reenvía la misma petición al `sonnet` de
