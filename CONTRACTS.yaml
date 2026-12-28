@@ -910,7 +910,7 @@ contracts:
       y un pin en una cuenta sin Mythos se re-elige (ver dgx.session-router.claude-account-pin.v1).
       Se lee UNA vez al cargar el modulo: cambiarla es un rollout del Deployment. FALLA
       CERRADO: sin definir, vacia o sin ids validos ([a-z0-9-]; lo que no lo es se
-      descarta con aviso de cuantos), ningun Mythos tiene cuenta (lista vacia, como una
+      descarta con aviso de cuantos) y sin cuentas `mythos: true` del Secret, ningun Mythos tiene cuenta (lista vacia, como una
       key sin politica) y un log.warning lo dice; tambien la lista vacia por interseccion
       (ninguna cuenta sana de la key esta en la env). Los demas modelos no la miran. La
       ventana de Fable (salto_fable) sigue siendo solo de Fable: Mythos no trae las

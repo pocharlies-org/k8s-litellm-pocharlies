@@ -2423,9 +2423,9 @@ async def alibaba_account_filter(model, healthy_deployments, request_kwargs):
 #   - Valkey caido -> sin lecturas ni pin: todas empatan y va la primera de la lista (determinista,
 #     la misma en las dos replicas).
 #   - Modelo Mythos (DGX-1713, 19-11): no todas las suscripciones lo tienen. Antes del pin, de los saltos
-#     y del margen, las candidatas son las de la lista de la key QUE ESTAN en la env
-#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS; un pin en una cuenta sin Mythos no vale y la conversacion se
-#     re-elige y muda. Sin la env (o sin ids validos) Mythos no tiene cuenta: falla cerrado.
+#     y del margen, las candidatas son las de la lista de la key QUE TIENEN Mythos (env
+#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS o `mythos: true` en el Secret claude-cuentas); un pin en una cuenta
+#     sin Mythos no vale y la conversacion se re-elige y muda. Sin ninguna, falla cerrado.
 CLAUDE_PREFIX = "claude-"
 _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 
@@ -2436,8 +2436,9 @@ _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 # (control claude-opus-5-5: 200 en las 8). Elegir una de esas tres para un Mythos devolvia el 404 al
 # cliente, y el cooldown del Router no corre en estos deployments (DGX-1649), asi que nada lo evitaba.
 # LITELLM_CLAUDE_MYTHOS_ACCOUNTS (env del Deployment litellm; ids de cuenta separados por comas) es la
-# lista de cuentas CON Mythos. Se lee UNA vez al cargar el modulo, como las demas LITELLM_*: cambiarla
-# es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, ningun Mythos tiene cuenta. Los
+# lista de cuentas del manifiesto CON Mythos. Se lee UNA vez al cargar el modulo, como las demas
+# LITELLM_*: cambiarla es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, y sin cuentas
+# del Secret claude-cuentas con `mythos: true`, ningun Mythos tiene cuenta. Los
 # modelos que no son Mythos no la miran nunca. (Mythos no trae las cabeceras 7d_oi de Fable: su ventana
 # propia no aplica aqui, ver _claude_over_salto.)
 # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
@@ -2834,7 +2835,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     son `claude-*`, o sin ids `claude-acct-*`, pasan intactos.
 
     Un modelo Mythos (DGX-1713) solo puede ir a las cuentas de la lista de la key que
-    estan en LITELLM_CLAUDE_MYTHOS_ACCOUNTS, y eso se aplica ANTES del pin, de los saltos y
+    tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret claude-cuentas), y eso se aplica ANTES del pin, de los saltos y
     del margen: un pin en una cuenta sin Mythos no vale y la conversacion muda."""
     if not str(model or "").startswith(CLAUDE_PREFIX) or not healthy_deployments:
         return healthy_deployments
@@ -2875,7 +2876,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
         if not con_mythos:
             motivo = ("LITELLM_CLAUDE_MYTHOS_ACCOUNTS vacia, sin definir o sin ids validos (falla cerrado)"
                       if not mythos else
-                      "ninguna cuenta sana de su politica esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS")
+                      "ninguna cuenta sana de su politica tiene Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret)")
             _warn_throttled(f"claude-mythos-sin-cuenta:{alias}",
                             f"claude: la key {alias!r} no tiene cuenta con Mythos para {model}: {motivo}")
             return []
