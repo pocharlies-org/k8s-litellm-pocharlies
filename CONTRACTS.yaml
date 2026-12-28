@@ -1664,6 +1664,19 @@ contracts:
       el panel /inferencia (ALIBABA · TOKEN PLAN, campo alibaba.demos_fallback
       de /api/model-routing/config): apagado, la key demos se queda sin salida
       externa. Por defecto y en fail-open: encendido.
+  - id: dgx.litellm.key-fallbacks.local-flash.v1
+    kind: allowlist
+    value: aurora-rca
+    anchor: '"aurora-rca": {"local-flash"'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2262, Dani; dictamen de security). Las keys selladas `aurora-rca` y `jarvis` salen a
+      Alibaba solo cuando piden `local-flash`; `jarvis`, además, solo sin imagen, audio ni fichero (SC-7517).
+      `hindsight` y `brain` siguen selladas.
+
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
     # a la API key de pago de Anthropic; Hindsight ya no lleva respaldo propio.
