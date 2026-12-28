@@ -181,6 +181,12 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 
 ## 5. Cómo se construye aquí
 
+**Destino del desborde de `local-flash`** (INFRA-2287): cuándo desborda no cambia; el panel elige a qué proveedor
+(`local_flash_respaldo` = `claude`, `chatgpt`, `alibaba`) y modelo (`local_flash_modelo`). Sin elección, sin cuentas de
+Claude o sin permiso de ChatGPT para la key, va al gemelo de Alibaba. La conversación no cambia de destino a mitad, las
+keys selladas y `-uncensored` no salen, y con Alibaba caída (cooldown) tampoco salta a otro proveedor. Cada salto deja
+la línea `local-flash-salto` (DGX-2628).
+
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
 tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revision_bump_contract.py --fix` recalcula los hashes):

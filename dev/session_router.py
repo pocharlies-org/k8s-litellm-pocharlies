@@ -193,6 +193,12 @@ LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
 LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
 _local_first_pins = {}
 
+# INFRA-2287 (Dani 28-12): cuando `local-flash` desborda, el panel elige a qué proveedor y modelo. Cuándo desborda no
+# cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
+# CONTRACT: dgx.model-routing.local-flash-destino.v1
+FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
+FLASH_PIN_PREFIX = "session-router:flashdest:"
+
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
     "redis://litellm-valkey.litellm.svc.cluster.local:6379/0",
@@ -652,6 +658,8 @@ DEFAULT_CONFIG = {
     "subagentes_familias": {},
     "modos_local_primero": {},
     "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
+    "local_flash_respaldo": None,
+    "local_flash_modelo": None,
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1051,6 +1059,9 @@ def _sanitize(raw):
         k: v["sonnet"].strip() for k, v in familias.items()
         if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
     }
+    respaldo, modelo = raw.get("local_flash_respaldo"), raw.get("local_flash_modelo")
+    config["local_flash_respaldo"] = respaldo if respaldo in FLASH_FAMILIAS else None
+    config["local_flash_modelo"] = modelo.strip() if isinstance(modelo, str) and modelo.strip() else None
     return config
 
 
@@ -1791,10 +1802,11 @@ CLAUDE_PLAN_BETA = os.environ.get("SESSION_ROUTER_CLAUDE_PLAN_BETA", "context-1m
 CLAUDE_PLAN_MAX_TOKENS = int(os.environ.get("SESSION_ROUTER_CLAUDE_PLAN_MAX_TOKENS", "64000"))
 
 
-def _rewrite_to_claude(data, sid, reason):
+def _rewrite_to_claude(data, sid, reason, modelo=None):
     """Residente -> Claude con el modelo, la beta de ventana larga y el tope del plan."""
     original = data.get("model")
-    data["model"] = CLAUDE_PLAN_MODEL
+    modelo = modelo or CLAUDE_PLAN_MODEL
+    data["model"] = modelo
     data.pop("api_base", None)
     data.pop("api_key", None)
     if CLAUDE_PLAN_MAX_TOKENS and isinstance(data.get("max_tokens"), int) \
@@ -1813,8 +1825,8 @@ def _rewrite_to_claude(data, sid, reason):
     metadata["_session_routing_rerouted"] = True
     metadata["_session_routing_reason"] = reason
     metadata["_router_original_model"] = original
-    metadata["_router_resolved_model"] = CLAUDE_PLAN_MODEL
-    log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, CLAUDE_PLAN_MODEL, reason, sid or "-")
+    metadata["_router_resolved_model"] = modelo
+    log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, modelo, reason, sid or "-")
 
 
 def _rewrite(data, sid, reason):
@@ -3592,7 +3604,42 @@ async def local_first(data, alias, local_ready, intentar, clave=None):
     return None if destino == "local" else destino
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+async def _local_flash_destino(data, sid):
+    """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
+    La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
+    clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
+    config = await _config()
+    destino = await _local_first_pin(clave) if sid else None
+    if not destino:
+        familia = config.get("local_flash_respaldo") or "alibaba"
+        modelo = config.get("local_flash_modelo")
+        if not modelo and familia != "alibaba":
+            modelo = config.get("subagentes_familias", {}).get(familia)
+        destino = modelo or data["model"]
+    if destino.startswith(CLAUDE_PREFIX):
+        if _claude_plan_allowed(config, data):
+            _rewrite_to_claude(data, sid, "local_flash_panel", destino)
+    elif destino.startswith("gpt-"):
+        permitidas = os.environ.get("LITELLM_CHATGPT_ALLOWED_KEYS", "").split(",")
+        if _key_alias(data) in {a.strip() for a in permitidas if a.strip()}:
+            data["model"] = data["metadata"]["_router_resolved_model"] = destino
+    else:
+        data["model"] = data["metadata"]["_router_resolved_model"] = destino
+    if sid:
+        _local_first_guardar(clave, data["model"])
+
+
+# CONTRACT: dgx.session-router.local-flash-salto-log.v1
+def _log_salto(data, origen, sid):
+    """Una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
+    destino = data["model"]
+    respaldo = "claude" if destino.startswith(CLAUDE_PREFIX) else "chatgpt" if destino.startswith("gpt-") else "alibaba"
+    log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=- sid=%s -> %s (razon=%s)",
+                origen, respaldo, "".join(str(sid or "-").split()), destino,
+                data["metadata"].get("_session_routing_reason"))
+
+
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3615,6 +3662,12 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
+    if rewrote and pedido == "local-flash":
+        try:
+            await _local_flash_destino(data, info["sid"])
+        except Exception as exc:
+            log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+        _log_salto(data, origen, info["sid"])
     # Una línea por petición cuando el routing de sesión está en juego
     # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
     # rastro — la causa real era invisible). Sin features activos, silencio:
