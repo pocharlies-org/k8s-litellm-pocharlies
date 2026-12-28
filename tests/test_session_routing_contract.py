@@ -2186,6 +2186,9 @@ def test_codex_se_liga_por_su_ventana(router_mod):
     assert router_mod._session_id({"litellm_trace_id": SID}) == SID
 
 
+CLAUDE_CODE = {"headers": {"user-agent": "claude-cli/2.1.0 (external, cli)"}}
+
+
 # ── INFRA-2287: el panel elige proveedor y modelo del desborde de local-flash ───
 
 
@@ -2201,7 +2204,7 @@ def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg,
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
     router_mod._local_first_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]}, **cfg))
-    data = _data(metadata={"user_api_key_alias": "orca"})
+    data = _data(metadata={"user_api_key_alias": "orca"}, proxy_server_request=CLAUDE_CODE)
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, resident_ready=True, pedido=pedido)) is True
     assert data["model"] == esperado == data["metadata"]["_router_resolved_model"]
 
@@ -2227,3 +2230,13 @@ def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatc
         asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash"))
         vistos.append(data["model"])
     assert vistos == ["gpt-6.2-sol", "gpt-6.2-sol"]
+
+
+def test_local_flash_a_claude_solo_para_claude_code(router_mod):
+    router_mod._local_first_pins.clear()
+    _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]},
+                          local_flash_respaldo="claude", local_flash_modelo="claude-sonnet-5-6"))
+    data = _data(metadata={"user_api_key_alias": "orca"},
+                 proxy_server_request={"headers": {"user-agent": "codex_cli_rs/1.0"}})
+    assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
+    assert data["model"] == OVERFLOW
