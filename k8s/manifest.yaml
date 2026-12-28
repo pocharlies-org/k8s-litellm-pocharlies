@@ -9646,7 +9646,9 @@ data:
 
             requested_model = data.get("model", "")
             # INFRA-2074: «local primero» se decide aquí y sigue como un nombre normal. En local va sellada: la
-            # conversación no salta después ni por fallback ni por session_router.
+            # conversación no salta después por session_router. INFRA-2286: `local-primero-claude` cambia el sello al
+            # final por un fallback a Claude, para cuando el residente da error o no responde.
+            rescate = None
             local_first_local = False
             local_first_id = None
             clave = None
@@ -9662,6 +9664,9 @@ data:
                     data, requested_model, _resolve_key_label(user_api_key_dict), call_type, local_first_id, clave)
                 local_first_local = respaldo is None
                 if local_first_local:
+                    if (requested_model == session_router.LOCAL_FIRST_RESCATE_ALIAS
+                            and _resolve_key_label(user_api_key_dict) not in NO_FALLBACK_KEY_ALIASES):
+                        rescate = await session_router.local_first_rescate(data)
                     data["disable_fallbacks"] = True
                 requested_model = data["model"] = respaldo or "local-flash"
             # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
@@ -10306,6 +10311,9 @@ data:
             # la haya metido quien la haya metido.
             _strip_stream_options_without_stream(data)
 
+            if rescate:  # INFRA-2286: lo último, con todo lo del residente ya escrito
+                session_router.local_first_abrir(data, rescate)
+
             return data
 
         def pre_call_hook(self, user_api_key_dict, cache, data, call_type):
@@ -10769,6 +10777,7 @@ data:
     # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
     import asyncio
     import gc
+    import copy
     import hashlib
     import json
     import logging
@@ -14170,8 +14179,8 @@ data:
         pin = await _local_first_pin(clave)
         familia = next((f for f in ("claude", "chatgpt")
                         if config.get("subagentes_familias", {}).get(f) == pedido), None)
-        if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
-            return "local-primero-claude", clave
+        if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
+            return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
         alias = config.get("modos_local_primero", {}).get(familia)
         if not pin and alias and not _con_historia(data):
             return alias, clave
@@ -14204,6 +14213,43 @@ data:
                 _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
 
         _schedule(escribir())
+
+
+    LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
+    # Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
+    LOCAL_FIRST_RESCATE_CAMPOS = (
+        "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
+        "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
+        "chat_template_kwargs", "stream_options")
+
+
+    async def local_first_rescate(data):
+        """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
+        None si este llamante no puede usar Claude."""
+        config = await _config()
+        modelo = config.get("subagentes_familias", {}).get("claude")
+        if not modelo or not _claude_plan_allowed(config, data):
+            return None
+        rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
+        _strip_claude_bad_keys(rescate.get("messages"))
+        rescate.update(model=modelo, turn_off_message_logging=True)
+        # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
+        if _claude_class(data) == COMPANY_CLASS and (
+                _company_claude(config, rescate, modelo) is not None
+                or not rescate["model"].startswith(CLAUDE_PREFIX)):
+            return None
+        return rescate
+
+
+    def local_first_abrir(data, rescate):
+        """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
+        Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
+        sync_claude_accounts()
+        for campo in LOCAL_FIRST_RESCATE_CAMPOS:
+            if campo in data:
+                rescate.setdefault(campo, None)
+        data.pop("disable_fallbacks", None)
+        data["fallbacks"] = [rescate]
 
 
     async def local_first(data, alias, local_ready, intentar, clave=None):
@@ -17569,7 +17615,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-134ea7c23f73
+        config.k8s.e-dani.com/revision: config-98d9e1f4ca9e
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18623,7 +18669,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-134ea7c23f73
+        config.k8s.e-dani.com/revision: config-98d9e1f4ca9e
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18941,7 +18987,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-134ea7c23f73
+        config.k8s.e-dani.com/revision: config-98d9e1f4ca9e
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19534,7 +19580,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-134ea7c23f73
+        config.k8s.e-dani.com/revision: config-98d9e1f4ca9e
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

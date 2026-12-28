@@ -103,6 +103,7 @@
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
+import copy
 import hashlib
 import json
 import logging
@@ -3504,8 +3505,8 @@ async def local_first_mesa(data, pedido):
     pin = await _local_first_pin(clave)
     familia = next((f for f in ("claude", "chatgpt")
                     if config.get("subagentes_familias", {}).get(f) == pedido), None)
-    if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
-        return "local-primero-claude", clave
+    if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
+        return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
     alias = config.get("modos_local_primero", {}).get(familia)
     if not pin and alias and not _con_historia(data):
         return alias, clave
@@ -3538,6 +3539,43 @@ def _local_first_guardar(clave, destino):
             _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
 
     _schedule(escribir())
+
+
+LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
+# Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
+LOCAL_FIRST_RESCATE_CAMPOS = (
+    "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
+    "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
+    "chat_template_kwargs", "stream_options")
+
+
+async def local_first_rescate(data):
+    """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
+    None si este llamante no puede usar Claude."""
+    config = await _config()
+    modelo = config.get("subagentes_familias", {}).get("claude")
+    if not modelo or not _claude_plan_allowed(config, data):
+        return None
+    rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
+    _strip_claude_bad_keys(rescate.get("messages"))
+    rescate.update(model=modelo, turn_off_message_logging=True)
+    # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
+    if _claude_class(data) == COMPANY_CLASS and (
+            _company_claude(config, rescate, modelo) is not None
+            or not rescate["model"].startswith(CLAUDE_PREFIX)):
+        return None
+    return rescate
+
+
+def local_first_abrir(data, rescate):
+    """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
+    Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
+    sync_claude_accounts()
+    for campo in LOCAL_FIRST_RESCATE_CAMPOS:
+        if campo in data:
+            rescate.setdefault(campo, None)
+    data.pop("disable_fallbacks", None)
+    data["fallbacks"] = [rescate]
 
 
 async def local_first(data, alias, local_ready, intentar, clave=None):

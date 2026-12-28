@@ -128,3 +128,45 @@ def test_el_umbral_no_sube_el_tope_global_de_locales():
         assert await elegir(_data("b"), "r2") == "sonnet-chatgpt"
 
     asyncio.run(run())
+
+
+def test_el_rescate_quita_el_sello_y_manda_a_claude_la_peticion_sin_ajustes_del_local():
+    async def run():
+        elegir = _montaje({})
+        router = elegir.router
+        elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
+        data = {**_data("a"), "temperature": 1, "metadata": {"user_api_key_alias": "orca"}}
+        rescate = await router.local_first_rescate(data)
+        data.update(disable_fallbacks=True, temperature=0.6, extra_body={"priority": 1})
+        data["messages"].append({"role": "system", "content": "ajuste del local"})
+        router.local_first_abrir(data, rescate)
+        [salto] = data["fallbacks"]
+        assert "disable_fallbacks" not in data
+        assert (salto["model"], salto["temperature"], salto["extra_body"]) == ("sonnet-claude", 1, None)
+        assert salto["messages"] == [{"role": "user", "content": "a"}]
+        elegir.config["claude_accounts"] = {}
+        assert await router.local_first_rescate(data) is None
+
+    asyncio.run(run())
+
+
+def test_la_mesa_en_modo_chatgpt_sigue_sin_rescate_y_el_rescate_respeta_el_claude_gate():
+    async def run():
+        elegir = _montaje({})
+        router = elegir.router
+        elegir.config.update(router._sanitize(
+            {"subagentes_familias": FAMILIAS, "agentes_modelos": {"modo": "local-primero-chatgpt"}}))
+        data = {**_data("hola", sid="m1"), "proxy_server_request": {"headers": {}}}
+        alias, clave = await router.local_first_mesa(data, "sonnet-claude")
+        assert await router.local_first(data, alias, True, lambda plazas: asyncio.sleep(0), clave) is None
+        assert (await router.local_first_mesa(data, "sonnet-claude"))[0] == "local-primero-chatgpt"
+
+        elegir.config["subagentes_familias"] = {"claude": "claude-sonnet"}
+        elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
+        elegir.config["company"] = {"claude_gate": {"mode": "block", "allow": [], "target": "", "max_tokens": 0}}
+        compania = {**_data("a"), "metadata": {"user_api_key_alias": "orca"},
+                    "headers": {"x-claude-class": router.COMPANY_CLASS}}
+        assert await router.local_first_rescate(compania) is None
+        assert await router.local_first_rescate({**compania, "headers": {}}) is not None
+
+    asyncio.run(run())

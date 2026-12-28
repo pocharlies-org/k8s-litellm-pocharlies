@@ -140,6 +140,8 @@ contracts:
       INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
       orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
       /api/model-routing/config, and stays there.
+      INFRA-2286 (2026-12-28): local-primero-claude additionally resends a request that the resident fails or does not
+      answer to that Claude sonnet (per-request Router fallback); the conversation stays pinned to local.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
