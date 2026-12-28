@@ -3530,6 +3530,15 @@ def _local_first_guardar(clave, destino):
     _schedule(escribir())
 
 
+# CONTRACT: dgx.session-router.local-flash-salto-log.v1
+def _log_salto(origen, destino, conv, sid, razon):
+    """INFRA-2262 C6: una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
+    respaldo = next((f for p, f in (("claude", "claude"), ("gpt", "chatgpt"), ("alibaba", "alibaba"))
+                     if p in destino), "ninguno")
+    log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=%s sid=%s -> %s (razon=%s)",
+                origen, respaldo, conv, "".join(str(sid or "-").split()), destino, razon)
+
+
 async def local_flash_orca(data, local_ready):
     """INFRA-2262: la clave del pin si este `local-flash` de Orca decide ahora (o ya decidió) entre el residente y el
     respaldo del panel; None = sigue como antes: conversación empezada sin pin, o sin respaldo y sin residente."""
@@ -3576,12 +3585,15 @@ async def local_first(data, alias, local_ready, intentar, clave=None):
         freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
         destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
     _local_first_guardar(key, destino)
-    log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                _session_id(data) or "-", destino, motivo)
+    if alias != "local-flash":
+        log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                    _session_id(data) or "-", destino, motivo)
+    elif destino != "local":
+        _log_salto("orca", destino, key[-24:], _session_id(data), motivo)
     return None if destino == "local" else destino
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3604,6 +3616,8 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
+    if rewrote and pedido == "local-flash":
+        _log_salto(origen, data["model"], "-", info["sid"], data["metadata"]["_session_routing_reason"])
     # Una línea por petición cuando el routing de sesión está en juego
     # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
     # rastro — la causa real era invisible). Sin features activos, silencio:

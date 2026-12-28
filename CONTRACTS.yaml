@@ -1664,6 +1664,21 @@ contracts:
       el panel /inferencia (ALIBABA · TOKEN PLAN, campo alibaba.demos_fallback
       de /api/model-routing/config): apagado, la key demos se queda sin salida
       externa. Por defecto y en fail-open: encendido.
+  - id: dgx.session-router.local-flash-salto-log.v1
+    kind: schema
+    value: local-flash-salto
+    anchor: 'session_router: local-flash-salto'
+    role: provider
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    consumers:
+      - dgx-infra services/dashboard (decisiones de «Tráfico ahora», DGX-2628)
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2262 C6): `session_router: local-flash-salto origen= respaldo= conv= sid= -> destino (razon=)`,
+      WARNING, una por petición que salta. El panel la parsea desde Loki: cambiar el orden o el nombre de un campo lo rompe.
+
   - id: dgx.litellm.key-fallbacks.local-flash.v1
     kind: allowlist
     value: aurora-rca
