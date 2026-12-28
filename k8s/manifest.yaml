@@ -6431,7 +6431,7 @@ data:
     # async_pre_call_hook: el fork llama al `async_token_count_model_hook` de cada CustomLogger antes de resolver el
     # alias fijo del Router (pocharlies-org/litellm#19), y sin el `local-flash` contaria contra qwen38 con llm-ds.
     async def _local_first(data, alias, key_alias, call_type, tracking_id, clave=None):
-        """INFRA-2074: el respaldo de un `local-primero-*` (o del `local-flash` de Orca), o None si va al residente (con la plaza ya cogida)."""
+        """INFRA-2074: el respaldo de un `local-primero-*`, o None si va al residente (con la plaza ya cogida)."""
         local = await _local_model_target("local-flash")
         ready, _ = _compute_mode_allows_local(await _compute_mode_state(), local)
         for campo in ("metadata", "litellm_metadata"):  # si el pre-call falla, el hook de fallo suelta la plaza
@@ -6890,9 +6890,6 @@ data:
     # Postgres (fallback_access_check); el gate le sigue negando pedirlo por su nombre.
     # CONTRACT: dgx.litellm.key-fallbacks.hindsight.v1
     KEY_DIRECT_FALLBACK_MODELS = {
-        # INFRA-2262 (Dani 28-12, dictamen de security): `local-flash` sale de casa; lo demás de la key sigue sellado.
-        "aurora-rca": {"local-flash": ()},
-        "jarvis": {"local-flash": ()},  # solo texto (`_solo_texto`): la visión, siempre en local (SC-7517)
         "synapse": {"correo-clasificador": (), "correo-clasificador-ds": (), "correo-clasificador-exl3": ()},
         "hindsight": {"gpt-6-luna": ({"model": "anthropic-haiku-5-5", "thinking": {"type": "disabled"}},)},
         # 22-12-2026 (NOVA-3, architect): los alias STT de `nova` van sin sello. Su unica
@@ -7055,38 +7052,16 @@ data:
                     out.append({group: keep})
         return out
 
-    MEDIA_PART_TYPES = frozenset((
-        "image", "image_url", "input_image", "audio", "input_audio", "video", "video_url", "input_video",
-        "document", "file", "input_file",
-    ))
-    MEDIA_KEYS = frozenset(("image_url", "images", "audio", "input_audio", "file_data", "file_id", "inline_data"))
-
-    def _solo_texto(valor):
-        """¿Ni imagen, ni audio, ni fichero en ninguna parte (historial y tool_result incluidos)? Lo que no se sabe
-        leer cuenta como que no."""
-        if isinstance(valor, dict):
-            tipo = valor.get("type")
-            if (isinstance(tipo, str) and tipo in MEDIA_PART_TYPES) or MEDIA_KEYS & valor.keys():
-                return False
-            return all(_solo_texto(v) for v in valor.values())
-        if isinstance(valor, (list, tuple)):
-            return all(_solo_texto(v) for v in valor)
-        return valor is None or isinstance(valor, (str, int, float))
-
-    def _apply_key_fallback_policy(data, user_api_key_dict, pedido=None):
+    def _apply_key_fallback_policy(data, user_api_key_dict):
         """Stamp the Router kill switch (or a sealed key's own per-request fallback) and
         return the effective per-request policy."""
         key = _resolve_key_label(user_api_key_dict)
         excepciones = KEY_DIRECT_FALLBACK_MODELS.get(key, {})
-        modelo = data.get("model")
-        if pedido == "local-flash":  # `data["model"]` ya es el del perfil: la excepción va por el nombre pedido
-            texto = key != "jarvis" or _solo_texto([data.get("messages"), data.get("input")])
-            modelo = pedido if texto else None
-        if key in NO_FALLBACK_KEY_ALIASES and modelo not in excepciones:
+        if key in NO_FALLBACK_KEY_ALIASES and data.get("model") not in excepciones:
             data["disable_fallbacks"] = True
-        elif excepciones.get(modelo):
+        elif excepciones.get(data.get("model")):
             # copia: el Router funde cada destino en los kwargs de la llamada
-            data["fallbacks"] = copy.deepcopy(list(excepciones[modelo]))
+            data["fallbacks"] = copy.deepcopy(list(excepciones[data["model"]]))
         return data.get("disable_fallbacks") is True
 
     # ── Fallback de los alias de capacidad del residente ────────────────────────
@@ -9587,19 +9562,14 @@ data:
             # conversación no salta después ni por fallback ni por session_router.
             local_first_local = False
             local_first_id = None
-            clave = mesa = None
+            clave = None
             if session_router is not None and orca_limits is not None:  # C8: las mesas en «local primero»
                 mesa = orca_limits.mesa_de(data, _resolve_key_label(user_api_key_dict))
-                if mesa is not None and requested_model == "local-flash":  # INFRA-2262: salto al respaldo del panel
-                    local = await _local_model_target("local-flash")
-                    ready, _ = _compute_mode_allows_local(await _compute_mode_state(), local)
-                    clave = await session_router.local_flash_orca(data, ready)
-                elif mesa not in (None, orca_limits.WORKER, orca_limits.CHAT):
+                if mesa not in (None, orca_limits.WORKER, orca_limits.CHAT):
                     hallado = await session_router.local_first_mesa(data, requested_model)
                     if hallado:
                         requested_model, clave = hallado
-            if session_router is not None and (requested_model in session_router.LOCAL_FIRST_ALIASES
-                                               or (clave and requested_model == "local-flash")):
+            if session_router is not None and requested_model in session_router.LOCAL_FIRST_ALIASES:
                 local_first_id = str(uuid.uuid4())
                 respaldo = await _local_first(
                     data, requested_model, _resolve_key_label(user_api_key_dict), call_type, local_first_id, clave)
@@ -9719,7 +9689,7 @@ data:
             # misma politica impide que el hook lo reescriba a otra ruta. La marca queda
             # en ``data`` para que el Router cubra tambien el caso distinto en que
             # el alias existe pero todos sus deployments estan unhealthy/cooldown.
-            fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict, local_abstract)
+            fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict)
             # Interruptores «Fallbacks a Alibaba» del panel (25-09-2026, tarjeta
             # ALIBABA · TOKEN PLAN de /inferencia). El de desborde lo aplica
             # session_router por su cuenta; aquí van los otros tres.
@@ -9922,8 +9892,6 @@ data:
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
-                    pedido=local_abstract,
-                    origen="orca" if mesa else "fuera",
                 )
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
@@ -10871,7 +10839,7 @@ data:
     STICKY_KEY_PREFIX = "session-router:sticky:"
     DEFAULT_LOCAL_SLOTS = 8
     LOCAL_SLOTS_CAP = 64
-    # INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` (o `local-flash` de Orca) nuevo va al respaldo. Se cambia
+    # INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
     # en el panel (`local_primero_plazas`).
     DEFAULT_LOCAL_FIRST_SLOTS = 20
     # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
@@ -11251,7 +11219,6 @@ data:
         "subagentes_familias": {},
         "modos_local_primero": {},
         "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
-        "local_flash_respaldo": None,  # panel sin el campo: sin salto
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -11607,8 +11574,6 @@ data:
         alibaba = raw.get("alibaba") if isinstance(raw.get("alibaba"), dict) else {}
         config["alibaba"] = {k: alibaba.get(k) is not False for k in DEFAULT_ALIBABA}
         config["overflow_exempt"] = _sanitize_exempt(raw.get("overflow_exempt"))
-        respaldo = raw.get("local_flash_respaldo")
-        config["local_flash_respaldo"] = respaldo if respaldo in ("ninguno", "claude", "chatgpt", "alibaba") else None
         slots = raw.get("local_slots")
         if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
             config["local_slots"] = slots
@@ -14130,41 +14095,14 @@ data:
         _schedule(escribir())
 
 
-    # CONTRACT: dgx.session-router.local-flash-salto-log.v1
-    def _log_salto(origen, destino, conv, sid, razon):
-        """INFRA-2262 C6: una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
-        respaldo = next((f for p, f in (("claude", "claude"), ("gpt", "chatgpt"), ("alibaba", "alibaba"))
-                         if p in destino), "ninguno")
-        log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=%s sid=%s -> %s (razon=%s)",
-                    origen, respaldo, conv, "".join(str(sid or "-").split()), destino, razon)
-
-
-    async def local_flash_orca(data, local_ready):
-        """INFRA-2262: la clave del pin si este `local-flash` de Orca decide ahora (o ya decidió) entre el residente y el
-        respaldo del panel; None = sigue como antes: conversación empezada sin pin, o sin respaldo y sin residente."""
-        sid = _session_id(data)
-        if sid and not _es_peticion_secundaria(data):  # la sesión sobrevive a la compactación
-            partes = "\x1f".join(("flash", str(_key_alias(data)), sid))
-            clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
-        else:
-            clave = _local_first_key(data, "local-flash")
-        if await _local_first_pin(clave):
-            return clave
-        respaldo = (await _config()).get("local_flash_respaldo")
-        sin_salida = respaldo is None or (respaldo == "ninguno" and not local_ready)
-        return None if sin_salida or _con_historia(data) else clave
-
-
     async def local_first(data, alias, local_ready, intentar, clave=None):
-        """Adónde va un alias `local-primero-*` (o el `local-flash` de Orca, con la familia de `local_flash_respaldo`): None = residente local; si no, el modelo de respaldo. `intentar` coge la
+        """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
         plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
         config = await _config()
-        familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo") or "ninguno"
+        familia = LOCAL_FIRST_ALIASES[alias]
         respaldo = config.get("subagentes_familias", {}).get(familia)
         sin_respaldo = None
-        if familia == "ninguno":
-            sin_respaldo = "respaldo_ninguno"
-        elif not respaldo:
+        if not respaldo:
             sin_respaldo = "sin_tabla_de_familias"
         elif familia == "claude" and not _claude_plan_allowed(config, data):
             sin_respaldo = "sin_cuentas_claude"
@@ -14185,15 +14123,12 @@ data:
             freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
             destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
         _local_first_guardar(key, destino)
-        if alias != "local-flash":
-            log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                        _session_id(data) or "-", destino, motivo)
-        elif destino != "local":
-            _log_salto("orca", destino, key[-24:], _session_id(data), motivo)
+        log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                    _session_id(data) or "-", destino, motivo)
         return None if destino == "local" else destino
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -14216,8 +14151,6 @@ data:
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
-        if rewrote and pedido == "local-flash":
-            _log_salto(origen, data["model"], "-", info["sid"], data["metadata"]["_session_routing_reason"])
         # Una línea por petición cuando el routing de sesión está en juego
         # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
         # rastro — la causa real era invisible). Sin features activos, silencio:
@@ -17484,7 +17417,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-807c57223b18
+        config.k8s.e-dani.com/revision: config-d8ab51f39c39
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18538,7 +18471,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-807c57223b18
+        config.k8s.e-dani.com/revision: config-d8ab51f39c39
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18856,7 +18789,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-807c57223b18
+        config.k8s.e-dani.com/revision: config-d8ab51f39c39
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19449,7 +19382,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-807c57223b18
+        config.k8s.e-dani.com/revision: config-d8ab51f39c39
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
