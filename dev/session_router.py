@@ -103,7 +103,6 @@
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
-import copy
 import hashlib
 import json
 import logging
@@ -184,20 +183,13 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
     "deepseek-v41-flash-exl3-uncensored",
 } | {OVERFLOW_MODEL}
 
-# INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
-# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
-# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
-# CONTRACT: dgx.litellm.local-first-alias.v1
-LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
-LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
-LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
-_local_first_pins = {}
-
 # INFRA-2287 (Dani 28-12): cuando `local-flash` desborda, el panel elige a qué proveedor y modelo. Cuándo desborda no
 # cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
 # CONTRACT: dgx.model-routing.local-flash-destino.v1
 FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
 FLASH_PIN_PREFIX = "session-router:flashdest:"
+FLASH_PIN_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
+_flash_pins = {}
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -279,9 +271,6 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
-# INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
-# en el panel (`local_primero_plazas`).
-DEFAULT_LOCAL_FIRST_SLOTS = 20
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando.
@@ -657,8 +646,6 @@ DEFAULT_CONFIG = {
     "orca_limites": _sanitize_orca_limites(None),
     "priority_by_alias": {},
     "subagentes_familias": {},
-    "modos_local_primero": {},
-    "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
     "local_flash_respaldo": None,
     "local_flash_modelo": None,
 }
@@ -1022,7 +1009,6 @@ def _sanitize(raw):
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
-        ("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS, 1, LOCAL_SLOTS_CAP),
         ("kv_budget_pct", DEFAULT_KV_BUDGET_PCT, 1, 100),
         ("bot_budget_pct", DEFAULT_BOT_BUDGET_PCT, 1, 100),
         ("session_idle_s", DEFAULT_SESSION_IDLE_S, 30, 86400),
@@ -1052,10 +1038,6 @@ def _sanitize(raw):
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
     familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
-    config["modos_local_primero"] = {  # C8: el modo de cada cliente, solo si es «local primero»
-        familia: raw[campo]["modo"] for familia, campo in (("claude", "agentes_modelos"), ("chatgpt", "agentes_codex"))
-        if isinstance(raw.get(campo), dict) and str(raw[campo].get("modo")) in LOCAL_FIRST_ALIASES
-    }
     config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
         k: v["sonnet"].strip() for k, v in familias.items()
         if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
@@ -3451,71 +3433,7 @@ async def apply_company_policy(data, requested_model):
         return False, None
 
 
-def _local_first_key(data, alias):
-    """Identidad de la conversación: id de sesión y primer turno de usuario. El id solo no vale: un subagente puede
-    compartirlo con su padre, pero no su primer mensaje. El system queda fuera porque puede cambiar a media charla."""
-    items = data.get("messages") or data.get("input")
-    primero = [items] if isinstance(items, str) else []
-    for item in items if isinstance(items, list) else []:
-        role = item.get("role") if isinstance(item, dict) else None
-        if role == "user":
-            turno = _sin_cache_control(item.get("content"))
-            # La misma frase como cadena o como bloque de texto es el mismo turno.
-            primero.append([{"type": "text", "text": turno}] if isinstance(turno, str) else turno)
-        elif role not in ("system", "developer") and primero:
-            break
-    partes = [alias, str(_key_alias(data)), str(_session_id(data)),
-              json.dumps(primero, ensure_ascii=False, sort_keys=True, default=str)[:AFFINITY_CHARS]]
-    return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
-
-
-def _es_peticion_secundaria(data):
-    """¿Subagente, workflow o petición auxiliar? Claude Code lo dice en x-claude-code-agent-id / -request-class y
-    Codex en x-openai-subagent (su compactación sigue siendo la conversación principal)."""
-    cabeceras = {}
-    for fuente in (data.get("proxy_server_request"), data, data.get("metadata"), data.get("litellm_metadata")):
-        valor = fuente.get("headers") if isinstance(fuente, dict) else None
-        if isinstance(valor, dict):
-            cabeceras.update({str(k).lower(): v for k, v in valor.items()})
-    return bool(
-        cabeceras.get("x-claude-code-agent-id")
-        or cabeceras.get("x-claude-code-request-class") in ("subagent", "workflow", "auxiliary")
-        or cabeceras.get("x-openai-subagent") not in (None, "", "compact"))
-
-
-def _con_historia(data):
-    """¿La petición trae ya turnos del modelo? (messages de Claude Code, input de Codex)."""
-    items = data.get("messages") or data.get("input")
-    return any(
-        isinstance(i, dict) and (i.get("role") == "assistant" or i.get("type") in ("reasoning", "function_call",
-                                                                                   "custom_tool_call"))
-        for i in (items if isinstance(items, list) else []))
-
-
-async def local_first_mesa(data, pedido):
-    """INFRA-2074 C8: (alias, clave) si la conversación principal de una mesa de Orca, que pide el `sonnet` de Claude o
-    de ChatGPT, entra en «local primero»; None = sigue con lo que pidió. La clave es la sesión (sobrevive a la
-    compactación) y lo decidido al verla por primera vez no cambia: una conversación ya abierta conserva su modelo."""
-    sid = _session_id(data)
-    if not sid or _es_peticion_secundaria(data):
-        return None
-    config = await _config()
-    partes = "\x1f".join(("mesa", pedido, str(_key_alias(data)), sid))
-    clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
-    pin = await _local_first_pin(clave)
-    familia = next((f for f in ("claude", "chatgpt")
-                    if config.get("subagentes_familias", {}).get(f) == pedido), None)
-    if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
-        return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
-    alias = config.get("modos_local_primero", {}).get(familia)
-    if not pin and alias and not _con_historia(data):
-        return alias, clave
-    if pin or familia:
-        _local_first_guardar(clave, "no")
-    return None
-
-
-async def _local_first_pin(clave):
+async def _flash_pin(clave):
     try:
         client = await _redis()
         if client is not None:
@@ -3523,92 +3441,22 @@ async def _local_first_pin(clave):
             if pin:
                 return pin
     except Exception as exc:
-        _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
-    return _local_pin(clave, _local_first_pins)
+        _warn_throttled("flash_pin_get", f"local-flash: lectura del pin falló ({exc.__class__.__name__})")
+    return _local_pin(clave, _flash_pins)
 
 
-def _local_first_guardar(clave, destino):
-    _remember_pin(clave, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+def _flash_guardar(clave, destino):
+    _remember_pin(clave, destino, _flash_pins, FLASH_PIN_TTL_SECONDS)
 
     async def escribir():
         try:
             client = await _redis()
             if client is not None:
-                await client.set(clave, destino, ex=LOCAL_FIRST_TTL_SECONDS)
+                await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS)
         except Exception as exc:
-            _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
+            _warn_throttled("flash_pin_set", f"local-flash: escritura del pin falló ({exc.__class__.__name__})")
 
     _schedule(escribir())
-
-
-LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
-# Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
-LOCAL_FIRST_RESCATE_CAMPOS = (
-    "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
-    "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
-    "chat_template_kwargs", "stream_options")
-
-
-async def local_first_rescate(data):
-    """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
-    None si este llamante no puede usar Claude."""
-    config = await _config()
-    modelo = config.get("subagentes_familias", {}).get("claude")
-    if not modelo or not _claude_plan_allowed(config, data):
-        return None
-    rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
-    _strip_claude_bad_keys(rescate.get("messages"))
-    rescate.update(model=modelo, turn_off_message_logging=True)
-    # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
-    if _claude_class(data) == COMPANY_CLASS and (
-            _company_claude(config, rescate, modelo) is not None
-            or not rescate["model"].startswith(CLAUDE_PREFIX)):
-        return None
-    return rescate
-
-
-def local_first_abrir(data, rescate):
-    """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
-    Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
-    sync_claude_accounts()
-    for campo in LOCAL_FIRST_RESCATE_CAMPOS:
-        if campo in data:
-            rescate.setdefault(campo, None)
-    data.pop("disable_fallbacks", None)
-    data["fallbacks"] = [rescate]
-
-
-async def local_first(data, alias, local_ready, intentar, clave=None):
-    """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
-    plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
-    config = await _config()
-    familia = LOCAL_FIRST_ALIASES[alias]
-    respaldo = config.get("subagentes_familias", {}).get(familia)
-    sin_respaldo = None
-    if not respaldo:
-        sin_respaldo = "sin_tabla_de_familias"
-    elif familia == "claude" and not _claude_plan_allowed(config, data):
-        sin_respaldo = "sin_cuentas_claude"
-    elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
-          and (config.get("company") or {}).get("alibaba", True) is False):
-        sin_respaldo = "alibaba_apagado"
-    key = clave or _local_first_key(data, alias)
-    pin = await _local_first_pin(key)
-    # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
-    # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
-    if pin:
-        destino, motivo = pin, "conversacion_empezada"
-    elif sin_respaldo:
-        destino, motivo = "local", sin_respaldo
-    elif not local_ready:
-        destino, motivo = respaldo, "residente_no_ready"
-    else:
-        freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
-        destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
-    _local_first_guardar(key, destino)
-    log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                _session_id(data) or "-", destino, motivo)
-    return None if destino == "local" else destino
 
 
 async def _local_flash_destino(data, sid):
@@ -3616,7 +3464,7 @@ async def _local_flash_destino(data, sid):
     La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
     clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
     config = await _config()
-    destino = await _local_first_pin(clave) if sid else None
+    destino = await _flash_pin(clave) if sid else None
     if not destino:
         familia = config.get("local_flash_respaldo") or "alibaba"
         modelo = config.get("local_flash_modelo")
@@ -3636,7 +3484,7 @@ async def _local_flash_destino(data, sid):
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
     if sid:
-        _local_first_guardar(clave, data["model"])
+        _flash_guardar(clave, data["model"])
 
 
 # CONTRACT: dgx.session-router.local-flash-salto-log.v1
