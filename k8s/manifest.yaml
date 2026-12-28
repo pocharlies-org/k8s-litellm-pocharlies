@@ -17681,7 +17681,8 @@ spec:
             - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, saldo prepago; limite de la org
             # 1.000 USD/mes en la Console). Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
-            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova" }
+            # `agent-jake-cloudblue`: copiloto del perfil de CloudBlue (INFRA-2321, Dani 28-12).
+            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova,agent-jake-cloudblue" }
             # DGX-1713 (19-11-2026): cuentas de Claude CON acceso a Mythos. Sonda GET /v1/models/claude-mythos-5-2
             # y -5-1 con el OAT de cada cuenta (19-11 ~09:20Z): 200 en work-personal, works-shared, flash, max y
             # sergio; 404 en info, correo y edani. session_router.claude_account_filter limita todo modelo
@@ -19541,7 +19542,7 @@ spec:
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
           value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
-          value: voz-duplex,nova
+          value: voz-duplex,nova,agent-jake-cloudblue
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS

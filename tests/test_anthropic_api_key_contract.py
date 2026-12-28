@@ -13,7 +13,7 @@ from manifest_docs import hook_gate
 MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 WANT_FN = {"_anthropic_access_denied"}
 WANT_CONST = {"ANTHROPIC_ALIAS_PREFIX", "ANTHROPIC_ALLOWED_KEY_ALIASES"}
-ALLOWED_KEYS = ("voz-duplex", "nova")
+ALLOWED_KEYS = ("voz-duplex", "nova", "agent-jake-cloudblue")
 
 
 def _docs():
@@ -36,7 +36,7 @@ def test_sin_la_variable_nadie_pasa():
         assert denied and detail["allowed"] == []
 
 
-def test_solo_las_keys_de_nova(open_gate):
+def test_solo_las_keys_de_la_lista(open_gate):
     for key in ALLOWED_KEYS:
         assert open_gate._anthropic_access_denied("anthropic-haiku-5-5", key) == (False, None)
     for key in ("master", "hermes", "claude-atlantic", "document-intake", None):
@@ -54,4 +54,7 @@ def test_el_hook_llama_al_gate_y_el_deployment_lleva_la_lista():
     dep = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
     c = next(c for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
     env = {e["name"]: e.get("value") for e in c["env"]}
+    assert set(env["LITELLM_ANTHROPIC_ALLOWED_KEYS"].split(",")) == set(ALLOWED_KEYS)
+    reserva = next(d for d in _docs() if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm-reserva")
+    env = {e["name"]: e.get("value") for x in reserva["spec"]["template"]["spec"]["containers"] for e in x.get("env", [])}
     assert set(env["LITELLM_ANTHROPIC_ALLOWED_KEYS"].split(",")) == set(ALLOWED_KEYS)

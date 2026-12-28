@@ -2048,7 +2048,8 @@ contracts:
       pago; `claude-*` va por suscripcion y solo acepta Claude Code), y el
       contenido de CloudBlue puede ir a Anthropic cuando el copiloto pide ese
       alias. Por defecto sigue `local-flash`. alibaba-q38-flash, gpt-6-luna,
-      claude-*, tooling y el -uncensored dan 403; (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
+      claude-*, tooling y el -uncensored dan 403. El alias
+      de pago exige ademas la key en LITELLM_ANTHROPIC_ALLOWED_KEYS; (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
       la allowlist gobierna lo que se PIDE, no a donde DEGRADA el Router, y
       `qwen38-flash-next` tiene arista `-> alibaba-q38-flash`
       (dgx.litellm.tooling-cloud-fallback.v1). Limites: rpm 120, tpm 2M,
@@ -2619,6 +2620,7 @@ contracts:
     consumers:
       - k8s-nova-pocharlies (nova/cerebros.py, MODELOS del cerebro rapido)
       - key hindsight, como salto de gpt-6-luna (dgx.litellm.key-fallbacks.hindsight.v1)
+      - key agent-jake-cloudblue (dgx.litellm.virtual-key.agent-jake-cloudblue.v1)
     status: active
     note: >-
       ADD 2026-11-10 (INFRA-1223, Dani): Haiku 5.5 con la API key de pago de
