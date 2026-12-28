@@ -103,7 +103,6 @@
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
-import copy
 import hashlib
 import json
 import logging
