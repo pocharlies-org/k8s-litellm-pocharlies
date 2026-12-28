@@ -237,8 +237,9 @@ def test_timeouts_del_camino_de_peticion_hasta_100ms(router_src):
                     constantes[target.id] = node.value.value
     assert constantes["CONFIG_TIMEOUT_SECONDS"] <= 0.1
     # INFRA-2214: Valkey vive en sauvage (~33 ms desde ubuntu, máx 274 ms medidos); con 100 ms la lectura de pines
-    # caducaba con la Valkey sana. Más de 0,1 s para no fallar, 0,5 s como mucho para no estirar la petición.
-    assert 0.1 < constantes["REDIS_OP_TIMEOUT_SECONDS"] <= 0.5
+    # caducaba con la Valkey sana. Y por encima de las paradas del bucle del proxy
+    # (0,5-0,9 s medidas el 28-12), menos de 1 s para no estirar la petición.
+    assert 0.8 <= constantes["REDIS_OP_TIMEOUT_SECONDS"] < 1.0
     # 25-09-2026: el sidecar salió del camino de la petición. Su agregado tarda
     # ~160 ms (DNS de pares vía relay) y con el tope síncrono de 100 ms fallaba
     # SIEMPRE: cada pod solo se contaba a sí mismo. Ahora lo lee un sondeo en

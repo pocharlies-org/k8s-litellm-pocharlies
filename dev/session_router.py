@@ -99,7 +99,7 @@
 # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
 # False sin tocar data. Presupuesto por operación:
 # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-# refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+# refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
@@ -233,8 +233,9 @@ CONFIG_TIMEOUT_SECONDS = 0.1
 # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
 CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
 # INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
-# la lectura de pines caducaba con la Valkey sana.
-REDIS_OP_TIMEOUT_SECONDS = 0.5
+# la lectura de pines caducaba con la Valkey sana. Y el bucle del proxy se para 0,5-0,9 s (CPU propia): el plazo
+# vence aunque la respuesta ya haya llegado, así que va por encima de esas paradas.
+REDIS_OP_TIMEOUT_SECONDS = 0.9
 # Timeout de la ESCRITURA sticky, que va en background (fire-and-forget, fix del
 # defecto 1 del QA live 21-09: con 100 ms en el camino de la petición ~99% de los
 # sticky_set morían bajo carga y el binding no aterrizaba nunca). Fuera del
