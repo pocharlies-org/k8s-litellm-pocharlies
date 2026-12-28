@@ -1376,7 +1376,7 @@ def test_company_policy_fail_open(router_mod):
 def test_strip_params_llama_a_la_politica_de_la_compania(strip_src):
     """Justo tras la política de fallbacks por key, tolerando un módulo sin la
     función, y con 403 visible para el alibaba explícito."""
-    i_key = strip_src.index("fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict,")
+    i_key = strip_src.index("fallbacks_disabled = _apply_key_fallback_policy(data, user_api_key_dict)")
     i_pol = strip_src.index('getattr(session_router, "apply_company_policy", None)')
     i_sr = strip_src.index("session_router.apply_session_routing(")
     assert i_key < i_pol < i_sr

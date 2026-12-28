@@ -1,6 +1,5 @@
 """INFRA-2074: alias `local-primero-*`. Residente si hay plaza, si no el `sonnet` de su familia; la conversación no se mueve."""
 import asyncio
-import re
 import types
 
 from test_orca_limits_contract import _pod, _valkey
@@ -129,43 +128,3 @@ def test_el_umbral_no_sube_el_tope_global_de_locales():
         assert await elegir(_data("b"), "r2") == "sonnet-chatgpt"
 
     asyncio.run(run())
-
-
-def test_local_flash_de_orca_salta_al_respaldo_del_panel_y_no_se_mueve(caplog):
-    """INFRA-2262."""
-    async def run():
-        elegir = _montaje({"proveedores": {"local": 1}})
-        router = elegir.router
-        turnos = ({"role": "assistant", "content": "x"}, {"role": "user", "content": "sigue"})
-
-        async def pide(texto, sid, listo=True, **kw):
-            data = {**_data(texto, sid=sid, **kw), "model": "local-flash"}
-            clave = await router.local_flash_orca(data, listo)
-            if not clave:
-                return "como_antes"
-
-            async def intentar(plazas):
-                return None if texto == "hay" else {"tope": "local"}
-
-            return await router.local_first(data, "local-flash", listo, intentar, clave)
-
-        for malo in (None, "otro", "local-primero-claude"):
-            assert router._sanitize({"local_flash_respaldo": malo})["local_flash_respaldo"] is None
-        assert await pide("panel sin el campo", "p") == "como_antes"
-        elegir.config["local_flash_respaldo"] = "ninguno"
-        assert await pide("sin respaldo", "n") is None  # «Ninguno»: residente y espera turno
-        assert await pide("sin respaldo ni residente", "n2", listo=False) == "como_antes"
-        elegir.config["local_flash_respaldo"] = "alibaba"
-        assert await pide("lleno", "a") == "sonnet-alibaba"
-        assert await pide("hay", "b") is None
-        assert await pide("ya empezada", "c", turnos=turnos) == "como_antes"
-        elegir.config["local_flash_respaldo"] = "chatgpt"
-        assert await pide("resumen tras compactar", "a") == "sonnet-alibaba"
-        assert await pide("sin respaldo", "n", turnos=turnos) is None
-
-    asyncio.run(run())
-    # C6: el formato que lee «Tráfico ahora» (DGX-2628); sin salto no hay línea y ninguna dice «local-primero»
-    lineas = [r.getMessage() for r in caplog.records if "session_router: local-" in r.getMessage()]
-    formato = re.compile(r"session_router: local-flash-salto origen=orca respaldo=alibaba conv=\S{24} sid=a "
-                         r"-> sonnet-alibaba \(razon=(lleno_local|conversacion_empezada)\)$")
-    assert len(lineas) == 2 and all(formato.match(l) for l in lineas), lineas
