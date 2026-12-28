@@ -2060,9 +2060,12 @@ data:
     # Los que hoy dan 403 (`inkling`, `inkling-small`) o 429 (`glm`, los `gemma-4`,
     # los `minimax`) se quedan A PROPOSITO: manana pueden ir. Un 429 al llamarlos es
     # visible y no rompe nada.
+    # INFRA-2275 (28-12-2026): los `:free` anteriores de or-nemotron, or-glm y or-lfm dan 404 y los
+    # sustituyen nemotron-3.5-super-vl, glm-5.3 y lfm-3-1.7b. `supports_vision` del nemotron sigue en
+    # false: el catalogo anuncia imagen, pero las peticiones con imagen dieron 503 (sin medir).
     - model_name: or-nemotron
       litellm_params: &openrouter_free_params
-        model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+        model: openrouter/nvidia/nemotron-3.5-super-vl:free
         api_key: os.environ/OPENROUTER_API_KEY
         timeout: 600
         num_retries: 0
@@ -2070,16 +2073,16 @@ data:
         ui_group: Externo · OpenRouter
         ui_group_order: 40
         ui_order: 140
-        name: Nemotron 3 Super 120B
-        description: Nemotron 3 Super - 120B total / 12B activos - gama alta, buen default
+        name: Nemotron 3.5 Super VL
+        description: Nemotron 3.5 Super VL - razonamiento y tools, 1M de contexto
         mode: chat
         backend: openrouter-free
         supports_function_calling: true
         supports_vision: false
         supports_reasoning: true
         disable_background_health_check: true
-        max_input_tokens: 262144
-        max_output_tokens: 235929
+        max_input_tokens: 1000000
+        max_output_tokens: 131072
     - model_name: or-code
       litellm_params:
         <<: *openrouter_free_params
@@ -2178,13 +2181,13 @@ data:
     - model_name: or-lfm
       litellm_params:
         <<: *openrouter_free_params
-        model: openrouter/liquid/lfm-2.5-2.6b:free
+        model: openrouter/liquid/lfm-3-1.7b:free
       model_info:
         ui_order: 100
         <<: *openrouter_free_info
-        name: LFM 2.5 2.6B
-        description: Liquid LFM2.5 - 2,6B - nano; NO para coding agentic (lo desaconseja el fabricante)
-        max_input_tokens: 65536
+        name: LFM 3 1.7B
+        description: Liquid LFM3 - 1,7B - nano; no para coding agentic
+        max_input_tokens: 262144
         max_output_tokens: 8192
     - model_name: or-inkling
       litellm_params:
@@ -2213,14 +2216,14 @@ data:
     - model_name: or-glm
       litellm_params:
         <<: *openrouter_free_params
-        model: openrouter/z-ai/glm-5.2:free
+        model: openrouter/z-ai/glm-5.3:free
       model_info:
         ui_order: 50
         <<: *openrouter_free_info
-        name: GLM 5.2
-        description: "GLM 5.2 (Z.ai) - razonamiento grande, 1M de contexto - endpoint volatil: suele dar 429"
-        max_input_tokens: 256000
-        max_output_tokens: 230400
+        name: GLM 5.3
+        description: "GLM 5.3 (Z.ai) - razonamiento grande, 1M de contexto - endpoint volatil: suele dar 429"
+        max_input_tokens: 1048576
+        max_output_tokens: 943718
     - model_name: or-gemma-26b
       litellm_params:
         <<: *openrouter_free_params
@@ -3311,6 +3314,76 @@ data:
         output_cost_per_token: 0.0000001164192
         supports_function_calling: true
         supports_vision: false
+        supports_reasoning: true
+        deferred_tools: emulate
+        disable_background_health_check: true
+    # GLM 5.4 (INFRA-2275). Medido el 28-12-2026 en la cuenta 1: texto, razonamiento, imagen (4 de 4
+    # colores) y tools (tambien `required`). Precios: los de la familia GLM.
+    - model_name: alibaba-glm-54
+      litellm_params:
+        model: openai/glm-5.4
+        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+        api_key: os.environ/DASHSCOPE_API_KEY
+        timeout: 60
+        num_retries: 0
+        # order: 1 EXPLICITO a proposito: el filtro del Router hace el minimo
+        # SOLO entre orders declarados: sin esto el minimo seria el 2 de
+        # las cuentas extra y el -k1 quedaria fuera del reparto
+        # (medido con dos cuentas en la v1.100.0 pineada: 20/20 a -k2).
+        order: 1
+      model_info:
+        ui_group: Plan Alibaba
+        ui_group_order: 30
+        ui_order: 70
+        id: alibaba-glm-54-k1
+        name: GLM 5.4
+        description: GLM-5.4 de Zhipu AI servido por Alibaba - texto, imagen + razonamiento.
+        mode: chat
+        backend: alibaba-model-studio
+        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
+        input_cost_per_token: 0.00000012347491
+        cache_read_input_token_cost: 0.00000002469498
+        output_cost_per_token: 0.000000388064
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        deferred_tools: emulate
+        disable_background_health_check: true
+    # Segunda cuenta del plan Team (DASHSCOPE_API_KEY_2). ESPEJO del de arriba.
+    # `order: 2` = failover puro: NO entra en el reparto, solo hereda trafico
+    # cuando la cuenta 1 entra en cooldown. Sembrar y activar (cambiar
+    # `order: 2` por `order: 1` en todos los `-k2`): ver litellm-alibaba-2.
+    - model_name: alibaba-glm-54
+      litellm_params:
+        model: openai/glm-5.4
+        api_base: https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
+        api_key: os.environ/DASHSCOPE_API_KEY_2
+        timeout: 60
+        num_retries: 0
+        # Failover puro en REPO (estado estatico seguro): el minimo de
+        # orders se calcula SOLO entre declarados (por eso el -k1 lleva
+        # order: 1 explicito; sin el, el minimo seria 2 y el reparto
+        # excluiria al -k1 — medido con dos cuentas en la v1.100.0 pineada). Si
+        # DASHSCOPE_API_KEY_2 existe, el hook (ensure_alibaba_accounts_active)
+        # lo cambia a 1 en memoria al arrancar y el -k2 entra al reparto
+        # con afinidad por sesion. Sin la key —o sin el hook— este 2 es la
+        # inercia: solo hereda trafico si el -k1 entra en cooldown.
+        order: 2
+      model_info:
+        ui_group: Plan Alibaba
+        ui_group_order: 30
+        ui_order: 70
+        id: alibaba-glm-54-k2
+        name: GLM 5.4
+        description: GLM-5.4 de Zhipu AI servido por Alibaba - texto, imagen + razonamiento.
+        mode: chat
+        backend: alibaba-model-studio
+        # 25-09-2026: prorrateo del pack (ver cabecera de la seccion Alibaba).
+        input_cost_per_token: 0.00000012347491
+        cache_read_input_token_cost: 0.00000002469498
+        output_cost_per_token: 0.000000388064
+        supports_function_calling: true
+        supports_vision: true
         supports_reasoning: true
         deferred_tools: emulate
         disable_background_health_check: true
@@ -17417,7 +17490,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d8ab51f39c39
+        config.k8s.e-dani.com/revision: config-f41bdce4e020
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18471,7 +18544,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d8ab51f39c39
+        config.k8s.e-dani.com/revision: config-f41bdce4e020
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18789,7 +18862,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d8ab51f39c39
+        config.k8s.e-dani.com/revision: config-f41bdce4e020
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19382,7 +19455,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d8ab51f39c39
+        config.k8s.e-dani.com/revision: config-f41bdce4e020
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
