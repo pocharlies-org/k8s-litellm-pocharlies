@@ -6431,7 +6431,7 @@ data:
     # async_pre_call_hook: el fork llama al `async_token_count_model_hook` de cada CustomLogger antes de resolver el
     # alias fijo del Router (pocharlies-org/litellm#19), y sin el `local-flash` contaria contra qwen38 con llm-ds.
     async def _local_first(data, alias, key_alias, call_type, tracking_id, clave=None):
-        """INFRA-2074: el respaldo de un `local-primero-*`, o None si va al residente (con la plaza ya cogida)."""
+        """INFRA-2074: el respaldo de un `local-primero-*` (o del `local-flash` de Orca), o None si va al residente (con la plaza ya cogida)."""
         local = await _local_model_target("local-flash")
         ready, _ = _compute_mode_allows_local(await _compute_mode_state(), local)
         for campo in ("metadata", "litellm_metadata"):  # si el pre-call falla, el hook de fallo suelta la plaza
@@ -10844,7 +10844,7 @@ data:
     STICKY_KEY_PREFIX = "session-router:sticky:"
     DEFAULT_LOCAL_SLOTS = 8
     LOCAL_SLOTS_CAP = 64
-    # INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
+    # INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` (o `local-flash` de Orca) nuevo va al respaldo. Se cambia
     # en el panel (`local_primero_plazas`).
     DEFAULT_LOCAL_FIRST_SLOTS = 20
     # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
@@ -17346,7 +17346,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-250a06369695
+        config.k8s.e-dani.com/revision: config-de640949b9ed
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18394,7 +18394,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-250a06369695
+        config.k8s.e-dani.com/revision: config-de640949b9ed
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18712,7 +18712,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-250a06369695
+        config.k8s.e-dani.com/revision: config-de640949b9ed
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19305,7 +19305,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-250a06369695
+        config.k8s.e-dani.com/revision: config-de640949b9ed
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
