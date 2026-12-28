@@ -3308,7 +3308,6 @@ data:
       # DGX-1078: ultima lectura de cuota de la cuenta ChatGPT (cabeceras x-codex-*) a Valkey.
       - chatgpt_quota.proxy_handler_instance
       - claude_quota.proxy_handler_instance
-      - langfuse_otel
       # 07-09-2026: WebSearch de Claude Code contra residentes locales. Claude Code
       # manda la server tool nativa (type web_search_20250305); LiteLLM la traduce a
       # function tool (litellm_web_search), el residente la invoca como tool_use
@@ -3333,11 +3332,8 @@ data:
       require_auth_for_metrics_endpoint: false
       num_retries: 2
       request_timeout: 600
-      # Content logging ENABLED (2026-07-09): full prompt/response text flows to Langfuse
-      # traces AND the DB spend-logs — needed for prompt debugging + LLM-as-a-judge evals.
-      # Langfuse is SSO-gated (Keycloak) + homelab, so the privacy risk is low. To redact
-      # content again (traces keep latency/cost/tokens/tags; body -> "redacted-by-litellm"),
-      # set this back to true.
+      # Contenido sin redactar en los callbacks. Langfuse esta APAGADO (INFRA-2235): como
+      # encenderlo, en ARCHITECTURE.md §8.
       turn_off_message_logging: false
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
@@ -16217,13 +16213,6 @@ spec:
       remoteRef: { key: litellm/LITELLM_MASTER_KEY }
     - secretKey: DATABASE_URL
       remoteRef: { key: litellm/DATABASE_URL }
-    # Langfuse project keys (pk-lf-/sk-lf-) — the SAME pair Langfuse bootstraps
-    # head-lessly (item langfuse, campos INIT_PROJECT_*). Add to 1Password: op
-    # item edit litellm LANGFUSE_PUBLIC_KEY=pk-lf-... LANGFUSE_SECRET_KEY=sk-lf-...
-    - secretKey: LANGFUSE_PUBLIC_KEY
-      remoteRef: { key: litellm/LANGFUSE_PUBLIC_KEY }
-    - secretKey: LANGFUSE_SECRET_KEY
-      remoteRef: { key: litellm/LANGFUSE_SECRET_KEY }
     # Key de la cuenta de OpenRouter (sk-or-...). Añadir SIEMPRE con `op item
     # edit litellm OPENROUTER_API_KEY=sk-or-...` (edita solo ese campo), NUNCA
     # con `--template`: el template JSON REEMPLAZA la lista de campos del item y
@@ -16482,7 +16471,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
+        config.k8s.e-dani.com/revision: config-a38b955e6f2f
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -16636,22 +16625,6 @@ spec:
             - { name: SESSION_ROUTER_WAIT_TOLERANCE_S, value: "20" }
             - name: LITELLM_MASTER_KEY
               valueFrom: { secretKeyRef: { name: litellm-secrets, key: LITELLM_MASTER_KEY } }
-            # Langfuse native callback (LLM tracing). Points at the in-cluster web
-            # service directly (bypasses the SSO edge). Keys from litellm-secrets ESO.
-            - name: LANGFUSE_PUBLIC_KEY
-              valueFrom: { secretKeyRef: { name: litellm-secrets, key: LANGFUSE_PUBLIC_KEY } }
-            - name: LANGFUSE_SECRET_KEY
-              valueFrom: { secretKeyRef: { name: litellm-secrets, key: LANGFUSE_SECRET_KEY } }
-            - name: LANGFUSE_HOST
-              value: "http://langfuse-web.langfuse.svc.cluster.local:3000"
-            # 15-12-2026: las trazas OTLP del callback langfuse_otel salen comprimidas con
-            # gzip (Langfuse 3.205.1 acepta Content-Encoding: gzip en
-            # /api/public/otel/v1/traces). El OTLPSpanExporter de LiteLLM se crea sin
-            # `compression` y lo lee de este entorno. ~-57 % de bytes (2,32x medido sobre
-            # carga real, la mayor parte es contenido en base64). El contenido de los
-            # mensajes se conserva: turn_off_message_logging y callbacks no cambian.
-            - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
-              value: gzip
             # Credencial de la cuenta de OpenRouter. Primer upstream del gateway que
             # sale a Internet; el model_list lo consume como `os.environ/`.
             - name: OPENROUTER_API_KEY
@@ -17537,7 +17510,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
+        config.k8s.e-dani.com/revision: config-a38b955e6f2f
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -17855,7 +17828,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
+        config.k8s.e-dani.com/revision: config-a38b955e6f2f
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18448,7 +18421,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f81f20a4fcdf
+        config.k8s.e-dani.com/revision: config-a38b955e6f2f
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -18576,20 +18549,6 @@ spec:
             secretKeyRef:
               name: litellm-secrets
               key: LITELLM_MASTER_KEY
-        - name: LANGFUSE_PUBLIC_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_PUBLIC_KEY
-        - name: LANGFUSE_SECRET_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_SECRET_KEY
-        - name: LANGFUSE_HOST
-          value: http://langfuse-web.langfuse.svc.cluster.local:3000
-        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
-          value: gzip
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
