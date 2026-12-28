@@ -140,7 +140,7 @@ contracts:
     remove_after: "2027-01-04"
     note: >-
       INFRA-2074 (2026-12-25). «Local first» was removed by INFRA-2298 (2026-12-28, approved by dani): the three
-      names are no longer listed and are only renamed to local-flash in the pre-call hook, so chats already open
+      names are no longer listed (hidden model_group_alias) and are only renamed to local-flash in the pre-call hook, so chats already open
       with them keep answering.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
