@@ -864,6 +864,27 @@ contracts:
       ve (`order` se queda con las cuentas que el Router declara) y una sesion
       clavada en ella muda a otra en la siguiente peticion. Valor, forma y TTL: sin
       cambios.
+  - id: dgx.litellm.claude-cuentas-secret.v1
+    kind: schema
+    value: 'Secret litellm/claude-cuentas, clave <id>.json = {"token": "sk-ant-oat…", "mythos": <bool>}'
+    anchor: 'CLAUDE_ACCOUNTS_DIR'
+    role: consumer
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+      - tests/test_claude_accounts_reload.py
+    status: active
+    note: >-
+      2026-12-28. Publisher: el backend del panel (dgx-infra), al dar de alta cuentas por API.
+      litellm, litellm-reserva y litellm-canary lo montan opcional en /var/run/claude-cuentas
+      (directorio, sin subPath). session_router.sync_claude_accounts lo mira en cada peticion
+      claude-* y, si cambio, aplica con llm_router.apply(ChangeSet) altas, rotaciones y bajas en
+      ese proceso. Cada cuenta entra como `claude-*` con model_info.id claude-acct-<id> (<id> =
+      [a-z0-9][a-z0-9-]{0,31}), sin cabeceras de cliente propias. Un id del manifiesto no se pisa
+      ni se borra. Un fichero sin JSON valido o sin token sk-ant-oat se ignora (una cuenta ya
+      cargada sigue como estaba). `mythos: true` cuenta como estar en
+      LITELLM_CLAUDE_MYTHOS_ACCOUNTS. Que keys la usan sigue saliendo de `claude_accounts`.
+      Pinned by tests/test_claude_accounts_reload.py.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
     # LITELLM_*_ALLOWED_KEYS), con consumidor fuera del manifiesto: lo que decide es a
@@ -898,7 +919,8 @@ contracts:
       ventana de Fable (salto_fable) sigue siendo solo de Fable: Mythos no trae las
       cabeceras 7d_oi. No cuenta en CLAUDE_ACCOUNT_STATS (dgx.litellm.claude-account-stats.v1
       sigue con sus cinco contadores). Si una suscripcion gana o pierde Mythos, se cambia
-      la env y esta nota. Pinned by tests/test_claude_account_filter.py.
+      la env y esta nota. 2026-12-28: a la env se suman las cuentas de dgx.litellm.claude-cuentas-secret.v1
+      con `mythos: true`. Pinned by tests/test_claude_account_filter.py.
   - id: dgx.litellm.service-alias.chatgpt.v1
     kind: http-route
     value: litellm-chatgpt
