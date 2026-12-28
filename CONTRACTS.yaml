@@ -30,7 +30,9 @@ contracts:
       ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
       (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
       Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
-      llm-ds -> deepseek-v41-flash(-uncensored). LOCAL_MODEL_ALIASES queda como destino en frío.
+      llm-ds -> deepseek-v41-flash(-uncensored); creative -> deepseek-v41-flash-exl3(-uncensored)
+      (INFRA-2075, desborde del censurado a alibaba-ds41f1214). El árbitro publica creative
+      como llm-tp (dgx-infra#3089): con el rango 0 del EXL3 pedido, el hook lo trata como creative. LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
       el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
       qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
@@ -125,6 +127,21 @@ contracts:
       SC-6212 (2026-11-21, Dani): the same exemption for the company's IT role: a company request whose x-company-rol
       is in COMPANY_ROL_SIEMPRE (today {"it"}) is neither sealed nor rejected (dgx.company.rol-header.v1), so an IT
       Request that finds no room on the resident runs on Alibaba with the switch off. Every other role keeps it.
+  - id: dgx.litellm.local-first-alias.v1
+    kind: schema
+    value: local-primero-<claude|chatgpt|alibaba>
+    anchor: "local-primero-"
+    role: publisher
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
+      orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
+      /api/model-routing/config, and stays there.
+      INFRA-2286 (2026-12-28): local-primero-claude additionally resends a request that the resident fails or does not
+      answer to that Claude sonnet (per-request Router fallback); the conversation stays pinned to local.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -204,9 +221,8 @@ contracts:
       Publisher y lector: session_router.alibaba_account_filter, llamado por el
       Router en cada eleccion de deployment a traves de
       StripUnsupportedParams.async_filter_deployments. Valkey del session router
-      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" | "k3" (sufijo del
-      model_info.id estable `<grupo>-kN`; "k3" desde 2026-11-27, DGX-1912,
-      aditivo); SET NX = gana el primero. <api-key-hash>
+      (litellm-valkey, db de REDIS_URL); valor "k1" | "k2" (sufijo del
+      model_info.id estable `<grupo>-kN`); SET NX = gana el primero. <api-key-hash>
       = user_api_key_hash (sha256).
 
       TTL DE INACTIVIDAD ALIBABA_ACCOUNT_PIN_TTL_SECONDS, default
@@ -462,6 +478,12 @@ contracts:
       (`litellm-valkey-ovh`, misma afinidad que `litellm-ovh`); la clave no se
       comparte entre celdas. Valor, Service y puerto no cambian. El minimo de
       orders se calcula solo entre declarados, por eso el -k1 declara 1.
+      ADITIVO (INFRA-2046, 2026-12-25): hay una tercera celda, `litellm-reserva` (una copia por master, solo
+      reserva detras del nginx `litellm-failover`), con el mismo ConfigMap, las mismas puertas por alias de key y la
+      misma Valkey `litellm-valkey` que casa. Valor, Service y puerto no cambian.
+      INFRA-2046 (parte 2): los Services `litellm`, `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` eligen
+      el nginx `litellm-failover` en vez de la etiqueta de celda; el scrape elige `litellm-casa` y `litellm-reserva`.
+      INFRA-2046 (parte 3): se retira la copia `litellm-ovh`; quedan casa y reserva, con la misma Valkey.
   - id: dgx.model-routing.config.v1
     kind: http-route
     value: /api/model-routing/config
@@ -510,7 +532,10 @@ contracts:
       [hermes, aurora-rca]) — which keys are bots for the threshold. Unknown
       or malformed field = module default; the valve additionally stays off
       until KV capacity is discovered and the sessions hash has a fresh read
-      (fail-open).
+      (fail-open). Since 2026-12-27 (INFRA-2199) it also reads the ADDITIVE
+      field local_primero_plazas (int 1-64, 20 if absent or invalid): local
+      slots in use at which a new local-primero-* conversation goes to its
+      backup.
   - id: dgx.model-routing.config.stream.v1
     kind: http-route
     value: /api/model-routing/config/stream
@@ -585,6 +610,16 @@ contracts:
       abliterated alias has a fallback edge, `qwen4-35b-uncensored` included: its
       engine down gives a visible error. A dashboard that shows "degradable" per
       alias must read `fallbacks`, not infer it from the name.
+      2026-12-25 (INFRA-2030, Dani): `qwen4-35b` is now served by Splash on
+      Dani's MacBook (`pocharlies/Qwen4-35B-A3B-NVFP4-MLX`, id
+      `qwen4-35b-macbook`, backend `mac-casa`, `max_parallel_requests` 4 per pod);
+      same name, same keys, same fallbacks (`qwen38-flash-next`, then
+      `deepseek-v41-flash`). `qwen4-35b-uncensored` stays on the dgx3 engine, so
+      the two aliases no longer share a server.
+      2026-12-25 (INFRA-2040, Dani): `qwen4-35b` no longer has any fallback edge
+      (it replaces the DGX-2158 / OWU-165 chain above): with Splash stopped or the
+      Mac asleep the request fails visibly and no other model answers. No alias,
+      key or field changed.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -630,7 +665,7 @@ contracts:
       litellm_params.model del primer deployment del alias, sin prefijo de
       proveedor (openai/qwen4-35b-a3b -> qwen4-35b-a3b), mismo despliegue que
       mira proveedores (get_model_list). Asi los alias de un mismo backend
-      (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b; qwen38-flash-next y
+      (qwen38-flash-next y
       qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Claves
       [a-z0-9._-] con entero > 0; otra clave, un bool, un negativo, un float o
       basura = sin tope; ausente = sin tope. Lo sanea
@@ -638,6 +673,11 @@ contracts:
       orca_limits.modelo_final_de sobre la misma dimension caducable de
       Valkey (orca-limites:final:<modelo_final>). Sin .vN+1: aditivo. Productor:
       dgx-infra (panel). Pinned by tests/test_orca_limits_contract.py.
+      2026-12-25 (INFRA-2030): `qwen4-35b` sale a un host fuera del cluster
+      (Splash del MacBook). Su modelo final es `pocharlies/Qwen4-35B-A3B-NVFP4-MLX`,
+      que no cabe en las claves [a-z0-9._-]: un tope `qwen4-35b-a3b` ya solo cubre
+      `qwen4-35b-uncensored`, y su proveedor no resuelve (no cuenta en
+      `proveedores.local`).
       2026-12-22 (DGX-2443, Dani): campo ADITIVO orca_limites.alibaba_descuento
       = n: sustituye a proveedores.alibaba de 14:00 a 24:00 UTC, las horas de
       descuento del Token Plan; lo decide orca_limits con la hora de cada
@@ -779,6 +819,8 @@ contracts:
       2026-12-06 (DGX-2087): la cuenta info (claude-acct-info) sale del pool —
       su organizacion rechaza OAuth con 403 oauth_org_not_allowed — y con ella
       su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
+      2026-12-26 (INFRA-2130): entra la cuenta claude-acct-francis con su perfil
+      propio; son ocho, todas distintas. Aditivo: misma forma, sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema
@@ -821,6 +863,27 @@ contracts:
       ve (`order` se queda con las cuentas que el Router declara) y una sesion
       clavada en ella muda a otra en la siguiente peticion. Valor, forma y TTL: sin
       cambios.
+  - id: dgx.litellm.claude-cuentas-secret.v1
+    kind: schema
+    value: 'Secret litellm/claude-cuentas, clave <id>.json = {"token": "sk-ant-oat…", "mythos": <bool>}'
+    anchor: 'CLAUDE_ACCOUNTS_DIR'
+    role: consumer
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+      - tests/test_claude_accounts_reload.py
+    status: active
+    note: >-
+      2026-12-28. Publisher: el backend del panel (dgx-infra), al dar de alta cuentas por API.
+      litellm, litellm-reserva y litellm-canary lo montan opcional en /var/run/claude-cuentas
+      (directorio, sin subPath). session_router.sync_claude_accounts lo mira en cada peticion
+      claude-* y, si cambio, aplica con llm_router.apply(ChangeSet) altas, rotaciones y bajas en
+      ese proceso. Cada cuenta entra como `claude-*` con model_info.id claude-acct-<id> (<id> =
+      [a-z0-9][a-z0-9-]{0,31}), sin cabeceras de cliente propias. Un id del manifiesto no se pisa
+      ni se borra. Un fichero sin JSON valido o sin token sk-ant-oat se ignora (una cuenta ya
+      cargada sigue como estaba). `mythos: true` cuenta como estar en
+      LITELLM_CLAUDE_MYTHOS_ACCOUNTS. Que keys la usan sigue saliendo de `claude_accounts`.
+      Pinned by tests/test_claude_accounts_reload.py.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
     # LITELLM_*_ALLOWED_KEYS), con consumidor fuera del manifiesto: lo que decide es a
@@ -849,13 +912,14 @@ contracts:
       y un pin en una cuenta sin Mythos se re-elige (ver dgx.session-router.claude-account-pin.v1).
       Se lee UNA vez al cargar el modulo: cambiarla es un rollout del Deployment. FALLA
       CERRADO: sin definir, vacia o sin ids validos ([a-z0-9-]; lo que no lo es se
-      descarta con aviso de cuantos), ningun Mythos tiene cuenta (lista vacia, como una
+      descarta con aviso de cuantos) y sin cuentas `mythos: true` del Secret, ningun Mythos tiene cuenta (lista vacia, como una
       key sin politica) y un log.warning lo dice; tambien la lista vacia por interseccion
       (ninguna cuenta sana de la key esta en la env). Los demas modelos no la miran. La
       ventana de Fable (salto_fable) sigue siendo solo de Fable: Mythos no trae las
       cabeceras 7d_oi. No cuenta en CLAUDE_ACCOUNT_STATS (dgx.litellm.claude-account-stats.v1
       sigue con sus cinco contadores). Si una suscripcion gana o pierde Mythos, se cambia
-      la env y esta nota. Pinned by tests/test_claude_account_filter.py.
+      la env y esta nota. 2026-12-28: a la env se suman las cuentas de dgx.litellm.claude-cuentas-secret.v1
+      con `mythos: true`. Pinned by tests/test_claude_account_filter.py.
   - id: dgx.litellm.service-alias.chatgpt.v1
     kind: http-route
     value: litellm-chatgpt
@@ -914,6 +978,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-2030 (2026-12-25): `qwen4-35b` (Splash on the MacBook) advertises
+      [none, low, high, xhigh]; `medium` is withdrawn from its menu only and is
+      still accepted. `qwen4-35b-uncensored` keeps [none, low, medium, xhigh].
       INFRA-1791 (2026-12-14), additive: the image's core (v1.115) builds the group menu
       (/model_group/info, Codex catalog) from `model_info.reasoning_effort_levels`, not from
       `supported_reasoning_efforts`; off-map deployments (local qwen, Alibaba) declared only
@@ -1070,6 +1137,8 @@ contracts:
       2026-09-26 (PR 159 restored the q38-flash* bridge because Open WebUI
       still requested those names; PR 164 retires it again once dgx-infra#678
       moved the chat catalog to qwen38-*). No change to TOOLING_FALLBACKS.
+      2026-12-26 (INFRA-2075): `creative` has a target again (deepseek-v41-flash-exl3); the
+      compute_mode_invalid case above no longer applies to it.
   - id: dgx.litellm.active-requests.v1
     kind: http-route
     value: /internal/active-requests
@@ -1140,6 +1209,15 @@ contracts:
       spend_logs_metadata.session_title, served on the live row so the /vivo and
       /inferencia panels paint it next to the key and model. Pinned by
       tests/test_active_request_session_title_contract.py.
+      Since 2026-12-25 (DGX-2521) each row also carries the additive `orca_mesa`: the Orca
+      desk (bot) the request belongs to, `worker`, or `(chat)` (key orca-atlantic without the header),
+      as orca_limits.mesa_de resolves it; null when it is not Orca. Same value as
+      spend_logs_metadata.orca_mesa (dgx.litellm.spendlogs-orca-mesa.v1). The panel filters
+      requests by bot with it. Pinned by tests/test_active_request_orca_mesa_contract.py.
+      Since 2026-12-25 (DGX-2520) each row also carries the additive `user_agent`: the client's
+      User-Agent header, whitespace collapsed and capped at 160, null when the request has
+      none. The dgx-infra panel reads the harness (Claude CLI, Codex, DeepSeek harness,
+      OpenCode) from its prefix. Pinned by tests/test_active_request_user_agent_contract.py.
       Since 2026-10-05 no field or value changed: the body walk that feeds
       `prompt_tokens_estimate` (prompt_chars in active_request_tracking.py,
       mirrored in session_router._estimate_prompt_tokens) skipped a node whose
@@ -1201,6 +1279,9 @@ contracts:
       to `qwen38-flash-next-uncensored` (its own seal `refusal:1.0`) when the engine did not
       answer; since 2026-12-17 (DGX-2319) no abliterated alias uses fallback: it fails
       visibly and never reaches Alibaba. Additive: no field renamed or removed.
+      2026-12-25 (INFRA-2030): `qwen4-35b` moves to Splash on Dani's MacBook and
+      carries no seal any more (a client `cache_salt` on it no longer abliterates
+      or restores anything); `qwen4-35b-uncensored` is unchanged.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema
@@ -1269,6 +1350,8 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
+      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
+      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
       cap that held it. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
@@ -1363,6 +1446,10 @@ contracts:
       DGX-1454 (2026-11-05), aditivo: `gpt-image-2.6-flare` y
       `gpt-image-2.6-sunburst` por el mismo provider OAuth, solo seleccion
       manual y sin health checks generativos; se conservan los alias 2.5 y 2.
+      INFRA-2064 (2026-12-25), aditivo: los `gpt-image-*` tienen un deployment
+      por cuenta (`gpt-acct-<cuenta>-image-<version>`) y rotan como los de texto:
+      `codex_account_filter` con la lista `codex_accounts`; el 429 y la cuota se
+      apuntan a la cuenta que sirvio. Los nombres de los alias no cambian.
       DGX-1443 (2026-11-04), aditivo: `gpt-6.1-terra`, probado por Codex responses
       con la cuenta real (HTTP 200, output OK); los IDs web -wm no son de inferencia.
       Revision del ConfigMap recalculada para que el proxy y su gateway carguen el alias.
@@ -1512,6 +1599,20 @@ contracts:
       titulos del x86 no conoce el sid -- sesiones cuyo transcript vive en otra
       maquina). Aditivo. Pinned by
       tests/test_spendlogs_session_title_contract.py.
+  - id: dgx.litellm.spendlogs-orca-mesa.v1
+    # Clave que el hook escribe en spend_logs_metadata de LiteLLM_SpendLogs y que lee por SQL
+    # el panel (filtro por bot de Orca en Peticiones).
+    kind: schema
+    value: orca_mesa
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      2026-12-25 (DGX-2521). El pre-call hook de strip_params sella spend_logs_metadata.orca_mesa =
+      orca_limits.mesa_de(data, key_alias): la mesa (key propia del bot o cabecera x-orca-mesa,
+      dgx.orca.mesa-header.v1), `worker`, o `(chat)` (key orca-atlantic sin cabecera); sin ser de Orca no se escribe nada. Consumido por
+      dgx-infra services/dashboard. Aditivo. Pinned by tests/test_active_request_orca_mesa_contract.py.
   - id: dgx.litellm.spendlogs-fallback-motivo.v1
     # Cuatro claves que el hook escribe juntas en spend_logs_metadata de
     # LiteLLM_SpendLogs cuando el Router salta de grupo, y que lee el endpoint
@@ -1562,6 +1663,49 @@ contracts:
       el panel /inferencia (ALIBABA · TOKEN PLAN, campo alibaba.demos_fallback
       de /api/model-routing/config): apagado, la key demos se queda sin salida
       externa. Por defecto y en fail-open: encendido.
+  - id: dgx.session-router.local-flash-salto-log.v1
+    kind: schema
+    value: local-flash-salto
+    anchor: 'session_router: local-flash-salto'
+    role: provider
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    consumers:
+      - dgx-infra services/dashboard (decisiones de «Tráfico ahora», DGX-2628)
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2262 C6): `session_router: local-flash-salto origen= respaldo= conv= sid= -> destino (razon=)`,
+      WARNING, una por petición que salta. El panel la parsea desde Loki: cambiar el orden o el nombre de un campo lo rompe.
+
+  - id: dgx.litellm.key-fallbacks.local-flash.v1
+    kind: allowlist
+    value: aurora-rca
+    anchor: '"aurora-rca": {"local-flash"'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: removed
+    approved_by: dani 2026-12-28 (INFRA-2262, revertir #584, #586 y #587)
+    note: >-
+      ADD 2026-12-28 (INFRA-2262, Dani; dictamen de security). Las keys selladas `aurora-rca` y `jarvis` salen a
+      Alibaba solo cuando piden `local-flash`; `jarvis`, además, solo sin imagen, audio ni fichero (SC-7517).
+      `hindsight` y `brain` siguen selladas.
+
+  - id: dgx.model-routing.local-flash-destino.v1
+    kind: schema
+    value: local_flash_modelo
+    anchor: 'config.get("local_flash_modelo")'
+    role: consumer
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2287, publisher dgx-infra services/dashboard). `local_flash_respaldo` =
+      claude|chatgpt|alibaba y `local_flash_modelo` (null = el `sonnet` de esa familia; en Alibaba, el gemelo del
+      residente). Solo cambian el destino cuando `local-flash` ya desborda.
+
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
     # a la API key de pago de Anthropic; Hindsight ya no lleva respaldo propio.
@@ -2191,6 +2335,9 @@ contracts:
       cuenta 2 se paga distinto, revisar los campos al activar (quitar
       `order: 2`). 2026-11-27 (DGX-1912): y un `-k3` (tercera cuenta,
       correo@e-dani.com) con el mismo espejo; ningun literal se renombra.
+      2026-12-27 (INFRA-2207): la tercera cuenta se retira — fuera los doce `-k3`,
+      su ExternalSecret, el env `DASHSCOPE_API_KEY_3` y el `k3` del reparto
+      (`ALIBABA_EXTRA_KEY_ENVS` y `ACCOUNT_ENVS`).
   - id: dgx.litellm.alibaba-second-account.v1
     kind: schema
     # `DASHSCOPE_API_KEY_2` es el literal que comparten las dos mitades de la
@@ -2231,8 +2378,13 @@ contracts:
     role: publisher
     files:
       - k8s/manifest.yaml
-    status: active
+    status: removed
+    approved_by: dani 2026-12-27 (no volver a usar correo@e-dani.com para Alibaba, INFRA-2207)
     note: >-
+      2026-12-27 (INFRA-2207): RETIRADA. Ya no hay ExternalSecret `litellm-alibaba-3`,
+      env `DASHSCOPE_API_KEY_3` ni `-k3`; el hook (`ALIBABA_EXTRA_KEY_ENVS`) y el
+      plan-gateway (`ACCOUNT_ENVS`) reparten solo k1 y k2. Un pin vivo que diga
+      "k3" se muda a otra cuenta en la siguiente eleccion (alibaba_account_filter).
       2026-12-09 (DGX-2141): reactivada a peticion de Dani tras la retirada del 06-12 (DGX-2086).
       2026-11-27 (DGX-1912). Tercera cuenta del Token Plan de Alibaba Model
       Studio (correo@e-dani.com), mismo patron que
@@ -2392,8 +2544,8 @@ contracts:
       CUENTA: la elige `session_router.draw_account` (la MISMA formula por pesos
       del cupo, `alibaba_account_weights`, que una sesion nueva de chat; el
       gateway no define formula propia, lo fija tests/test_plan_gateway_contract.py).
-      Toda respuesta proxied lleva `X-Plan-Account: k1|k2|k3` (k3 desde
-      2026-11-27, DGX-1912, aditivo). Sin estado: el
+      Toda respuesta proxied lleva `X-Plan-Account: k1|k2` (k3 desde
+      2026-11-27, DGX-1912, hasta su retirada el 27-12-2026, INFRA-2207). Sin estado: el
       cliente guarda la cabecera del POST de video y la reenvia en
       `GET /api/v1/tasks/{id}`; con cabecera va SOLO a esa cuenta (valor
       desconocido, 400), sin ella prueba las cuentas disponibles en el orden del sorteo y devuelve
@@ -2661,12 +2813,29 @@ contracts:
   - id: dgx.litellm.infra2001-live.v1
     kind: allowlist
     value: infra-2001-live
-    anchor: 'def _infra2001_live_allowed(requested, key_label, call_type):'
+    anchor: 'def _infra2001_live_allowed(requested, key_label, call_type, data):'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: deprecated
+    replaced_by: "ninguno (excepcion temporal de INFRA-2005, retirada)"
+    remove_after: 2026-12-28
+    note: >-
+      INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
+      `gpt-live-1-codex` por la llamada (`arealtime_calls`) y el observador interno que la mide
+      (`_arealtime` con id de llamada y sin websocket de cliente); no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
+      Retirada el 2026-12-25 tras la prueba de INFRA-2001 (201, WebRTC y cierre a las 15:29:34Z): sin excepcion en el hook.
+  - id: dgx.litellm.alibaba-plan-models.v1
+    kind: schema
+    value: alibaba-qwen4-35b-a3b
     role: provider
     files:
       - k8s/manifest.yaml
     status: active
     note: >-
-      INFRA-2005 (2026-12-25), temporal: la virtual key `infra-2001-live` llega solo a
-      `gpt-live-1-codex` con call_type `arealtime_calls`; no entra en LITELLM_CHATGPT_ALLOWED_KEYS.
-      Se retira al acabar la prueba de INFRA-2001 (key, item de 1Password y excepcion).
+      INFRA-2208 (2026-12-27), aditivo. `alibaba-qwen4-35b-a3b` (chat, razonamiento, vision,
+      herramientas; cuentas 1 y 2) y `alibaba-happywan` (video por POST/GET /v1/videos, 1080P,
+      solo cuenta 1). Ninguno tiene fallback ni se mezcla con `qwen4-35b` (MacBook).
+      INFRA-2275 (2026-12-28), aditivo. `alibaba-glm-54` (chat, razonamiento, vision, herramientas; cuentas 1 y 2);
+      `alibaba-glm-53` y `alibaba-glm-52` siguen. En el mismo cambio, `or-glm`, `or-nemotron` y `or-lfm` pasan a sus
+      sucesores `:free` (los anteriores dan 404), sin renombrar ningun alias.

@@ -144,10 +144,17 @@ def test_ac1_el_volumen_tracking_es_empty_dir_y_no_queda_rastro_del_nodo():
     assert "hostPath" not in raw
     assert "dgx-tracking" not in raw
 
-    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
-    volumes = {v["name"]: v for v in deployment["spec"]["template"]["spec"]["volumes"]}
-    assert volumes["tracking"] == {"name": "tracking", "emptyDir": {}}
+    # INFRA-1988: en RAM en todos los que lo montan; en disco, escribirlo paraba el bucle del proxy.
+    tracking = {
+        d["metadata"]["name"]: v
+        for d in _docs() if d.get("kind") == "Deployment"
+        for v in d["spec"]["template"]["spec"].get("volumes", []) if v["name"] == "tracking"
+    }
+    assert set(tracking) == {"litellm", "litellm-reserva"}
+    for volume in tracking.values():
+        assert volume == {"name": "tracking", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}}
 
+    deployment = [d for d in _docs() if d.get("kind") == "Deployment"][0]
     containers = {c["name"]: c for c in deployment["spec"]["template"]["spec"]["containers"]}
     litellm_mounts = {m["name"]: m for m in containers["litellm"]["volumeMounts"]}
     sidecar_mounts = {m["name"]: m for m in containers["active-requests-api"]["volumeMounts"]}
@@ -172,7 +179,7 @@ def test_ac3_service_headless_de_pares_con_publish_not_ready():
     # INFRA-1746: etiqueta comun de celda (un Service solo admite igualdad) —
     # los pares de las DOS celdas se agregan aqui (la vista de peticiones
     # activas es global; el sidecar tolera el RTT).
-    assert peers["selector"] == {"litellm-proxy": "true"}
+    assert peers["selector"] == {"litellm-celda": "true"}
     assert peers["ports"] == [{"name": "active", "port": 4001, "targetPort": 4001}]
 
     # El Service de trafico NO publica not-ready: ahi si importa que un pod que
@@ -186,7 +193,7 @@ def test_ac10_lo_que_no_se_toca_sigue_intacto():
     containers = {c["name"]: c for c in template["containers"]}
     litellm = containers["litellm"]
 
-    assert deployment["spec"]["replicas"] == 0  # celda de casa apagada (22-12)
+    assert deployment["spec"]["replicas"] == 2  # INFRA-2046
     assert litellm["resources"]["limits"]["memory"] == "6Gi"
     assert litellm["startupProbe"]["httpGet"]["path"] == "/health/liveliness"
     assert litellm["livenessProbe"]["httpGet"]["path"] == "/health/liveliness"
@@ -694,6 +701,15 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
         for row in shape_new.get("active") or []:
             assert "session_title" in row, "falta session_title en la fila"
             row.pop("session_title")
+        # Y para `orca_mesa` (25-12, DGX-2521): la mesa de Orca de la peticion.
+        # ADITIVA, el panel la lee con .get().
+        for row in shape_new.get("active") or []:
+            assert "orca_mesa" in row, "falta orca_mesa en la fila"
+            row.pop("orca_mesa")
+        # Y para `user_agent` (25-12, DGX-2520): el User-Agent del cliente, del que el panel saca el harness. ADITIVA.
+        for row in shape_new.get("active") or []:
+            assert "user_agent" in row, "falta user_agent en la fila"
+            row.pop("user_agent")
         assert _shape(body_old) == shape_new, (
             f"la forma cambio:\nantes: {json.dumps(_shape(body_old))}\n"
             f"ahora: {json.dumps(shape_new)}"

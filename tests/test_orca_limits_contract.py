@@ -313,6 +313,13 @@ def test_alibaba_tiene_otro_tope_en_horas_de_descuento(monkeypatch, hora, descue
         assert bool(solo) is (maximo == descuento)
 
 
+def test_la_voz_de_jarvis_no_hace_cola():
+    pod = _pod([None], {})
+    topes = {"por_mesa": 1, "orca_total": 1, "proveedores": {"local": 1, "alibaba": 1}}
+    assert pod._dimensiones(topes, "jarvis", "m", "local") == []
+    assert pod._dimensiones(topes, "cto", "m", "local")
+
+
 def test_los_chats_de_dani_solo_cuentan_en_el_tope_de_alibaba():
     """INFRA-1907: sus subagentes piden local-flash y, con el local lleno, van a Alibaba."""
     async def run():
@@ -340,7 +347,7 @@ def test_los_chats_de_dani_solo_cuentan_en_el_tope_de_alibaba():
 
 def test_cuenta_por_modelo_final_compartido_entre_alias():
     """DGX-2149: `modelos` indexa por el modelo que SIRVE, así que los alias de un mismo backend
-    (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) comparten el hueco; otro backend entra."""
+    comparten el hueco; otro backend entra."""
     async def run():
         box = _valkey()
         pod = _pod(box, {"modelos": {"qwen4-35b-a3b": 1}})
@@ -650,7 +657,7 @@ def test_adquiere_con_el_modelo_final_y_antes_del_tracker():
     src = _pre_call_src()
     i_routing = src.index("session_router.apply_session_routing")
     i_tid = src.index('model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id')
-    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)")
+    i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract,")
     i_tracker = src.index("request_tracker.start(")
     assert i_routing < i_tid < i_orca < i_tracker
     assert "raise HTTPException(status_code=429, detail=_orca_tope)" in src
@@ -691,8 +698,8 @@ def test_el_deployment_monta_el_modulo_y_la_lista_de_mesas():
     bots = next(e for e in contratos if e["id"] == "dgx.litellm.virtual-key.orca-bots.v1")
     # Las mesas con key propia son exactamente los bots del contrato, y el Orca de pruebas (INFRA-1951) en las dos celdas.
     assert env["LITELLM_ORCA_MESA_KEYS"].split(",") == bots["value"].split(",") + ["orca-pods-test"]
-    ovh = next(c for c in named("Deployment", "litellm-ovh")["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
-    assert {e["name"]: e.get("value") for e in ovh["env"]}["LITELLM_ORCA_MESA_KEYS"] == env["LITELLM_ORCA_MESA_KEYS"]
+    reserva = next(c for c in named("Deployment", "litellm-reserva")["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
+    assert {e["name"]: e.get("value") for e in reserva["env"]}["LITELLM_ORCA_MESA_KEYS"] == env["LITELLM_ORCA_MESA_KEYS"]
     mod = _pod([None], {}, env["LITELLM_ORCA_MESA_KEYS"])
     assert mod.mesa_de(_req(), "orca-pods-test") == "orca-pods-test"
     topes = {"por_mesa": 2, "orca_total": 16, "proveedores": {"alibaba": 1}}

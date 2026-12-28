@@ -336,6 +336,7 @@ def test_el_mapa_vive_en_config_yaml():
         "synapse": -5,  # SKIRM-400 (Dani): adapters de Synapse, detras del chat y de las facturas
         "nova": -30,  # INFRA-1251 (Dani): Nova con key propia, voz en tiempo real
         "voz-duplex": -30,  # SC-5043 (Dani): voz en tiempo real, la primera de todas
+        "jarvis": -30,  # DGX-2518 (Dani): Jarvis, voz en tiempo real
         # DGX-601 (Dani): las keys de maquina de Dani son la misma key para la compania y
         # para el uso personal, asi que su nivel va MAPA por clase, no entero.
         "claude-mac": -5,  # DGX-1099: el MacBook de casa con su propia key

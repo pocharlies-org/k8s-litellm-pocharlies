@@ -49,19 +49,20 @@ MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 # codigo en `plan-gateway-config`. Son TRES parejas (configmap, deployment,
 # anotacion, prefijo) y no un dict por configmap: `litellm-config` aparece en dos
 # Deployments con la misma anotacion.
-# INFRA-1746: las dos celdas montan los MISMO ConfigMaps, asi que las cuatro
-# parejas de casa tienen su espejo OVH — editar el hook o el codigo del gateway
-# tiene que bumpear tambien los pods de la celda OVH.
+# INFRA-1746: las celdas montan los MISMOS ConfigMaps — editar el hook o el codigo
+# del gateway tiene que bumpear tambien `plan-gateway-ovh` y la reserva.
 VIGILADOS = [
     ("litellm-config", "litellm", "config.k8s.e-dani.com/revision", "config-"),
     ("litellm-config", "plan-gateway", "config.k8s.e-dani.com/revision", "config-"),
     ("plan-gateway-config", "plan-gateway", "plan-gateway/revision", "plan-gateway-"),
-    ("litellm-config", "litellm-ovh", "config.k8s.e-dani.com/revision", "config-"),
     ("litellm-config", "plan-gateway-ovh", "config.k8s.e-dani.com/revision", "config-"),
     ("plan-gateway-config", "plan-gateway-ovh", "plan-gateway/revision", "plan-gateway-"),
     # Squid lee su config solo al arrancar (sin `squid -k reconfigure`: pid_filename none).
     ("squid-ovh-conf", "squid-ovh", "config.k8s.e-dani.com/revision", "squid-"),
     ("squid-ovh-conf", "squid-ovh-respaldo", "config.k8s.e-dani.com/revision", "squid-"),
+    # INFRA-2046: la reserva es otra celda; el nginx lee su config solo al arrancar.
+    ("litellm-config", "litellm-reserva", "config.k8s.e-dani.com/revision", "config-"),
+    ("litellm-failover-nginx", "litellm-failover", "config.k8s.e-dani.com/revision", "failover-"),
 ]
 
 
@@ -81,7 +82,7 @@ def _hash_configmap(nombre: str) -> str:
 
 def _anotacion(deployment: str, clave: str) -> str | None:
     for doc in _docs():
-        if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == deployment:
+        if doc.get("kind") in ("Deployment", "DaemonSet") and doc["metadata"]["name"] == deployment:
             anot = (
                 doc["spec"]["template"]["metadata"].get("annotations") or {}
             )
@@ -135,7 +136,7 @@ def _fix() -> int:
         # Dos Deployments comparten el mismo valor viejo: se sustituye dentro del
         # documento del Deployment pedido, no la primera aparicion del fichero.
         inicio = re.search(
-            r"^kind: Deployment\nmetadata:\n(?:  namespace: \S+\n)?  name: " + re.escape(deployment) + r"\n",
+            r"^kind: (?:Deployment|DaemonSet)\nmetadata:\n(?:  namespace: \S+\n)?  name: " + re.escape(deployment) + r"\n",
             texto, re.M,
         )
         assert inicio, f"no encuentro el Deployment {deployment} en el texto"

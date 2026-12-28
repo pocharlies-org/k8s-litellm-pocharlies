@@ -109,9 +109,9 @@ def test_ningun_alias_hereda_sus_limites(despliegues):
     assert not sin_limites, f"alias locales sin limites propios: {sin_limites}"
 
 
-def test_qwen38_flash_next_publica_la_ventana_operativa_de_500k(locales):
+def test_qwen38_flash_next_publica_la_ventana_del_motor(locales):
     info = locales[QWEN38_FLASH_NEXT]["model_info"]
-    assert info["max_input_tokens"] == 500000
+    assert info["max_input_tokens"] == 262144
     assert info["max_output_tokens"] == 16384
 
 

@@ -97,12 +97,13 @@
 # justo cuando el cómputo local está apagado, que es cuando más falta hace.
 #
 # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
-# False sin tocar data. Presupuesto por petición: ≤100 ms por operación
+# False sin tocar data. Presupuesto por operación:
 # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-# refresca en background con último-bueno; Valkey y sidecar con timeout duro de
-# 0,1 s). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
+# refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
+# INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
+import copy
 import hashlib
 import json
 import logging
@@ -172,6 +173,7 @@ OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-fl
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
+    "deepseek-v41-flash-exl3": "alibaba-ds41f1214",
 }
 # Los nombres sobre los que este módulo decide: residentes, desborde y rutas abliteradas (estas solo para
 # que el guard de Mandato 4b las deje pasar sin reescribir). Todo lo demás (tooling sin resolver, or-*,
@@ -179,7 +181,23 @@ RESIDENT_TWINS = {
 ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
     f"{RESIDENT_MODEL}-uncensored",
     "deepseek-v41-flash-uncensored",
+    "deepseek-v41-flash-exl3-uncensored",
 } | {OVERFLOW_MODEL}
+
+# INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
+# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
+# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
+# CONTRACT: dgx.litellm.local-first-alias.v1
+LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
+LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
+LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
+_local_first_pins = {}
+
+# INFRA-2287 (Dani 28-12): cuando `local-flash` desborda, el panel elige a qué proveedor y modelo. Cuándo desborda no
+# cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
+# CONTRACT: dgx.model-routing.local-flash-destino.v1
+FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
+FLASH_PIN_PREFIX = "session-router:flashdest:"
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -215,7 +233,10 @@ CONFIG_TIMEOUT_SECONDS = 0.1
 # backend paga un subprocess kubectl por lectura — un fetch síncrono con tope de
 # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
 CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
-REDIS_OP_TIMEOUT_SECONDS = 0.1
+# INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
+# la lectura de pines caducaba con la Valkey sana. Y el bucle del proxy se para 0,5-0,9 s (CPU propia): el plazo
+# vence aunque la respuesta ya haya llegado, así que va por encima de esas paradas.
+REDIS_OP_TIMEOUT_SECONDS = 0.9
 # Timeout de la ESCRITURA sticky, que va en background (fire-and-forget, fix del
 # defecto 1 del QA live 21-09: con 100 ms en el camino de la petición ~99% de los
 # sticky_set morían bajo carga y el binding no aterrizaba nunca). Fuera del
@@ -258,6 +279,9 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
+# INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
+# en el panel (`local_primero_plazas`).
+DEFAULT_LOCAL_FIRST_SLOTS = 20
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando.
@@ -452,13 +476,17 @@ VALVE_PROFILES = {
     "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
                ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+    # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
+    # (el presupuesto KV queda apagado); model_name vacío = todas las series.
+    "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
+                 ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
 }
 _valve_profile = {"name": "llm-tp"}
 
 
 def use_valve_profile(state):
     """Pone la válvula en el perfil efectivo del árbitro. Sin lectura o con un perfil sin
-    válvula (creative) se queda en el que estaba. Al cambiar, las lecturas del motor viejo
+    válvula se queda en el que estaba. Al cambiar, las lecturas del motor viejo
     se tiran: no valen para el nuevo, y sin dato la válvula no actúa (fail-open)."""
     global RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS
     perfil = state.get("effective_mode") if isinstance(state, dict) else None
@@ -550,7 +578,7 @@ ORCA_PROVEEDORES = ("local", "alibaba", "claude", "chatgpt")
 # DGX-2149 (09-12-2026, Dani): y un tope por MODELO FINAL de cualquier proveedor (local incluido), `modelos` =
 # {modelo_final: n}. A diferencia de `modelos_pago` (que indexa por el alias pedido), la clave es el modelo que
 # sirve (el `litellm_params.model` del deployment, sin prefijo de proveedor), así que los alias de un mismo
-# backend (qwen4-35b y qwen4-35b-uncensored -> qwen4-35b-a3b) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
+# backend (qwen38-flash-next y qwen38-flash-next-uncensored -> qwen38-flash-next) cuentan juntos. Lo resuelve orca_limits.modelo_final_de.
 # DGX-2501: `modelos` admite además local-flash / local-flash-uncensored, que cuentan por el nombre pedido.
 def _sanitize_orca_limites(raw):
     raw = raw if isinstance(raw, dict) else {}
@@ -628,6 +656,11 @@ DEFAULT_CONFIG = {
     "claude_accounts": {},
     "orca_limites": _sanitize_orca_limites(None),
     "priority_by_alias": {},
+    "subagentes_familias": {},
+    "modos_local_primero": {},
+    "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
+    "local_flash_respaldo": None,
+    "local_flash_modelo": None,
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -989,6 +1022,7 @@ def _sanitize(raw):
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
+        ("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS, 1, LOCAL_SLOTS_CAP),
         ("kv_budget_pct", DEFAULT_KV_BUDGET_PCT, 1, 100),
         ("bot_budget_pct", DEFAULT_BOT_BUDGET_PCT, 1, 100),
         ("session_idle_s", DEFAULT_SESSION_IDLE_S, 30, 86400),
@@ -1017,6 +1051,18 @@ def _sanitize(raw):
     }
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
+    familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
+    config["modos_local_primero"] = {  # C8: el modo de cada cliente, solo si es «local primero»
+        familia: raw[campo]["modo"] for familia, campo in (("claude", "agentes_modelos"), ("chatgpt", "agentes_codex"))
+        if isinstance(raw.get(campo), dict) and str(raw[campo].get("modo")) in LOCAL_FIRST_ALIASES
+    }
+    config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
+        k: v["sonnet"].strip() for k, v in familias.items()
+        if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
+    }
+    respaldo, modelo = raw.get("local_flash_respaldo"), raw.get("local_flash_modelo")
+    config["local_flash_respaldo"] = respaldo if respaldo in FLASH_FAMILIAS else None
+    config["local_flash_modelo"] = modelo.strip() if isinstance(modelo, str) and modelo.strip() else None
     return config
 
 
@@ -1137,8 +1183,8 @@ async def _redis():
                     # DNS=82 ms y conectar+AUTH en frío ≈ 220 ms — con 100 ms de
                     # socket_timeout NINGUNA conexión fría llegaba nunca, ni
                     # siquiera la escritura en background (el wait_for de 2 s no
-                    # aplicaba: moría antes en el socket). El presupuesto de 100 ms
-                    # del camino de la petición (mandato 10) lo impone el
+                    # aplicaba: moría antes en el socket). El presupuesto
+                    # del camino de la petición lo impone el
                     # asyncio.wait_for de _sticky_get, no el socket; la operación
                     # en curso se cancela y la conexión se descarta (fail-open).
                     socket_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
@@ -1211,22 +1257,23 @@ async def _sticky_set_bg(sid, plan):
 
 
 def _parse_vllm_gauges(text, model_name=None):
-    """(waiting, running) del texto Prometheus de vLLM para `model_name`, sumando
-    las series que haya (una por engine). (None, None) si no aparece ninguna."""
-    model_name = model_name or VLLM_MODEL_NAME
-    marca = f'model_name="{model_name}"'
+    """(waiting, running) del texto Prometheus de vLLM o TensorFold para `model_name` (vacío: todas),
+    sumando las series que haya (una por engine). (None, None) si no aparece ninguna."""
+    model_name = VLLM_MODEL_NAME if model_name is None else model_name
+    marca = f'model_name="{model_name}"' if model_name else ""
     waiting = running = None
     for line in (text or "").splitlines():
         if line.startswith("#") or marca not in line:
             continue
-        nombre = line.split("{", 1)[0]
-        if nombre not in ("vllm:num_requests_waiting", "vllm:num_requests_running"):
+        nombre = line.split("{", 1)[0].split(" ", 1)[0]
+        esperando = nombre in ("vllm:num_requests_waiting", "tensorfold:requests_waiting")
+        if not esperando and nombre not in ("vllm:num_requests_running", "tensorfold:requests_running"):
             continue
         try:
             valor = float(line.rsplit(" ", 1)[1])
         except (IndexError, ValueError):
             continue
-        if nombre == "vllm:num_requests_waiting":
+        if esperando:
             waiting = (waiting or 0.0) + valor
         else:
             running = (running or 0.0) + valor
@@ -1523,7 +1570,7 @@ def _albind_clear(sid):
 
 async def _albind_get(sid):
     """Época de nacimiento en Alibaba o None. Va EN el camino de la petición
-    (la regla de retorno decide ahora) con el presupuesto de 100 ms de
+    (la regla de retorno decide ahora) con el mismo presupuesto que
     _sticky_get: sin dato, el retorno por tiempo NO actúa y la sesión sigue
     en Alibaba = comportamiento de hoy (fail-open)."""
     try:
@@ -1756,10 +1803,11 @@ CLAUDE_PLAN_BETA = os.environ.get("SESSION_ROUTER_CLAUDE_PLAN_BETA", "context-1m
 CLAUDE_PLAN_MAX_TOKENS = int(os.environ.get("SESSION_ROUTER_CLAUDE_PLAN_MAX_TOKENS", "64000"))
 
 
-def _rewrite_to_claude(data, sid, reason):
+def _rewrite_to_claude(data, sid, reason, modelo=None):
     """Residente -> Claude con el modelo, la beta de ventana larga y el tope del plan."""
     original = data.get("model")
-    data["model"] = CLAUDE_PLAN_MODEL
+    modelo = modelo or CLAUDE_PLAN_MODEL
+    data["model"] = modelo
     data.pop("api_base", None)
     data.pop("api_key", None)
     if CLAUDE_PLAN_MAX_TOKENS and isinstance(data.get("max_tokens"), int) \
@@ -1778,8 +1826,8 @@ def _rewrite_to_claude(data, sid, reason):
     metadata["_session_routing_rerouted"] = True
     metadata["_session_routing_reason"] = reason
     metadata["_router_original_model"] = original
-    metadata["_router_resolved_model"] = CLAUDE_PLAN_MODEL
-    log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, CLAUDE_PLAN_MODEL, reason, sid or "-")
+    metadata["_router_resolved_model"] = modelo
+    log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, modelo, reason, sid or "-")
 
 
 def _rewrite(data, sid, reason):
@@ -1809,7 +1857,7 @@ def _rewrite(data, sid, reason):
 
 # ── Afinidad de sesion por CUENTA de Alibaba (26-09-2026, rehecha 28-09) ──
 # Cada grupo `alibaba-*` tiene un deployment por cuenta del Token Plan
-# (`-k1`, `-k2`, `-k3`). El cache de contexto de Model Studio es POR CUENTA:
+# (`-k1`, `-k2`). El cache de contexto de Model Studio es POR CUENTA:
 # partir una conversacion entre cuentas paga el prefijo entero en cada salto. Desde el 28-09 el filtro es
 # PROPIO (alibaba_account_filter, mas abajo: un pin sesion -> cuenta para
 # todos los grupos); el session_affinity nativo por grupo quedo retirado.
@@ -1821,7 +1869,7 @@ def _rewrite(data, sid, reason):
 #   (b) monta una vez la Valkey del namespace sobre el DualCache del
 #       Router (cooldowns compartidos entre replicas).
 #   (c) activa cada cuenta extra SOLO si existe: ensure_alibaba_accounts_active
-#       sube los -k2/-k3 de order 2 a 1 en memoria cuando su key
+#       sube los -k2 de order 2 a 1 en memoria cuando su key
 #       (ALIBABA_EXTRA_KEY_ENVS) esta en el entorno. Sin la key RETIRA esos
 #       deployments del Router; con una sola cuenta no estampa sid (la
 #       afinidad corre antes que el filtro de order: con un -kN sin key
@@ -1836,9 +1884,9 @@ def _rewrite(data, sid, reason):
 # sesiones que ya tenian pin nativo por grupo; nadie las escribe ya.
 
 # Cuenta extra del Token Plan -> env con su key (la cuenta 1, DASHSCOPE_API_KEY,
-# es la base y no se retira nunca). k2 = me@e-dani.com (28-09), k3 =
-# correo@e-dani.com (27-11, DGX-1912).
-ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2", "k3": "DASHSCOPE_API_KEY_3"}
+# es la base y no se retira nunca). k2 = me@e-dani.com (28-09). La k3
+# (correo@e-dani.com) se retiro el 27-12-2026 (INFRA-2207).
+ALIBABA_EXTRA_KEY_ENVS = {"k2": "DASHSCOPE_API_KEY_2"}
 _alibaba_accounts_checked = False
 _affinity_redis_tried = False
 
@@ -1925,10 +1973,10 @@ def ensure_affinity_redis():
             password=os.environ.get("SESSION_ROUTER_REDIS_PASSWORD") or None,
             db=int((parts.path or "/0").lstrip("/") or 0),
             # El claim y la lectura del pin van EN el camino de la peticion
-            # (litellm los espera): tope duro y corto, Valkey colgada no
+            # (litellm los espera): tope duro, Valkey colgada no
             # puede estirar un chat. 5 s era el default de RedisCache.
-            socket_timeout=0.5,
-            socket_connect_timeout=0.5,
+            socket_timeout=2.0,
+            socket_connect_timeout=2.0,
         )
         llm_router._update_redis_cache(cache=cache)
         log.warning("session_router: tier redis montado en el DualCache del Router (afinidad cross-pod)")
@@ -1978,7 +2026,7 @@ def stamp_alibaba_session_affinity(data):
 #      cuentas, asi que mudar sale gratis y repartir bien importa (DGX-592).
 #
 # Aqui:
-#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" | "k3" en la
+#   - Clave `alibaba_account_pin:v1:<api-key-hash>:<sid>` -> "k1" | "k2" en la
 #     Valkey del session router (misma URL/password). TTL de inactividad (el del
 #     vinculo de plan a Alibaba) renovado por keepalive en cada acierto.
 #   - Cuenta de una sesion NUEVA o CADUCADA = hash(api-key-hash, sid, epoca) por
@@ -1998,7 +2046,7 @@ def stamp_alibaba_session_affinity(data):
 #     sin Valkey; cualquier excepcion deja intactas las CANDIDATAS (fail-open):
 #     con pesos conocidos la cuenta sin cupo no vuelve a entrar (rework DGX-639).
 # CONTRACT: dgx.session-router.alibaba-account-pin.v1
-# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2" | "k3", Valkey del session router.
+# (ancla: alibaba_account_pin:v1:) valor "k1" | "k2", Valkey del session router.
 ALIBABA_ACCOUNT_PIN_PREFIX = "alibaba_account_pin:v1"
 # TTL DE INACTIVIDAD (se renueva en cada peticion), el MISMO tiempo que el
 # vinculo de plan a Alibaba (STICKY_TTL_ALIBABA_SECONDS, DGX-592): lo
@@ -2057,7 +2105,7 @@ ACCOUNT_AFFINITY_STATS = {"hits": 0, "claims": 0, "moves": 0, "seeded": 0, "weig
 
 
 def _deployment_account(deployment):
-    """"k1" / "k2" / "k3" del id estable del deployment (`<grupo>-kN`), o None."""
+    """"k1" / "k2" del id estable del deployment (`<grupo>-kN`), o None."""
     info = deployment.get("model_info") if isinstance(deployment, dict) else None
     model_id = info.get("id") if isinstance(info, dict) else None
     m = _ACCOUNT_RE.search(str(model_id or ""))
@@ -2389,9 +2437,9 @@ async def alibaba_account_filter(model, healthy_deployments, request_kwargs):
 #   - Valkey caido -> sin lecturas ni pin: todas empatan y va la primera de la lista (determinista,
 #     la misma en las dos replicas).
 #   - Modelo Mythos (DGX-1713, 19-11): no todas las suscripciones lo tienen. Antes del pin, de los saltos
-#     y del margen, las candidatas son las de la lista de la key QUE ESTAN en la env
-#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS; un pin en una cuenta sin Mythos no vale y la conversacion se
-#     re-elige y muda. Sin la env (o sin ids validos) Mythos no tiene cuenta: falla cerrado.
+#     y del margen, las candidatas son las de la lista de la key QUE TIENEN Mythos (env
+#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS o `mythos: true` en el Secret claude-cuentas); un pin en una cuenta
+#     sin Mythos no vale y la conversacion se re-elige y muda. Sin ninguna, falla cerrado.
 CLAUDE_PREFIX = "claude-"
 _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 
@@ -2402,8 +2450,9 @@ _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 # (control claude-opus-5-5: 200 en las 8). Elegir una de esas tres para un Mythos devolvia el 404 al
 # cliente, y el cooldown del Router no corre en estos deployments (DGX-1649), asi que nada lo evitaba.
 # LITELLM_CLAUDE_MYTHOS_ACCOUNTS (env del Deployment litellm; ids de cuenta separados por comas) es la
-# lista de cuentas CON Mythos. Se lee UNA vez al cargar el modulo, como las demas LITELLM_*: cambiarla
-# es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, ningun Mythos tiene cuenta. Los
+# lista de cuentas del manifiesto CON Mythos. Se lee UNA vez al cargar el modulo, como las demas
+# LITELLM_*: cambiarla es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, y sin cuentas
+# del Secret claude-cuentas con `mythos: true`, ningun Mythos tiene cuenta. Los
 # modelos que no son Mythos no la miran nunca. (Mythos no trae las cabeceras 7d_oi de Fable: su ventana
 # propia no aplica aqui, ver _claude_over_salto.)
 # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
@@ -2431,6 +2480,99 @@ CLAUDE_MYTHOS_ACCOUNTS = _parse_claude_mythos_accounts(os.environ.get("LITELLM_C
 
 def _claude_is_mythos(model):
     return "mythos" in str(model or "").lower()
+
+
+# Cuentas en caliente (28-12-2026): el dashboard escribe una clave `<id>.json` = {"token", "mythos"} por
+# cuenta en el Secret `claude-cuentas`, montado como directorio (optional: sin Secret, vacio). Cada
+# peticion `claude-*` mira si cambio y aplica altas, rotaciones y bajas al Router de ESTE proceso. Un id
+# que ya esta en el manifiesto manda el manifiesto. La politica por key no cambia: sigue en el panel.
+# CONTRACT: dgx.litellm.claude-cuentas-secret.v1
+# (ancla: CLAUDE_ACCOUNTS_DIR)
+CLAUDE_ACCOUNTS_DIR = os.environ.get("CLAUDE_ACCOUNTS_DIR", "/var/run/claude-cuentas")
+_CLAUDE_FILE_RE = re.compile(r"^([a-z0-9][a-z0-9-]{0,31})\.json$")
+_claude_dir_signature = [()]
+_claude_dir_accounts = {}  # id -> (token, mythos) de las cuentas que ha dado de alta este proceso
+
+
+def _claude_dir_scan():
+    """((id, ruta, inodo, mtime, tamano), ...) de los ficheros de cuenta. kubelet cambia el inodo al
+    actualizar el Secret. Sin directorio, ninguno."""
+    try:
+        names = sorted(os.listdir(CLAUDE_ACCOUNTS_DIR))
+    except FileNotFoundError:
+        return ()
+    found = []
+    for name in names:
+        match = _CLAUDE_FILE_RE.match(name)
+        if not match:
+            continue
+        path = os.path.join(CLAUDE_ACCOUNTS_DIR, name)
+        try:
+            stat = os.stat(path)
+        except FileNotFoundError:
+            continue
+        found.append((match.group(1), path, stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    return tuple(found)
+
+
+def _claude_file_account(path):
+    """(token, mythos), o None si el fichero no vale. Solo setup-tokens: una API key se factura."""
+    try:
+        with open(path) as source:
+            record = json.load(source)
+        token = record["token"].strip()
+        if not token.startswith("sk-ant-oat"):
+            return None
+        return token, record.get("mythos") is True
+    except Exception:
+        return None
+
+
+def sync_claude_accounts():
+    """Aplica al Router los cambios del directorio de cuentas; sin cambios solo cuesta los `stat`.
+    Un fichero que no vale se ignora (si la cuenta ya estaba, sigue como estaba). Nunca lanza."""
+    try:
+        signature = _claude_dir_scan()
+        if signature == _claude_dir_signature[0]:
+            return
+        from litellm.proxy.proxy_server import llm_router
+        if llm_router is None:
+            return
+        from litellm.router_api import ChangeSet
+        from litellm.types.router import Deployment
+
+        manifest = {(d.get("model_info") or {}).get("id") for d in llm_router.model_list}
+        manifest -= {f"claude-acct-{a}" for a in _claude_dir_accounts}
+        for account in set(_claude_dir_accounts) - {entry[0] for entry in signature}:
+            llm_router.apply(ChangeSet(delete=[f"claude-acct-{account}"]))
+            del _claude_dir_accounts[account]
+            log.warning("session_router: cuenta de Claude %s dada de baja", account)
+        for account, path, *_ in signature:
+            if f"claude-acct-{account}" in manifest:
+                continue
+            record = _claude_file_account(path)
+            if record is None:
+                log.warning("session_router: cuenta de Claude %s: fichero sin setup-token valido; lo ignoro",
+                            account)
+                continue
+            if _claude_dir_accounts.get(account) == record:
+                continue
+            try:
+                llm_router.apply(ChangeSet(upsert=[Deployment(
+                    model_name="claude-*",
+                    litellm_params={"model": "anthropic/claude-*", "api_key": record[0]},
+                    model_info={"id": f"claude-acct-{account}", "ui_group": "Claude", "ui_group_order": 35,
+                                "ui_order": 12, "input_cost_per_token": 0, "output_cost_per_token": 0,
+                                "disable_background_health_check": True},
+                )]))
+            except Exception as exc:  # sin el mensaje: podria llevar el token
+                log.warning("session_router: cuenta de Claude %s no cargada (%s)", account, type(exc).__name__)
+                continue
+            _claude_dir_accounts[account] = record
+            log.warning("session_router: cuenta de Claude %s cargada", account)
+        _claude_dir_signature[0] = signature
+    except Exception as exc:
+        _warn_throttled("claude-cuentas-dir", f"cuentas de Claude del Secret sin aplicar ({type(exc).__name__})")
 
 
 # CONTRACT: dgx.litellm.claude-quota.v1
@@ -2655,6 +2797,7 @@ def stamp_claude_request(data):
     incluido, no salian del x86 antes de las cuentas por key y no van a empezar a salir."""
     if not str(data.get("model") or "").startswith(CLAUDE_PREFIX):
         return None
+    sync_claude_accounts()
     data["turn_off_message_logging"] = True
     _strip_claude_bad_keys(data.get("messages"))
     sid = _session_id(data)
@@ -2706,7 +2849,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     son `claude-*`, o sin ids `claude-acct-*`, pasan intactos.
 
     Un modelo Mythos (DGX-1713) solo puede ir a las cuentas de la lista de la key que
-    estan en LITELLM_CLAUDE_MYTHOS_ACCOUNTS, y eso se aplica ANTES del pin, de los saltos y
+    tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret claude-cuentas), y eso se aplica ANTES del pin, de los saltos y
     del margen: un pin en una cuenta sin Mythos no vale y la conversacion muda."""
     if not str(model or "").startswith(CLAUDE_PREFIX) or not healthy_deployments:
         return healthy_deployments
@@ -2742,11 +2885,12 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     if _claude_is_mythos(model):
         # DGX-1713: solo las cuentas con Mythos; la lista de la key manda (nunca una fuera de ella).
         # Sin contar `empty`: ese contador mide el salto (DGX-1417), no una cuenta sin el modelo.
-        con_mythos = [e for e in order if e["id"] in CLAUDE_MYTHOS_ACCOUNTS]
+        mythos = CLAUDE_MYTHOS_ACCOUNTS | {a for a, (_, tiene) in _claude_dir_accounts.items() if tiene}
+        con_mythos = [e for e in order if e["id"] in mythos]
         if not con_mythos:
             motivo = ("LITELLM_CLAUDE_MYTHOS_ACCOUNTS vacia, sin definir o sin ids validos (falla cerrado)"
-                      if not CLAUDE_MYTHOS_ACCOUNTS else
-                      "ninguna cuenta sana de su politica esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS")
+                      if not mythos else
+                      "ninguna cuenta sana de su politica tiene Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret)")
             _warn_throttled(f"claude-mythos-sin-cuenta:{alias}",
                             f"claude: la key {alias!r} no tiene cuenta con Mythos para {model}: {motivo}")
             return []
@@ -2862,8 +3006,13 @@ CODEX_LAST_READ_MAX_SECONDS = 60
 _codex_last_read = {}
 
 
+class SinCuotaChatGPT(Exception):
+    """INFRA-2064: imagen sin cuenta con hueco; el proxy contesta 429 con este mensaje."""
+    status_code = 429
+
+
 async def codex_account_filter(model, deployments, request_kwargs):
-    if not deployments or str(model).startswith(("gpt-image-", "gpt-live-", "gpt-realtime")):
+    if not deployments or str(model).startswith(("gpt-live-", "gpt-realtime")):
         return deployments
     profiles = codex_profiles()
     by_account = {}
@@ -2899,8 +3048,11 @@ async def codex_account_filter(model, deployments, request_kwargs):
     now = time.time()
     readings = {account: _codex_reading(headers, now, usage, park)
                 for account, headers, usage, park in zip(ids, raw[:n], raw[n:2 * n], raw[2 * n:], strict=True)}
-    return await _select_subscription(model, kwargs, alias, by_account, order,
-                                      client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    chosen = await _select_subscription(model, kwargs, alias, by_account, order,
+                                        client, readings, now, "codex_account_pin:v1", CODEX_STATS)
+    if not chosen and str(model).startswith("gpt-image-"):
+        raise SinCuotaChatGPT("Sin cuota de ChatGPT: ninguna cuenta de Codex tiene hueco para imágenes")
+    return chosen
 
 
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
@@ -3299,7 +3451,202 @@ async def apply_company_policy(data, requested_model):
         return False, None
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+def _local_first_key(data, alias):
+    """Identidad de la conversación: id de sesión y primer turno de usuario. El id solo no vale: un subagente puede
+    compartirlo con su padre, pero no su primer mensaje. El system queda fuera porque puede cambiar a media charla."""
+    items = data.get("messages") or data.get("input")
+    primero = [items] if isinstance(items, str) else []
+    for item in items if isinstance(items, list) else []:
+        role = item.get("role") if isinstance(item, dict) else None
+        if role == "user":
+            turno = _sin_cache_control(item.get("content"))
+            # La misma frase como cadena o como bloque de texto es el mismo turno.
+            primero.append([{"type": "text", "text": turno}] if isinstance(turno, str) else turno)
+        elif role not in ("system", "developer") and primero:
+            break
+    partes = [alias, str(_key_alias(data)), str(_session_id(data)),
+              json.dumps(primero, ensure_ascii=False, sort_keys=True, default=str)[:AFFINITY_CHARS]]
+    return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _es_peticion_secundaria(data):
+    """¿Subagente, workflow o petición auxiliar? Claude Code lo dice en x-claude-code-agent-id / -request-class y
+    Codex en x-openai-subagent (su compactación sigue siendo la conversación principal)."""
+    cabeceras = {}
+    for fuente in (data.get("proxy_server_request"), data, data.get("metadata"), data.get("litellm_metadata")):
+        valor = fuente.get("headers") if isinstance(fuente, dict) else None
+        if isinstance(valor, dict):
+            cabeceras.update({str(k).lower(): v for k, v in valor.items()})
+    return bool(
+        cabeceras.get("x-claude-code-agent-id")
+        or cabeceras.get("x-claude-code-request-class") in ("subagent", "workflow", "auxiliary")
+        or cabeceras.get("x-openai-subagent") not in (None, "", "compact"))
+
+
+def _con_historia(data):
+    """¿La petición trae ya turnos del modelo? (messages de Claude Code, input de Codex)."""
+    items = data.get("messages") or data.get("input")
+    return any(
+        isinstance(i, dict) and (i.get("role") == "assistant" or i.get("type") in ("reasoning", "function_call",
+                                                                                   "custom_tool_call"))
+        for i in (items if isinstance(items, list) else []))
+
+
+async def local_first_mesa(data, pedido):
+    """INFRA-2074 C8: (alias, clave) si la conversación principal de una mesa de Orca, que pide el `sonnet` de Claude o
+    de ChatGPT, entra en «local primero»; None = sigue con lo que pidió. La clave es la sesión (sobrevive a la
+    compactación) y lo decidido al verla por primera vez no cambia: una conversación ya abierta conserva su modelo."""
+    sid = _session_id(data)
+    if not sid or _es_peticion_secundaria(data):
+        return None
+    config = await _config()
+    partes = "\x1f".join(("mesa", pedido, str(_key_alias(data)), sid))
+    clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
+    pin = await _local_first_pin(clave)
+    familia = next((f for f in ("claude", "chatgpt")
+                    if config.get("subagentes_familias", {}).get(f) == pedido), None)
+    if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
+        return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
+    alias = config.get("modos_local_primero", {}).get(familia)
+    if not pin and alias and not _con_historia(data):
+        return alias, clave
+    if pin or familia:
+        _local_first_guardar(clave, "no")
+    return None
+
+
+async def _local_first_pin(clave):
+    try:
+        client = await _redis()
+        if client is not None:
+            pin = await _pin_get(client, clave)
+            if pin:
+                return pin
+    except Exception as exc:
+        _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
+    return _local_pin(clave, _local_first_pins)
+
+
+def _local_first_guardar(clave, destino):
+    _remember_pin(clave, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+
+    async def escribir():
+        try:
+            client = await _redis()
+            if client is not None:
+                await client.set(clave, destino, ex=LOCAL_FIRST_TTL_SECONDS)
+        except Exception as exc:
+            _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
+
+    _schedule(escribir())
+
+
+LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
+# Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
+LOCAL_FIRST_RESCATE_CAMPOS = (
+    "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
+    "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
+    "chat_template_kwargs", "stream_options")
+
+
+async def local_first_rescate(data):
+    """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
+    None si este llamante no puede usar Claude."""
+    config = await _config()
+    modelo = config.get("subagentes_familias", {}).get("claude")
+    if not modelo or not _claude_plan_allowed(config, data):
+        return None
+    rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
+    _strip_claude_bad_keys(rescate.get("messages"))
+    rescate.update(model=modelo, turn_off_message_logging=True)
+    # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
+    if _claude_class(data) == COMPANY_CLASS and (
+            _company_claude(config, rescate, modelo) is not None
+            or not rescate["model"].startswith(CLAUDE_PREFIX)):
+        return None
+    return rescate
+
+
+def local_first_abrir(data, rescate):
+    """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
+    Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
+    sync_claude_accounts()
+    for campo in LOCAL_FIRST_RESCATE_CAMPOS:
+        if campo in data:
+            rescate.setdefault(campo, None)
+    data.pop("disable_fallbacks", None)
+    data["fallbacks"] = [rescate]
+
+
+async def local_first(data, alias, local_ready, intentar, clave=None):
+    """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
+    plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
+    config = await _config()
+    familia = LOCAL_FIRST_ALIASES[alias]
+    respaldo = config.get("subagentes_familias", {}).get(familia)
+    sin_respaldo = None
+    if not respaldo:
+        sin_respaldo = "sin_tabla_de_familias"
+    elif familia == "claude" and not _claude_plan_allowed(config, data):
+        sin_respaldo = "sin_cuentas_claude"
+    elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
+          and (config.get("company") or {}).get("alibaba", True) is False):
+        sin_respaldo = "alibaba_apagado"
+    key = clave or _local_first_key(data, alias)
+    pin = await _local_first_pin(key)
+    # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
+    # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
+    if pin:
+        destino, motivo = pin, "conversacion_empezada"
+    elif sin_respaldo:
+        destino, motivo = "local", sin_respaldo
+    elif not local_ready:
+        destino, motivo = respaldo, "residente_no_ready"
+    else:
+        freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
+        destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
+    _local_first_guardar(key, destino)
+    log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                _session_id(data) or "-", destino, motivo)
+    return None if destino == "local" else destino
+
+
+async def _local_flash_destino(data, sid):
+    """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
+    La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
+    clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
+    config = await _config()
+    destino = await _local_first_pin(clave) if sid else None
+    if not destino:
+        familia = config.get("local_flash_respaldo") or "alibaba"
+        modelo = config.get("local_flash_modelo")
+        if not modelo and familia != "alibaba":
+            modelo = config.get("subagentes_familias", {}).get(familia)
+        destino = modelo or data["model"]
+    if destino.startswith(CLAUDE_PREFIX):
+        if _claude_plan_allowed(config, data):
+            _rewrite_to_claude(data, sid, "local_flash_panel", destino)
+    elif destino.startswith("gpt-"):
+        permitidas = os.environ.get("LITELLM_CHATGPT_ALLOWED_KEYS", "").split(",")
+        if _key_alias(data) in {a.strip() for a in permitidas if a.strip()}:
+            data["model"] = data["metadata"]["_router_resolved_model"] = destino
+    else:
+        data["model"] = data["metadata"]["_router_resolved_model"] = destino
+    if sid:
+        _local_first_guardar(clave, data["model"])
+
+
+# CONTRACT: dgx.session-router.local-flash-salto-log.v1
+def _log_salto(data, origen, sid):
+    """Una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
+    destino = data["model"]
+    respaldo = "claude" if destino.startswith(CLAUDE_PREFIX) else "chatgpt" if destino.startswith("gpt-") else "alibaba"
+    log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=- sid=%s -> %s (razon=%s)",
+                origen, respaldo, "".join(str(sid or "-").split()), destino,
+                data["metadata"].get("_session_routing_reason"))
+
+
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3322,6 +3669,12 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
+    if rewrote and pedido == "local-flash":
+        try:
+            await _local_flash_destino(data, info["sid"])
+        except Exception as exc:
+            log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+        _log_salto(data, origen, info["sid"])
     # Una línea por petición cuando el routing de sesión está en juego
     # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
     # rastro — la causa real era invisible). Sin features activos, silencio:

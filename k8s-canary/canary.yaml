@@ -141,20 +141,6 @@ spec:
             secretKeyRef:
               name: litellm-secrets
               key: LITELLM_MASTER_KEY
-        - name: LANGFUSE_PUBLIC_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_PUBLIC_KEY
-        - name: LANGFUSE_SECRET_KEY
-          valueFrom:
-            secretKeyRef:
-              name: litellm-secrets
-              key: LANGFUSE_SECRET_KEY
-        - name: LANGFUSE_HOST
-          value: http://langfuse-web.langfuse.svc.cluster.local:3000
-        - name: OTEL_EXPORTER_OTLP_TRACES_COMPRESSION
-          value: gzip
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
@@ -176,12 +162,6 @@ spec:
             secretKeyRef:
               name: litellm-alibaba-2
               key: DASHSCOPE_API_KEY_2
-              optional: true
-        - name: DASHSCOPE_API_KEY_3
-          valueFrom:
-            secretKeyRef:
-              name: litellm-alibaba-3
-              key: DASHSCOPE_API_KEY_3
               optional: true
         - name: LITELLM_OPENROUTER_ALLOWED_KEYS
           value: hermes,hermes-batch,copilot-jake-chat
@@ -252,6 +232,9 @@ spec:
           mountPath: /var/run/xai-oauth
         - name: chatgpt-oauth
           mountPath: /var/run/chatgpt-oauth
+          readOnly: true
+        - name: claude-cuentas
+          mountPath: /var/run/claude-cuentas
           readOnly: true
         - name: tracking
           mountPath: /shared/tracking
@@ -351,6 +334,11 @@ spec:
       - name: chatgpt-oauth
         secret:
           secretName: litellm-chatgpt-token
+          optional: true
+          defaultMode: 256
+      - name: claude-cuentas
+        secret:
+          secretName: claude-cuentas
           optional: true
           defaultMode: 256
       - name: tracking

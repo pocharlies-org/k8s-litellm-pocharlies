@@ -614,7 +614,7 @@ def test_el_yaml_declara_rbac_minimo_para_esa_lectura():
     (regla,) = role["rules"]
     assert regla["apiGroups"] == ["apps"] and regla["resources"] == ["deployments"]
     assert regla["verbs"] == ["get"], "solo lectura, nunca mutar el residente"
-    assert regla["resourceNames"] == ["qwen38-flash-next-head", "ds41f-tp3-rank0"], (
+    assert regla["resourceNames"] == ["qwen38-flash-next-head", "ds41f-tp3-rank0", "ds41f-exl3-rank0"], (
         "clavado al residente: no es un get de deployments del namespace")
 
 

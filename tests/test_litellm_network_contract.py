@@ -90,6 +90,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "correo-clasificador": 6,
             # DGX-2264 C9: el mismo clasificador cuando el perfil es llm-ds (el DeepSeek de casa).
             "correo-clasificador-ds": 6,
+            # INFRA-2075: y con creative (el DeepSeek EXL3).
+            "correo-clasificador-exl3": 6,
             "bge-m3-mac": 60,
             "bge-reranker-mac": 120,
             "stt-turbo-mac": 120,
@@ -103,8 +105,12 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "alibaba-ds41f1214": 60,
             "alibaba-dsv4-pro": 60,
             "alibaba-dsv4f0731": 60,
+            "alibaba-glm-54": 60,
             "alibaba-glm-53": 60,
             "alibaba-glm-52": 60,
+            # INFRA-2208: los dos alias nuevos del plan, mismo presupuesto que sus hermanos.
+            "alibaba-qwen4-35b-a3b": 60,
+            "alibaba-happywan": 60,
             "deepseek-v4-flash-0731": 300,
             "deepseek-v4-flash-0731-loc": 300,
             "deepseek-v4.1-flash": 300,
@@ -161,11 +167,8 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         # celda que ven los Services).
         self.assertTrue(deployment_selector.items() <= pod_labels.items(),
                         f"selector {deployment_selector} no esta en {pod_labels}")
-        # INFRA-1746: el Service cubre las dos celdas por etiqueta comun. Un
-        # Service solo admite igualdad (spec.selector es map[string]string:
-        # matchExpressions lo rechaza el API server); los Deployments siguen con
-        # matchLabels disjuntos por app y llevan la etiqueta en la plantilla.
-        self.assertEqual(service_spec["selector"], {"litellm-proxy": "true"})
+        # INFRA-2046: el Service de entrada es el del nginx litellm-failover.
+        self.assertEqual(service_spec["selector"], {"app": "litellm-failover"})
         self.assertEqual(service_spec.get("type", "ClusterIP"), "ClusterIP")
         self.assertNotEqual(service_spec.get("clusterIP"), "None")
         self.assertNotIn("externalIPs", service_spec)
