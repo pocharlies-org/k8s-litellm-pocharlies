@@ -322,6 +322,13 @@ def test_el_catalogo_envuelve_rutas_y_no_se_envuelve_dos_veces(monkeypatch):
     assert row["max_model_len"] == 1048576
     assert "content-length" not in response.headers
 
+    # Mismo cuerpo y mismo modo: la segunda respuesta sale de la caché, sin volver a parsear.
+    parses = []
+    monkeypatch.setattr(ns["json"], "loads", lambda b, _l=json.loads: parses.append(1) or _l(b))
+    again = asyncio.run(routes[0].dependant.call())
+    assert again.body == response.body and not parses
+    monkeypatch.undo()
+
     info = asyncio.run(routes[1].dependant.call())
     info_row = info["data"][0]
     assert info_row["model_info"]["max_model_len"] == 1048576
