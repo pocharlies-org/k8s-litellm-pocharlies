@@ -559,6 +559,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      Desde el 28-12-2026 (INFRA-2262, aditivo, publisher DGX-2621) lee `local_flash_respaldo` =
+      ninguno|claude|chatgpt|alibaba (ausente o inválido = sin salto): respaldo de `local-flash` en Orca, con
+      `local_primero_plazas` como umbral.
       DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
       `claude-cloudblue` y, desde el 23-12-2026, `hindsight`, INFRA-1815). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       NOVA-4 (22-12-2026): la key `nova` queda fijada en código a la cuenta `personal` para los GPT de texto
@@ -860,6 +863,27 @@ contracts:
       ve (`order` se queda con las cuentas que el Router declara) y una sesion
       clavada en ella muda a otra en la siguiente peticion. Valor, forma y TTL: sin
       cambios.
+  - id: dgx.litellm.claude-cuentas-secret.v1
+    kind: schema
+    value: 'Secret litellm/claude-cuentas, clave <id>.json = {"token": "sk-ant-oat…", "mythos": <bool>}'
+    anchor: 'CLAUDE_ACCOUNTS_DIR'
+    role: consumer
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+      - tests/test_claude_accounts_reload.py
+    status: active
+    note: >-
+      2026-12-28. Publisher: el backend del panel (dgx-infra), al dar de alta cuentas por API.
+      litellm, litellm-reserva y litellm-canary lo montan opcional en /var/run/claude-cuentas
+      (directorio, sin subPath). session_router.sync_claude_accounts lo mira en cada peticion
+      claude-* y, si cambio, aplica con llm_router.apply(ChangeSet) altas, rotaciones y bajas en
+      ese proceso. Cada cuenta entra como `claude-*` con model_info.id claude-acct-<id> (<id> =
+      [a-z0-9][a-z0-9-]{0,31}), sin cabeceras de cliente propias. Un id del manifiesto no se pisa
+      ni se borra. Un fichero sin JSON valido o sin token sk-ant-oat se ignora (una cuenta ya
+      cargada sigue como estaba). `mythos: true` cuenta como estar en
+      LITELLM_CLAUDE_MYTHOS_ACCOUNTS. Que keys la usan sigue saliendo de `claude_accounts`.
+      Pinned by tests/test_claude_accounts_reload.py.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
     # LITELLM_*_ALLOWED_KEYS), con consumidor fuera del manifiesto: lo que decide es a
@@ -888,13 +912,14 @@ contracts:
       y un pin en una cuenta sin Mythos se re-elige (ver dgx.session-router.claude-account-pin.v1).
       Se lee UNA vez al cargar el modulo: cambiarla es un rollout del Deployment. FALLA
       CERRADO: sin definir, vacia o sin ids validos ([a-z0-9-]; lo que no lo es se
-      descarta con aviso de cuantos), ningun Mythos tiene cuenta (lista vacia, como una
+      descarta con aviso de cuantos) y sin cuentas `mythos: true` del Secret, ningun Mythos tiene cuenta (lista vacia, como una
       key sin politica) y un log.warning lo dice; tambien la lista vacia por interseccion
       (ninguna cuenta sana de la key esta en la env). Los demas modelos no la miran. La
       ventana de Fable (salto_fable) sigue siendo solo de Fable: Mythos no trae las
       cabeceras 7d_oi. No cuenta en CLAUDE_ACCOUNT_STATS (dgx.litellm.claude-account-stats.v1
       sigue con sus cinco contadores). Si una suscripcion gana o pierde Mythos, se cambia
-      la env y esta nota. Pinned by tests/test_claude_account_filter.py.
+      la env y esta nota. 2026-12-28: a la env se suman las cuentas de dgx.litellm.claude-cuentas-secret.v1
+      con `mythos: true`. Pinned by tests/test_claude_account_filter.py.
   - id: dgx.litellm.service-alias.chatgpt.v1
     kind: http-route
     value: litellm-chatgpt
@@ -1640,6 +1665,19 @@ contracts:
       el panel /inferencia (ALIBABA · TOKEN PLAN, campo alibaba.demos_fallback
       de /api/model-routing/config): apagado, la key demos se queda sin salida
       externa. Por defecto y en fail-open: encendido.
+  - id: dgx.litellm.key-fallbacks.local-flash.v1
+    kind: allowlist
+    value: aurora-rca
+    anchor: '"aurora-rca": {"local-flash"'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2262, Dani; dictamen de security). Las keys selladas `aurora-rca` y `jarvis` salen a
+      Alibaba solo cuando piden `local-flash`; `jarvis`, además, solo sin imagen, audio ni fichero (SC-7517).
+      `hindsight` y `brain` siguen selladas.
+
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
     # a la API key de pago de Anthropic; Hindsight ya no lleva respaldo propio.

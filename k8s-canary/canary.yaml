@@ -231,6 +231,9 @@ spec:
         - name: chatgpt-oauth
           mountPath: /var/run/chatgpt-oauth
           readOnly: true
+        - name: claude-cuentas
+          mountPath: /var/run/claude-cuentas
+          readOnly: true
         - name: tracking
           mountPath: /shared/tracking
         resources:
@@ -329,6 +332,11 @@ spec:
       - name: chatgpt-oauth
         secret:
           secretName: litellm-chatgpt-token
+          optional: true
+          defaultMode: 256
+      - name: claude-cuentas
+        secret:
+          secretName: claude-cuentas
           optional: true
           defaultMode: 256
       - name: tracking

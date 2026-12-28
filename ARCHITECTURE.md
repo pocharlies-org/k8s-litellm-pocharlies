@@ -44,6 +44,14 @@ sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, 
 en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
 ChatGPT (C8; subagentes y conversaciones abiertas, no).
 
+**`local-flash` en Orca** (INFRA-2262, panel DGX-2621): toda petición de Orca que pide `local-flash` usa ese mismo
+mecanismo con la familia de `local_flash_respaldo` del panel (`ninguno`, `claude`, `chatgpt`, `alibaba`; sin el campo, no hay salto) y el
+umbral `local_primero_plazas`. El pin va por id de sesión (subagentes: además su primer turno). Con `ninguno` se queda en
+el residente y espera turno, sellada. Una conversación empezada sin pin, o `ninguno` sin residente, sigue como antes.
+Fuera de Orca, `local-flash` desborda a Alibaba por la válvula del `session_router` salvo `overflow_exempt` del panel y
+las keys selladas (`NO_FALLBACK_KEY_ALIASES`: `hindsight`, `brain`…), que nunca salen. `aurora-rca` y `jarvis`
+(este solo sin imagen, audio ni fichero) salen únicamente cuando piden `local-flash` (dictamen de security); `local-flash-uncensored` no desborda nunca. Selector de Orca sin `local-primero-*`: INFRA-2255 e INFRA-2259.
+
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
@@ -109,13 +117,17 @@ nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con
 (`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
 se queda en su cuenta hasta que esa cuenta pasa su salto (o da 429 o créditos), y entonces salta; sin política, ninguna. `claude_quota.py` guarda la cuota de cada respuesta en
 `claude:quota:<id>`. Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
-solo va a las cuentas de su lista que estén en la env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`; sin la env, Mythos no tiene cuenta). Sin fallbacks y
+solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
+`dgx.litellm.claude-mythos-accounts.v1`) o `mythos: true` en el Secret `claude-cuentas`; sin ninguna, no tiene cuenta. Sin fallbacks y
 sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compañía (`x-claude-class: company`) usan la lista
 `claude_accounts["compania"]` sea cual sea su key, y `apply_company_policy` les aplica el interruptor «Claude» y
 `company.claude_gate` (rewrite al residente con tope, o 403), lo que antes hacía el claude-router del x86. Con «Claude»
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
 despachado por `Agent` pide el `model:` de git).
+
+Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
+`claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
+`session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
