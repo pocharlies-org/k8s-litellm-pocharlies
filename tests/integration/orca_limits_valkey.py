@@ -51,7 +51,7 @@ def _pod(nombre, topes, cliente=None):
     return mod
 
 
-def _req(mesa=None, model="qwen38-flash-next"):
+def _req(mesa=None, model="deepseek-v41-flash"):
     data = {"model": model, "litellm_metadata": {"headers": {}}}
     if mesa:
         data["litellm_metadata"]["headers"]["x-orca-mesa"] = mesa
