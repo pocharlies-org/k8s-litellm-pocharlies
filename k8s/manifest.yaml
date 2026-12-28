@@ -12999,9 +12999,9 @@ data:
     #   - Valkey caido -> sin lecturas ni pin: todas empatan y va la primera de la lista (determinista,
     #     la misma en las dos replicas).
     #   - Modelo Mythos (DGX-1713, 19-11): no todas las suscripciones lo tienen. Antes del pin, de los saltos
-    #     y del margen, las candidatas son las de la lista de la key QUE ESTAN en la env
-    #     LITELLM_CLAUDE_MYTHOS_ACCOUNTS; un pin en una cuenta sin Mythos no vale y la conversacion se
-    #     re-elige y muda. Sin la env (o sin ids validos) Mythos no tiene cuenta: falla cerrado.
+    #     y del margen, las candidatas son las de la lista de la key QUE TIENEN Mythos (env
+    #     LITELLM_CLAUDE_MYTHOS_ACCOUNTS o `mythos: true` en el Secret claude-cuentas); un pin en una cuenta
+    #     sin Mythos no vale y la conversacion se re-elige y muda. Sin ninguna, falla cerrado.
     CLAUDE_PREFIX = "claude-"
     _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 
@@ -13012,8 +13012,9 @@ data:
     # (control claude-opus-5-5: 200 en las 8). Elegir una de esas tres para un Mythos devolvia el 404 al
     # cliente, y el cooldown del Router no corre en estos deployments (DGX-1649), asi que nada lo evitaba.
     # LITELLM_CLAUDE_MYTHOS_ACCOUNTS (env del Deployment litellm; ids de cuenta separados por comas) es la
-    # lista de cuentas CON Mythos. Se lee UNA vez al cargar el modulo, como las demas LITELLM_*: cambiarla
-    # es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, ningun Mythos tiene cuenta. Los
+    # lista de cuentas del manifiesto CON Mythos. Se lee UNA vez al cargar el modulo, como las demas
+    # LITELLM_*: cambiarla es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, y sin cuentas
+    # del Secret claude-cuentas con `mythos: true`, ningun Mythos tiene cuenta. Los
     # modelos que no son Mythos no la miran nunca. (Mythos no trae las cabeceras 7d_oi de Fable: su ventana
     # propia no aplica aqui, ver _claude_over_salto.)
     # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
@@ -13410,7 +13411,7 @@ data:
         son `claude-*`, o sin ids `claude-acct-*`, pasan intactos.
 
         Un modelo Mythos (DGX-1713) solo puede ir a las cuentas de la lista de la key que
-        estan en LITELLM_CLAUDE_MYTHOS_ACCOUNTS, y eso se aplica ANTES del pin, de los saltos y
+        tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret claude-cuentas), y eso se aplica ANTES del pin, de los saltos y
         del margen: un pin en una cuenta sin Mythos no vale y la conversacion muda."""
         if not str(model or "").startswith(CLAUDE_PREFIX) or not healthy_deployments:
             return healthy_deployments
@@ -13451,7 +13452,7 @@ data:
             if not con_mythos:
                 motivo = ("LITELLM_CLAUDE_MYTHOS_ACCOUNTS vacia, sin definir o sin ids validos (falla cerrado)"
                           if not mythos else
-                          "ninguna cuenta sana de su politica esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS")
+                          "ninguna cuenta sana de su politica tiene Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret)")
                 _warn_throttled(f"claude-mythos-sin-cuenta:{alias}",
                                 f"claude: la key {alias!r} no tiene cuenta con Mythos para {model}: {motivo}")
                 return []
@@ -17442,7 +17443,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-1a49f56eade4
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17714,8 +17715,8 @@ spec:
             # DGX-1713 (19-11-2026): cuentas de Claude CON acceso a Mythos. Sonda GET /v1/models/claude-mythos-5-2
             # y -5-1 con el OAT de cada cuenta (19-11 ~09:20Z): 200 en work-personal, works-shared, flash, max y
             # sergio; 404 en info, correo y edani. session_router.claude_account_filter limita todo modelo
-            # `mythos` a la lista de la key interseccion esta; sin la env o vacia, Mythos no tiene cuenta (falla
-            # cerrado). Si una suscripcion gana o pierde Mythos, se cambia aqui (y en CONTRACTS.yaml) y rueda el pod.
+            # `mythos` a la lista de la key interseccion esta mas las del Secret claude-cuentas con `mythos: true`;
+            # sin ninguna, Mythos no tiene cuenta (falla cerrado). Si una suscripcion gana o pierde Mythos, se cambia aqui (y en CONTRACTS.yaml) y rueda el pod.
             # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
             - { name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS, value: "work-personal,works-shared,flash,max,sergio" }
             # SC-7587 (Dani 08-12): las keys propias de las mesas de Orca (DGX-2093). orca_limits.py
@@ -18381,7 +18382,8 @@ data:
 # `claude-cuenta-<id>` del vault k8s-pocharlies (campo `token`), por id, forma Connect.
 # Son credenciales de maquina con un solo consumidor en el cluster; security los movio
 # de llavero aqui (SC-2745) y es quien los escribe. Una cuenta nueva = su item en
-# k8s-pocharlies + una linea aqui + su entrada claude-acct-<id> en el model_list.
+# k8s-pocharlies + una linea aqui + su entrada claude-acct-<id> en el model_list (las dadas de alta por
+# la API del panel van aparte, en el Secret claude-cuentas).
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -18495,7 +18497,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-1a49f56eade4
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18813,7 +18815,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-1a49f56eade4
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19406,7 +19408,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9f607d0a01f8
+        config.k8s.e-dani.com/revision: config-1a49f56eade4
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
