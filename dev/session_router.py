@@ -651,7 +651,7 @@ DEFAULT_CONFIG = {
     "subagentes_familias": {},
     "modos_local_primero": {},
     "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
-    "local_flash_respaldo": "ninguno",
+    "local_flash_respaldo": None,  # panel sin el campo: sin salto
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1008,7 +1008,7 @@ def _sanitize(raw):
     config["alibaba"] = {k: alibaba.get(k) is not False for k in DEFAULT_ALIBABA}
     config["overflow_exempt"] = _sanitize_exempt(raw.get("overflow_exempt"))
     respaldo = raw.get("local_flash_respaldo")
-    config["local_flash_respaldo"] = respaldo if respaldo in ("claude", "chatgpt", "alibaba") else "ninguno"
+    config["local_flash_respaldo"] = respaldo if respaldo in ("ninguno", "claude", "chatgpt", "alibaba") else None
     slots = raw.get("local_slots")
     if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
         config["local_slots"] = slots
@@ -3445,7 +3445,8 @@ async def local_flash_orca(data, local_ready):
         clave = _local_first_key(data, "local-flash")
     if await _local_first_pin(clave):
         return clave
-    sin_salida = not local_ready and (await _config()).get("local_flash_respaldo", "ninguno") == "ninguno"
+    respaldo = (await _config()).get("local_flash_respaldo")
+    sin_salida = respaldo is None or (respaldo == "ninguno" and not local_ready)
     return None if sin_salida or _con_historia(data) else clave
 
 
@@ -3453,7 +3454,7 @@ async def local_first(data, alias, local_ready, intentar, clave=None):
     """Adónde va un alias `local-primero-*` (o el `local-flash` de Orca, con la familia de `local_flash_respaldo`): None = residente local; si no, el modelo de respaldo. `intentar` coge la
     plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
     config = await _config()
-    familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo", "ninguno")
+    familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo") or "ninguno"
     respaldo = config.get("subagentes_familias", {}).get(familia)
     sin_respaldo = None
     if familia == "ninguno":

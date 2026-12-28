@@ -45,11 +45,11 @@ en `local-primero-*`, también entra la conversación principal nueva de una mes
 ChatGPT (C8; subagentes y conversaciones abiertas, no).
 
 **`local-flash` en Orca** (INFRA-2262, panel DGX-2621): toda petición de Orca que pide `local-flash` usa ese mismo
-mecanismo con la familia de `local_flash_respaldo` del panel (`ninguno` si falta, `claude`, `chatgpt`, `alibaba`) y el
+mecanismo con la familia de `local_flash_respaldo` del panel (`ninguno`, `claude`, `chatgpt`, `alibaba`; sin el campo, no hay salto) y el
 umbral `local_primero_plazas`. El pin va por id de sesión (subagentes: además su primer turno). Con `ninguno` se queda en
 el residente y espera turno, sellada. Una conversación empezada sin pin, o `ninguno` sin residente, sigue como antes.
-Fuera de Orca, `local-flash` desborda a Alibaba por la válvula del `session_router` salvo lo que diga `overflow_exempt`
-del panel; `local-flash-uncensored` no desborda nunca. Selector de Orca sin `local-primero-*`: INFRA-2255 e INFRA-2259.
+Fuera de Orca, `local-flash` desborda a Alibaba por la válvula del `session_router` salvo `overflow_exempt` del panel y
+las keys selladas (`NO_FALLBACK_KEY_ALIASES`: `jarvis`, `hindsight`, `brain`, `aurora-rca`…), que nunca salen; `local-flash-uncensored` no desborda nunca. Selector de Orca sin `local-primero-*`: INFRA-2255 e INFRA-2259.
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y

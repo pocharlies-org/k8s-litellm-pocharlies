@@ -149,7 +149,9 @@ def test_local_flash_de_orca_salta_al_respaldo_del_panel_y_no_se_mueve():
             return await router.local_first(data, "local-flash", listo, intentar, clave)
 
         for malo in (None, "otro", "local-primero-claude"):
-            assert router._sanitize({"local_flash_respaldo": malo})["local_flash_respaldo"] == "ninguno"
+            assert router._sanitize({"local_flash_respaldo": malo})["local_flash_respaldo"] is None
+        assert await pide("panel sin el campo", "p") == "como_antes"
+        elegir.config["local_flash_respaldo"] = "ninguno"
         assert await pide("sin respaldo", "n") is None  # «Ninguno»: residente y espera turno
         assert await pide("sin respaldo ni residente", "n2", listo=False) == "como_antes"
         elegir.config["local_flash_respaldo"] = "alibaba"

@@ -11224,7 +11224,7 @@ data:
         "subagentes_familias": {},
         "modos_local_primero": {},
         "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
-        "local_flash_respaldo": "ninguno",
+        "local_flash_respaldo": None,  # panel sin el campo: sin salto
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -11581,7 +11581,7 @@ data:
         config["alibaba"] = {k: alibaba.get(k) is not False for k in DEFAULT_ALIBABA}
         config["overflow_exempt"] = _sanitize_exempt(raw.get("overflow_exempt"))
         respaldo = raw.get("local_flash_respaldo")
-        config["local_flash_respaldo"] = respaldo if respaldo in ("claude", "chatgpt", "alibaba") else "ninguno"
+        config["local_flash_respaldo"] = respaldo if respaldo in ("ninguno", "claude", "chatgpt", "alibaba") else None
         slots = raw.get("local_slots")
         if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
             config["local_slots"] = slots
@@ -14018,7 +14018,8 @@ data:
             clave = _local_first_key(data, "local-flash")
         if await _local_first_pin(clave):
             return clave
-        sin_salida = not local_ready and (await _config()).get("local_flash_respaldo", "ninguno") == "ninguno"
+        respaldo = (await _config()).get("local_flash_respaldo")
+        sin_salida = respaldo is None or (respaldo == "ninguno" and not local_ready)
         return None if sin_salida or _con_historia(data) else clave
 
 
@@ -14026,7 +14027,7 @@ data:
         """Adónde va un alias `local-primero-*` (o el `local-flash` de Orca, con la familia de `local_flash_respaldo`): None = residente local; si no, el modelo de respaldo. `intentar` coge la
         plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
         config = await _config()
-        familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo", "ninguno")
+        familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo") or "ninguno"
         respaldo = config.get("subagentes_familias", {}).get(familia)
         sin_respaldo = None
         if familia == "ninguno":
@@ -17346,7 +17347,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-de640949b9ed
+        config.k8s.e-dani.com/revision: config-cf4ab72a17ca
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18394,7 +18395,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-de640949b9ed
+        config.k8s.e-dani.com/revision: config-cf4ab72a17ca
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18712,7 +18713,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-de640949b9ed
+        config.k8s.e-dani.com/revision: config-cf4ab72a17ca
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19305,7 +19306,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-de640949b9ed
+        config.k8s.e-dani.com/revision: config-cf4ab72a17ca
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
