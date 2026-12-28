@@ -1,5 +1,6 @@
 """INFRA-2074: alias `local-primero-*`. Residente si hay plaza, si no el `sonnet` de su familia; la conversación no se mueve."""
 import asyncio
+import re
 import types
 
 from test_orca_limits_contract import _pod, _valkey
@@ -130,7 +131,7 @@ def test_el_umbral_no_sube_el_tope_global_de_locales():
     asyncio.run(run())
 
 
-def test_local_flash_de_orca_salta_al_respaldo_del_panel_y_no_se_mueve():
+def test_local_flash_de_orca_salta_al_respaldo_del_panel_y_no_se_mueve(caplog):
     """INFRA-2262."""
     async def run():
         elegir = _montaje({"proveedores": {"local": 1}})
@@ -163,3 +164,8 @@ def test_local_flash_de_orca_salta_al_respaldo_del_panel_y_no_se_mueve():
         assert await pide("sin respaldo", "n", turnos=turnos) is None
 
     asyncio.run(run())
+    # C6: el formato que lee «Tráfico ahora» (DGX-2628); sin salto no hay línea y ninguna dice «local-primero»
+    lineas = [r.getMessage() for r in caplog.records if "session_router: local-" in r.getMessage()]
+    formato = re.compile(r"session_router: local-flash-salto origen=orca respaldo=alibaba conv=\S{24} sid=a "
+                         r"-> sonnet-alibaba \(razon=(lleno_local|conversacion_empezada)\)$")
+    assert len(lineas) == 2 and all(formato.match(l) for l in lineas), lineas

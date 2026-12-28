@@ -9660,7 +9660,7 @@ data:
             # conversación no salta después ni por fallback ni por session_router.
             local_first_local = False
             local_first_id = None
-            clave = None
+            clave = mesa = None
             if session_router is not None and orca_limits is not None:  # C8: las mesas en «local primero»
                 mesa = orca_limits.mesa_de(data, _resolve_key_label(user_api_key_dict))
                 if mesa is not None and requested_model == "local-flash":  # INFRA-2262: salto al respaldo del panel
@@ -9995,6 +9995,8 @@ data:
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
+                    pedido=local_abstract,
+                    origen="orca" if mesa else "fuera",
                 )
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
@@ -14201,6 +14203,15 @@ data:
         _schedule(escribir())
 
 
+    # CONTRACT: dgx.session-router.local-flash-salto-log.v1
+    def _log_salto(origen, destino, conv, sid, razon):
+        """INFRA-2262 C6: una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
+        respaldo = next((f for p, f in (("claude", "claude"), ("gpt", "chatgpt"), ("alibaba", "alibaba"))
+                         if p in destino), "ninguno")
+        log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=%s sid=%s -> %s (razon=%s)",
+                    origen, respaldo, conv, "".join(str(sid or "-").split()), destino, razon)
+
+
     async def local_flash_orca(data, local_ready):
         """INFRA-2262: la clave del pin si este `local-flash` de Orca decide ahora (o ya decidió) entre el residente y el
         respaldo del panel; None = sigue como antes: conversación empezada sin pin, o sin respaldo y sin residente."""
@@ -14247,12 +14258,15 @@ data:
             freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
             destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
         _local_first_guardar(key, destino)
-        log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                    _session_id(data) or "-", destino, motivo)
+        if alias != "local-flash":
+            log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
+                        _session_id(data) or "-", destino, motivo)
+        elif destino != "local":
+            _log_salto("orca", destino, key[-24:], _session_id(data), motivo)
         return None if destino == "local" else destino
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -14275,6 +14289,8 @@ data:
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
+        if rewrote and pedido == "local-flash":
+            _log_salto(origen, data["model"], "-", info["sid"], data["metadata"]["_session_routing_reason"])
         # Una línea por petición cuando el routing de sesión está en juego
         # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
         # rastro — la causa real era invisible). Sin features activos, silencio:
@@ -17541,7 +17557,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-32c666d1984f
+        config.k8s.e-dani.com/revision: config-5c2b70bb2bee
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18595,7 +18611,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-32c666d1984f
+        config.k8s.e-dani.com/revision: config-5c2b70bb2bee
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18913,7 +18929,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-32c666d1984f
+        config.k8s.e-dani.com/revision: config-5c2b70bb2bee
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19506,7 +19522,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-32c666d1984f
+        config.k8s.e-dani.com/revision: config-5c2b70bb2bee
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
