@@ -2822,3 +2822,6 @@ contracts:
       INFRA-2208 (2026-12-27), aditivo. `alibaba-qwen4-35b-a3b` (chat, razonamiento, vision,
       herramientas; cuentas 1 y 2) y `alibaba-happywan` (video por POST/GET /v1/videos, 1080P,
       solo cuenta 1). Ninguno tiene fallback ni se mezcla con `qwen4-35b` (MacBook).
+      INFRA-2275 (2026-12-28), aditivo. `alibaba-glm-54` (chat, razonamiento, vision, herramientas; cuentas 1 y 2);
+      `alibaba-glm-53` y `alibaba-glm-52` siguen. En el mismo cambio, `or-glm`, `or-nemotron` y `or-lfm` pasan a sus
+      sucesores `:free` (los anteriores dan 404), sin renombrar ningun alias.
