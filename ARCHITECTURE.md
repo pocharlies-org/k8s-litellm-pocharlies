@@ -43,6 +43,10 @@ subagente decide solo; las mesas de C8, por id de sesión) en `session-router:lo
 sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
 en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
 ChatGPT (C8; subagentes y conversaciones abiertas, no).
+Si el residente da error o no responde, `local-primero-claude` (INFRA-2286) reenvía la misma petición al `sonnet` de
+Claude con el `fallbacks` por petición del Router, sin los ajustes del local; la conversación sigue fijada en local y
+el turno siguiente vuelve a probarlo. Las keys de `NO_FALLBACK_KEY_ALIASES`, los llamantes sin cuentas de Claude y
+`local-primero-chatgpt|alibaba` siguen sellados.
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y

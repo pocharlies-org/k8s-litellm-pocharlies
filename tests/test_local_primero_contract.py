@@ -128,3 +128,23 @@ def test_el_umbral_no_sube_el_tope_global_de_locales():
         assert await elegir(_data("b"), "r2") == "sonnet-chatgpt"
 
     asyncio.run(run())
+
+
+def test_el_rescate_quita_el_sello_y_manda_a_claude_la_peticion_sin_ajustes_del_local():
+    async def run():
+        elegir = _montaje({})
+        router = elegir.router
+        elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
+        data = {**_data("a"), "temperature": 1, "metadata": {"user_api_key_alias": "orca"}}
+        rescate = await router.local_first_rescate(data)
+        data.update(disable_fallbacks=True, temperature=0.6, extra_body={"priority": 1})
+        data["messages"].append({"role": "system", "content": "ajuste del local"})
+        router.local_first_abrir(data, rescate)
+        [salto] = data["fallbacks"]
+        assert "disable_fallbacks" not in data
+        assert (salto["model"], salto["temperature"], salto["extra_body"]) == ("sonnet-claude", 1, None)
+        assert salto["messages"] == [{"role": "user", "content": "a"}]
+        elegir.config["claude_accounts"] = {}
+        assert await router.local_first_rescate(data) is None
+
+    asyncio.run(run())
