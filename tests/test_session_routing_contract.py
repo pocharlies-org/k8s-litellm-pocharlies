@@ -237,8 +237,9 @@ def test_timeouts_del_camino_de_peticion_hasta_100ms(router_src):
                     constantes[target.id] = node.value.value
     assert constantes["CONFIG_TIMEOUT_SECONDS"] <= 0.1
     # INFRA-2214: Valkey vive en sauvage (~33 ms desde ubuntu, máx 274 ms medidos); con 100 ms la lectura de pines
-    # caducaba con la Valkey sana. Más de 0,1 s para no fallar, 0,5 s como mucho para no estirar la petición.
-    assert 0.1 < constantes["REDIS_OP_TIMEOUT_SECONDS"] <= 0.5
+    # caducaba con la Valkey sana. Y por encima de las paradas del bucle del proxy
+    # (0,5-0,9 s medidas el 28-12), menos de 1 s para no estirar la petición.
+    assert 0.8 <= constantes["REDIS_OP_TIMEOUT_SECONDS"] < 1.0
     # 25-09-2026: el sidecar salió del camino de la petición. Su agregado tarda
     # ~160 ms (DNS de pares vía relay) y con el tope síncrono de 100 ms fallaba
     # SIEMPRE: cada pod solo se contaba a sí mismo. Ahora lo lee un sondeo en
@@ -2177,3 +2178,46 @@ def test_codex_se_liga_por_su_ventana(router_mod):
     assert router_mod._session_id(data) == "01a288c4-b41b-7123-b5de-4a5ada72cc35"
     # Lo de siempre no cambia: sin la cabecera manda el trace id.
     assert router_mod._session_id({"litellm_trace_id": SID}) == SID
+
+
+# ── INFRA-2287: el panel elige proveedor y modelo del desborde de local-flash ───
+
+
+@pytest.mark.parametrize("cfg, pedido, esperado", [
+    ({}, "local-flash", OVERFLOW),
+    ({"local_flash_respaldo": "claude", "local_flash_modelo": "claude-sonnet-5-6"}, "local-flash", "claude-sonnet-5-6"),
+    ({"local_flash_respaldo": "chatgpt", "local_flash_modelo": "gpt-6.2-sol"}, "local-flash", "gpt-6.2-sol"),
+    ({"local_flash_respaldo": "chatgpt", "subagentes_familias": {"chatgpt": "gpt-6-luna"}}, "local-flash", "gpt-6-luna"),
+    ({"local_flash_respaldo": "alibaba", "local_flash_modelo": "alibaba-glm-54"}, "local-flash", "alibaba-glm-54"),
+    ({"local_flash_respaldo": "claude", "local_flash_modelo": "claude-sonnet-5-6"}, None, OVERFLOW),
+])
+def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg, pedido, esperado):
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._local_first_pins.clear()
+    _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]}, **cfg))
+    data = _data(metadata={"user_api_key_alias": "orca"})
+    assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, resident_ready=True, pedido=pedido)) is True
+    assert data["model"] == esperado == data["metadata"]["_router_resolved_model"]
+
+
+@pytest.mark.parametrize("familia, modelo", [("claude", "claude-sonnet-5-6"), ("chatgpt", "gpt-6.2-sol")])
+def test_local_flash_sin_permiso_para_el_destino_va_a_alibaba(router_mod, monkeypatch, familia, modelo):
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "otra")
+    router_mod._local_first_pins.clear()
+    _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo=familia, local_flash_modelo=modelo))
+    data = _data(metadata={"user_api_key_alias": "sin-cuentas"})
+    assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
+    assert data["model"] == OVERFLOW
+
+
+def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatch):
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._local_first_pins.clear()
+    vistos = []
+    for modelo in ("gpt-6.2-sol", "gpt-6-luna"):
+        _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
+                              local_flash_modelo=modelo))
+        data = _data(metadata={"user_api_key_alias": "orca"})
+        asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash"))
+        vistos.append(data["model"])
+    assert vistos == ["gpt-6.2-sol", "gpt-6.2-sol"]

@@ -139,6 +139,8 @@ contracts:
       INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
       orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
       /api/model-routing/config, and stays there.
+      INFRA-2286 (2026-12-28): local-primero-claude additionally resends a request that the resident fails or does not
+      answer to that Claude sonnet (per-request Router fallback); the conversation stays pinned to local.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -1672,8 +1674,7 @@ contracts:
       - k8s/manifest.yaml
     consumers:
       - dgx-infra services/dashboard (decisiones de «Tráfico ahora», DGX-2628)
-    status: removed
-    approved_by: dani 2026-12-28 (INFRA-2262, revertir #584, #586 y #587)
+    status: active
     note: >-
       ADD 2026-12-28 (INFRA-2262 C6): `session_router: local-flash-salto origen= respaldo= conv= sid= -> destino (razon=)`,
       WARNING, una por petición que salta. El panel la parsea desde Loki: cambiar el orden o el nombre de un campo lo rompe.
@@ -1691,6 +1692,20 @@ contracts:
       ADD 2026-12-28 (INFRA-2262, Dani; dictamen de security). Las keys selladas `aurora-rca` y `jarvis` salen a
       Alibaba solo cuando piden `local-flash`; `jarvis`, además, solo sin imagen, audio ni fichero (SC-7517).
       `hindsight` y `brain` siguen selladas.
+
+  - id: dgx.model-routing.local-flash-destino.v1
+    kind: schema
+    value: local_flash_modelo
+    anchor: 'config.get("local_flash_modelo")'
+    role: consumer
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      ADD 2026-12-28 (INFRA-2287, publisher dgx-infra services/dashboard). `local_flash_respaldo` =
+      claude|chatgpt|alibaba y `local_flash_modelo` (null = el `sonnet` de esa familia; en Alibaba, el gemelo del
+      residente). Solo cambian el destino cuando `local-flash` ya desborda.
 
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae

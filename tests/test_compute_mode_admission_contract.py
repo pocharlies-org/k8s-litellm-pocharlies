@@ -86,7 +86,7 @@ def test_hook_checks_mode_before_tracking_a_new_local_request():
     assert "COMPUTE_MODE_CACHE_SECONDS" in source
     assert 'os.environ.get("COMPUTE_MODE_CACHE_SECONDS", "5")' in source
     assert 'os.environ.get("COMPUTE_MODE_TIMEOUT_SECONDS", "10")' in source
-    assert "httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS)" in source
+    assert "httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS," in source
     assert "COMPUTE_MODE_RETRY_AFTER_SECONDS" in source
     assert "_compute_mode_allows_local(state, model)" in source
     assert '"ds41f-exl3-rank0"' in source

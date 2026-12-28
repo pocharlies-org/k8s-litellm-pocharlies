@@ -4858,7 +4858,8 @@ data:
                 return _compute_mode_cache["state"]
             state = None
             try:
-                async with httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS) as client:
+                async with httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS,
+                                             verify=COMPUTE_MODE_URL.startswith("https")) as client:
                     response = await client.get(COMPUTE_MODE_URL)
                 response.raise_for_status()
                 candidate = response.json()
@@ -5839,6 +5840,7 @@ data:
 
 
     def _register_catalog_context_endpoint_wrappers():
+        import hashlib
         import inspect
         from litellm.proxy import proxy_server
         from starlette.responses import Response
@@ -5851,6 +5853,10 @@ data:
         # El middleware HTTP ya no se puede registrar al importar el hook: Starlette
         # rechaza `@app.middleware` cuando la aplicacion ya arranco. Envolvemos las
         # rutas del catalogo, que siguen siendo el mismo punto de respuesta.
+        # INFRA-2214: parsear y serializar el catálogo entero paraba el bucle del proxy 0,5 s por petición. Mismo
+        # cuerpo de LiteLLM y mismos residentes = misma respuesta.
+        cache = {}
+
         for route in getattr(proxy_server.app, "routes", ()):
             path = getattr(route, "path", "")
             if not _catalog_path(path):
@@ -5874,11 +5880,19 @@ data:
                             or "application/json" not in result.headers.get("content-type", "")
                         ):
                             return result
-                        payload = json.loads(body)
-                        if _path in MODEL_INFO_PATHS:
-                            _merge_catalog_reasoning_capabilities(payload, model_list)
-                        await _publish_resident_context(payload, model_list)
-                        encoded = json.dumps(payload, separators=(",", ":")).encode()
+                        state = await _compute_mode_state()
+                        key = (_path, hashlib.sha256(body).digest(), _ready_tooling_modes(state),
+                               (state or {}).get("desired_mode"), (state or {}).get("effective_mode"))
+                        encoded = cache.get(key)
+                        if encoded is None:
+                            payload = json.loads(body)
+                            if _path in MODEL_INFO_PATHS:
+                                _merge_catalog_reasoning_capabilities(payload, model_list)
+                            await _publish_resident_context(payload, model_list)
+                            encoded = json.dumps(payload, separators=(",", ":")).encode()
+                            if len(cache) >= 64:  # una entrada por vista de clave; no crece sin fin
+                                cache.clear()
+                            cache[key] = encoded
                         headers = dict(result.headers)
                         headers.pop("content-length", None)
                         return Response(
@@ -8814,7 +8828,9 @@ data:
 
             requested_model = data.get("model", "")
             # INFRA-2074: «local primero» se decide aquí y sigue como un nombre normal. En local va sellada: la
-            # conversación no salta después ni por fallback ni por session_router.
+            # conversación no salta después por session_router. INFRA-2286: `local-primero-claude` cambia el sello al
+            # final por un fallback a Claude, para cuando el residente da error o no responde.
+            rescate = None
             local_first_local = False
             local_first_id = None
             clave = None
@@ -8830,6 +8846,9 @@ data:
                     data, requested_model, _resolve_key_label(user_api_key_dict), call_type, local_first_id, clave)
                 local_first_local = respaldo is None
                 if local_first_local:
+                    if (requested_model == session_router.LOCAL_FIRST_RESCATE_ALIAS
+                            and _resolve_key_label(user_api_key_dict) not in NO_FALLBACK_KEY_ALIASES):
+                        rescate = await session_router.local_first_rescate(data)
                     data["disable_fallbacks"] = True
                 requested_model = data["model"] = respaldo or "local-flash"
             # Nombre abstracto -> concreto del perfil antes de cualquier puerta (ver PROFILE_TARGETS).
@@ -9147,7 +9166,18 @@ data:
                     requested_model,
                     tracker=request_tracker,
                     resident_ready=_sr_ready,
+                    pedido=local_abstract,
+                    origen="orca" if orca_limits is not None and orca_limits.mesa_de(
+                        data, _resolve_key_label(user_api_key_dict)) is not None else "fuera",
                 )
+                # INFRA-2287: desbordó a ChatGPT; el pin de cuenta Codex necesita la sesión, como en un `gpt-*` pedido.
+                if session_rerouted and str(data.get("model") or "").startswith("gpt-"):
+                    sid = session_router._session_id(data)
+                    bucket = "litellm_metadata" if call_type in ("aresponses", "responses") else "metadata"
+                    if sid:
+                        if not isinstance(data.get(bucket), dict):
+                            data[bucket] = {}
+                        data[bucket].setdefault("session_id", str(sid))
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
             # deployment a partir de metadata["session_id"], y ese id lo pone
@@ -9450,6 +9480,9 @@ data:
             # no-stream no debe llegar nunca al backend con esa combinacion,
             # la haya metido quien la haya metido.
             _strip_stream_options_without_stream(data)
+
+            if rescate:  # INFRA-2286: lo último, con todo lo del residente ya escrito
+                session_router.local_first_abrir(data, rescate)
 
             return data
 
@@ -9910,10 +9943,11 @@ data:
     # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
     # False sin tocar data. Presupuesto por operación:
     # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-    # refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+    # refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
     # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
     import asyncio
     import gc
+    import copy
     import hashlib
     import json
     import logging
@@ -10001,6 +10035,12 @@ data:
     LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
     _local_first_pins = {}
 
+    # INFRA-2287 (Dani 28-12): cuando `local-flash` desborda, el panel elige a qué proveedor y modelo. Cuándo desborda no
+    # cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
+    # CONTRACT: dgx.model-routing.local-flash-destino.v1
+    FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
+    FLASH_PIN_PREFIX = "session-router:flashdest:"
+
     REDIS_URL = os.environ.get(
         "SESSION_ROUTER_REDIS_URL",
         "redis://litellm-valkey.litellm.svc.cluster.local:6379/0",
@@ -10036,8 +10076,9 @@ data:
     # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
     CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
     # INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
-    # la lectura de pines caducaba con la Valkey sana.
-    REDIS_OP_TIMEOUT_SECONDS = 0.5
+    # la lectura de pines caducaba con la Valkey sana. Y el bucle del proxy se para 0,5-0,9 s (CPU propia): el plazo
+    # vence aunque la respuesta ya haya llegado, así que va por encima de esas paradas.
+    REDIS_OP_TIMEOUT_SECONDS = 0.9
     # Timeout de la ESCRITURA sticky, que va en background (fire-and-forget, fix del
     # defecto 1 del QA live 21-09: con 100 ms en el camino de la petición ~99% de los
     # sticky_set morían bajo carga y el binding no aterrizaba nunca). Fuera del
@@ -10447,6 +10488,8 @@ data:
         "subagentes_familias": {},
         "modos_local_primero": {},
         "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
+        "local_flash_respaldo": None,
+        "local_flash_modelo": None,
     }
 
     _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -10846,6 +10889,9 @@ data:
             k: v["sonnet"].strip() for k, v in familias.items()
             if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
         }
+        respaldo, modelo = raw.get("local_flash_respaldo"), raw.get("local_flash_modelo")
+        config["local_flash_respaldo"] = respaldo if respaldo in FLASH_FAMILIAS else None
+        config["local_flash_modelo"] = modelo.strip() if isinstance(modelo, str) and modelo.strip() else None
         return config
 
 
@@ -11586,10 +11632,11 @@ data:
     CLAUDE_PLAN_MAX_TOKENS = int(os.environ.get("SESSION_ROUTER_CLAUDE_PLAN_MAX_TOKENS", "64000"))
 
 
-    def _rewrite_to_claude(data, sid, reason):
+    def _rewrite_to_claude(data, sid, reason, modelo=None):
         """Residente -> Claude con el modelo, la beta de ventana larga y el tope del plan."""
         original = data.get("model")
-        data["model"] = CLAUDE_PLAN_MODEL
+        modelo = modelo or CLAUDE_PLAN_MODEL
+        data["model"] = modelo
         data.pop("api_base", None)
         data.pop("api_key", None)
         if CLAUDE_PLAN_MAX_TOKENS and isinstance(data.get("max_tokens"), int) \
@@ -11608,8 +11655,8 @@ data:
         metadata["_session_routing_rerouted"] = True
         metadata["_session_routing_reason"] = reason
         metadata["_router_original_model"] = original
-        metadata["_router_resolved_model"] = CLAUDE_PLAN_MODEL
-        log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, CLAUDE_PLAN_MODEL, reason, sid or "-")
+        metadata["_router_resolved_model"] = modelo
+        log.warning("session_router: %r -> %r (razon=%s, sid=%s)", original, modelo, reason, sid or "-")
 
 
     def _rewrite(data, sid, reason):
@@ -13285,8 +13332,8 @@ data:
         pin = await _local_first_pin(clave)
         familia = next((f for f in ("claude", "chatgpt")
                         if config.get("subagentes_familias", {}).get(f) == pedido), None)
-        if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
-            return "local-primero-claude", clave
+        if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
+            return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
         alias = config.get("modos_local_primero", {}).get(familia)
         if not pin and alias and not _con_historia(data):
             return alias, clave
@@ -13319,6 +13366,43 @@ data:
                 _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
 
         _schedule(escribir())
+
+
+    LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
+    # Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
+    LOCAL_FIRST_RESCATE_CAMPOS = (
+        "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
+        "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
+        "chat_template_kwargs", "stream_options")
+
+
+    async def local_first_rescate(data):
+        """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
+        None si este llamante no puede usar Claude."""
+        config = await _config()
+        modelo = config.get("subagentes_familias", {}).get("claude")
+        if not modelo or not _claude_plan_allowed(config, data):
+            return None
+        rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
+        _strip_claude_bad_keys(rescate.get("messages"))
+        rescate.update(model=modelo, turn_off_message_logging=True)
+        # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
+        if _claude_class(data) == COMPANY_CLASS and (
+                _company_claude(config, rescate, modelo) is not None
+                or not rescate["model"].startswith(CLAUDE_PREFIX)):
+            return None
+        return rescate
+
+
+    def local_first_abrir(data, rescate):
+        """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
+        Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
+        sync_claude_accounts()
+        for campo in LOCAL_FIRST_RESCATE_CAMPOS:
+            if campo in data:
+                rescate.setdefault(campo, None)
+        data.pop("disable_fallbacks", None)
+        data["fallbacks"] = [rescate]
 
 
     async def local_first(data, alias, local_ready, intentar, clave=None):
@@ -13354,7 +13438,42 @@ data:
         return None if destino == "local" else destino
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True):
+    async def _local_flash_destino(data, sid):
+        """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
+        La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
+        clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
+        config = await _config()
+        destino = await _local_first_pin(clave) if sid else None
+        if not destino:
+            familia = config.get("local_flash_respaldo") or "alibaba"
+            modelo = config.get("local_flash_modelo")
+            if not modelo and familia != "alibaba":
+                modelo = config.get("subagentes_familias", {}).get(familia)
+            destino = modelo or data["model"]
+        if destino.startswith(CLAUDE_PREFIX):
+            if _claude_plan_allowed(config, data):
+                _rewrite_to_claude(data, sid, "local_flash_panel", destino)
+        elif destino.startswith("gpt-"):
+            permitidas = os.environ.get("LITELLM_CHATGPT_ALLOWED_KEYS", "").split(",")
+            if _key_alias(data) in {a.strip() for a in permitidas if a.strip()}:
+                data["model"] = data["metadata"]["_router_resolved_model"] = destino
+        else:
+            data["model"] = data["metadata"]["_router_resolved_model"] = destino
+        if sid:
+            _local_first_guardar(clave, data["model"])
+
+
+    # CONTRACT: dgx.session-router.local-flash-salto-log.v1
+    def _log_salto(data, origen, sid):
+        """Una línea por petición de `local-flash` que salta; la cuenta «Tráfico ahora» (DGX-2628)."""
+        destino = data["model"]
+        respaldo = "claude" if destino.startswith(CLAUDE_PREFIX) else "chatgpt" if destino.startswith("gpt-") else "alibaba"
+        log.warning("session_router: local-flash-salto origen=%s respaldo=%s conv=- sid=%s -> %s (razon=%s)",
+                    origen, respaldo, "".join(str(sid or "-").split()), destino,
+                    data["metadata"].get("_session_routing_reason"))
+
+
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -13377,6 +13496,12 @@ data:
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
+        if rewrote and pedido == "local-flash":
+            try:
+                await _local_flash_destino(data, info["sid"])
+            except Exception as exc:
+                log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+            _log_salto(data, origen, info["sid"])
         # Una línea por petición cuando el routing de sesión está en juego
         # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
         # rastro — la causa real era invisible). Sin features activos, silencio:
@@ -16640,7 +16765,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8e596e087760
+        config.k8s.e-dani.com/revision: config-7acd0021c331
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17685,7 +17810,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8e596e087760
+        config.k8s.e-dani.com/revision: config-7acd0021c331
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18003,7 +18128,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8e596e087760
+        config.k8s.e-dani.com/revision: config-7acd0021c331
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18596,7 +18721,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8e596e087760
+        config.k8s.e-dani.com/revision: config-7acd0021c331
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
