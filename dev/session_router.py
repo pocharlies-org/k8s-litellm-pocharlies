@@ -651,6 +651,7 @@ DEFAULT_CONFIG = {
     "subagentes_familias": {},
     "modos_local_primero": {},
     "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
+    "local_flash_respaldo": "ninguno",
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
@@ -1006,6 +1007,8 @@ def _sanitize(raw):
     alibaba = raw.get("alibaba") if isinstance(raw.get("alibaba"), dict) else {}
     config["alibaba"] = {k: alibaba.get(k) is not False for k in DEFAULT_ALIBABA}
     config["overflow_exempt"] = _sanitize_exempt(raw.get("overflow_exempt"))
+    respaldo = raw.get("local_flash_respaldo")
+    config["local_flash_respaldo"] = respaldo if respaldo in ("claude", "chatgpt", "alibaba") else "ninguno"
     slots = raw.get("local_slots")
     if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
         config["local_slots"] = slots
@@ -3431,14 +3434,31 @@ def _local_first_guardar(clave, destino):
     _schedule(escribir())
 
 
+async def local_flash_orca(data, local_ready):
+    """INFRA-2262: la clave del pin si este `local-flash` de Orca decide ahora (o ya decidió) entre el residente y el
+    respaldo del panel; None = sigue como antes: conversación empezada sin pin, o sin respaldo y sin residente."""
+    sid = _session_id(data)
+    if sid and not _es_peticion_secundaria(data):  # la sesión sobrevive a la compactación
+        partes = "\x1f".join(("flash", str(_key_alias(data)), sid))
+        clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
+    else:
+        clave = _local_first_key(data, "local-flash")
+    if await _local_first_pin(clave):
+        return clave
+    sin_salida = not local_ready and (await _config()).get("local_flash_respaldo", "ninguno") == "ninguno"
+    return None if sin_salida or _con_historia(data) else clave
+
+
 async def local_first(data, alias, local_ready, intentar, clave=None):
-    """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
+    """Adónde va un alias `local-primero-*` (o el `local-flash` de Orca, con la familia de `local_flash_respaldo`): None = residente local; si no, el modelo de respaldo. `intentar` coge la
     plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
     config = await _config()
-    familia = LOCAL_FIRST_ALIASES[alias]
+    familia = LOCAL_FIRST_ALIASES.get(alias) or config.get("local_flash_respaldo", "ninguno")
     respaldo = config.get("subagentes_familias", {}).get(familia)
     sin_respaldo = None
-    if not respaldo:
+    if familia == "ninguno":
+        sin_respaldo = "respaldo_ninguno"
+    elif not respaldo:
         sin_respaldo = "sin_tabla_de_familias"
     elif familia == "claude" and not _claude_plan_allowed(config, data):
         sin_respaldo = "sin_cuentas_claude"

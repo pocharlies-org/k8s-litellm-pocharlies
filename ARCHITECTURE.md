@@ -44,6 +44,13 @@ sellada (ni fallback ni desborde). Sin tabla del panel o sin cuentas de Claude, 
 en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
 ChatGPT (C8; subagentes y conversaciones abiertas, no).
 
+**`local-flash` en Orca** (INFRA-2262, panel DGX-2621): toda petición de Orca que pide `local-flash` usa ese mismo
+mecanismo con la familia de `local_flash_respaldo` del panel (`ninguno` si falta, `claude`, `chatgpt`, `alibaba`) y el
+umbral `local_primero_plazas`. El pin va por id de sesión (subagentes: además su primer turno). Con `ninguno` se queda en
+el residente y espera turno, sellada. Una conversación empezada sin pin, o `ninguno` sin residente, sigue como antes.
+Fuera de Orca, `local-flash` desborda a Alibaba por la válvula del `session_router` salvo lo que diga `overflow_exempt`
+del panel; `local-flash-uncensored` no desborda nunca. Selector de Orca sin `local-primero-*`: INFRA-2255 e INFRA-2259.
+
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
