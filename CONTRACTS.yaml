@@ -560,6 +560,9 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      Desde el 28-12-2026 (INFRA-2262, aditivo, publisher DGX-2621) lee `local_flash_respaldo` =
+      ninguno|claude|chatgpt|alibaba (ausente o inválido = sin salto): respaldo de `local-flash` en Orca, con
+      `local_primero_plazas` como umbral.
       DGX-2233: `codex_accounts_by_key` admite listas propias por alias autenticado (`orca-atlantic`,
       `claude-cloudblue` y, desde el 23-12-2026, `hindsight`, INFRA-1815). Sin entrada se hereda `codex_accounts`; lista vacía o inválida: ninguna cuenta.
       NOVA-4 (22-12-2026): la key `nova` queda fijada en código a la cuenta `personal` para los GPT de texto
