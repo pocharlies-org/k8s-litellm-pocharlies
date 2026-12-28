@@ -148,3 +148,25 @@ def test_el_rescate_quita_el_sello_y_manda_a_claude_la_peticion_sin_ajustes_del_
         assert await router.local_first_rescate(data) is None
 
     asyncio.run(run())
+
+
+def test_la_mesa_en_modo_chatgpt_sigue_sin_rescate_y_el_rescate_respeta_el_claude_gate():
+    async def run():
+        elegir = _montaje({})
+        router = elegir.router
+        elegir.config.update(router._sanitize(
+            {"subagentes_familias": FAMILIAS, "agentes_modelos": {"modo": "local-primero-chatgpt"}}))
+        data = {**_data("hola", sid="m1"), "proxy_server_request": {"headers": {}}}
+        alias, clave = await router.local_first_mesa(data, "sonnet-claude")
+        assert await router.local_first(data, alias, True, lambda plazas: asyncio.sleep(0), clave) is None
+        assert (await router.local_first_mesa(data, "sonnet-claude"))[0] == "local-primero-chatgpt"
+
+        elegir.config["subagentes_familias"] = {"claude": "claude-sonnet"}
+    elegir.config["claude_accounts"] = {"orca": [{"id": "1"}]}
+        elegir.config["company"] = {"claude_gate": {"mode": "block", "allow": [], "target": "", "max_tokens": 0}}
+        compania = {**_data("a"), "metadata": {"user_api_key_alias": "orca"},
+                    "headers": {"x-claude-class": router.COMPANY_CLASS}}
+        assert await router.local_first_rescate(compania) is None
+        assert await router.local_first_rescate({**compania, "headers": {}}) is not None
+
+    asyncio.run(run())

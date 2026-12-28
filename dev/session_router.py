@@ -3505,8 +3505,8 @@ async def local_first_mesa(data, pedido):
     pin = await _local_first_pin(clave)
     familia = next((f for f in ("claude", "chatgpt")
                     if config.get("subagentes_familias", {}).get(f) == pedido), None)
-    if pin and pin != "no":  # el pin manda: local_first lo aplica, sea cual sea el alias
-        return "local-primero-claude", clave
+    if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
+        return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
     alias = config.get("modos_local_primero", {}).get(familia)
     if not pin and alias and not _con_historia(data):
         return alias, clave
@@ -3558,7 +3558,13 @@ async def local_first_rescate(data):
         return None
     rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
     _strip_claude_bad_keys(rescate.get("messages"))
-    return {**rescate, "model": modelo, "turn_off_message_logging": True}
+    rescate.update(model=modelo, turn_off_message_logging=True)
+    # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
+    if _claude_class(data) == COMPANY_CLASS and (
+            _company_claude(config, rescate, modelo) is not None
+            or not rescate["model"].startswith(CLAUDE_PREFIX)):
+        return None
+    return rescate
 
 
 def local_first_abrir(data, rescate):
