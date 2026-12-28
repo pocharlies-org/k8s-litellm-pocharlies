@@ -135,7 +135,7 @@ def test_no_automatic_path_reaches_a_gpt_alias():
                     names.update([source, *(targets or [])])
             else:
                 names.add(edge)
-    names.update((rs.get("model_group_alias") or {}).values())
+    names.update(v["model"] if isinstance(v, dict) else v for v in (rs.get("model_group_alias") or {}).values())
     names.update((rs.get("model_group_alias") or {}).keys())
     assert not {n for n in names if str(n).startswith("gpt-")}, "un camino automatico llega a gpt-*"
     raw = _config()[0]["data"]["config.yaml"]

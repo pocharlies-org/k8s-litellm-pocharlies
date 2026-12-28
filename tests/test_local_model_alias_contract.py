@@ -340,5 +340,6 @@ def test_el_nombre_antiguo_local_primero_es_local_flash():
     src = _configmap()["litellm_strip_params.py"]
     hook = src[src.index("async def async_pre_call_hook(self, user_api_key_dict"):]
     assert hook.index("startswith(LEGACY_LOCAL_PREFIX)") < hook.index("local_abstract =")
-    assert not [n for n in yaml.safe_load(_configmap()["config.yaml"])["router_settings"]["model_group_alias"]
-                if n.startswith("local-primero-")]
+    alias = yaml.safe_load(_configmap()["config.yaml"])["router_settings"]["model_group_alias"]
+    viejos = [v for n, v in alias.items() if n.startswith("local-primero-")]
+    assert len(viejos) == 3 and all(v["hidden"] is True for v in viejos)  # autorizan sin publicarse
