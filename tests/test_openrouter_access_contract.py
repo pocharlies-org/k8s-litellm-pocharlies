@@ -226,7 +226,7 @@ def test_every_openrouter_alias_carries_a_one_line_label():
     """Cada alias `or-*` lleva `model_info.description` de UNA linea.
 
     El picker de opencode no tiene donde decir que `or-ultra` es un frontier de 550B
-    y `or-lfm` un nano de 2,6B que el propio fabricante desaconseja para coding. La
+    y `or-lfm` un nano de 1,7B que no vale para coding agentic. La
     etiqueta es lo unico que lo distingue en el menu, y sale del campo `description`
     de `GET https://openrouter.ai/api/v1/models`.
 
