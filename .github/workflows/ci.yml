@@ -1,13 +1,12 @@
 name: CI
 
-# Un solo run por PR: el push de ramas duplicaba el de pull_request (la
-# concurrencia agrupa por github.ref, distinto en ambos eventos, y no se
-# cancelaban). push queda solo para el tronco.
+# La PR prueba el cambio; al fusionar no se repite (INFRA-2316): la suite entera corre de noche y a mano.
 on:
   pull_request:
-  push:
-    branches: [main, "deploy/prod"]
-    tags-ignore: ["**"]
+  # INFRA-2316: regresión completa cada noche sobre el tronco, y a mano
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
