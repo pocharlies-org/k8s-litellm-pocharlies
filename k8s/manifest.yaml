@@ -10754,7 +10754,7 @@ data:
     # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
     # False sin tocar data. Presupuesto por operación:
     # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-    # refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+    # refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
     # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
     import asyncio
     import gc
@@ -17505,7 +17505,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f715211abd0b
+        config.k8s.e-dani.com/revision: config-844c7bf64c27
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18559,7 +18559,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f715211abd0b
+        config.k8s.e-dani.com/revision: config-844c7bf64c27
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18877,7 +18877,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f715211abd0b
+        config.k8s.e-dani.com/revision: config-844c7bf64c27
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19470,7 +19470,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f715211abd0b
+        config.k8s.e-dani.com/revision: config-844c7bf64c27
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

@@ -99,7 +99,7 @@
 # FAIL-OPEN TOTAL: cualquier fallo (panel, Valkey, sidecar, cooldown) devuelve
 # False sin tocar data. Presupuesto por operación:
 # (config TTL 5 s stale-while-revalidate: el camino de la petición NO hace I/O,
-# refresca en background con último-bueno; Valkey con timeout duro de 0,5 s,
+# refresca en background con último-bueno; Valkey con timeout duro de 0,9 s,
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
