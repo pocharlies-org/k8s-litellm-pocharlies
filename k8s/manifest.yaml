@@ -6899,7 +6899,8 @@ data:
     # `claude-cloudblue`, que ya solo tiene el residente y su -uncensored.
     # 02-11-2026 (Dani): `agent-jake-cloudblue`, el copiloto de la extension Agent Jake del
     # perfil de Chrome de trabajo de CloudBlue (manda contenido de Gmail y Jira de CloudBlue).
-    # Su allowlist `models` es solo `qwen38-flash-next` (residente, hardware propio), pero la
+    # Su allowlist `models` es `local-flash`/`qwen38-flash-next` (residente, hardware propio) y,
+    # desde INFRA-2321 (28-12-2026, Dani), `anthropic-haiku-5-5` (API de Anthropic de pago). La
     # arista del Router `qwen38-flash-next` -> `alibaba-q38-flash` (retirada por DGX-2205 el
     # 12-12-2026) actuaba sobre cualquier key que no estaba aqui: con el residente caido el
     # contenido saldria a Alibaba. Sellada, falla a la vista — sigue sirviendo, porque el
@@ -17412,7 +17413,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e6848a4e5069
+        config.k8s.e-dani.com/revision: config-b3d3741834a5
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18466,7 +18467,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e6848a4e5069
+        config.k8s.e-dani.com/revision: config-b3d3741834a5
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18784,7 +18785,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e6848a4e5069
+        config.k8s.e-dani.com/revision: config-b3d3741834a5
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19377,7 +19378,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e6848a4e5069
+        config.k8s.e-dani.com/revision: config-b3d3741834a5
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

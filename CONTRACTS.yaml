@@ -2042,13 +2042,17 @@ contracts:
       Agent Jake en el perfil de Chrome de trabajo de CloudBlue (Mac
       CBF66QTX9WX6): manda contenido de paginas de CloudBlue (Gmail, Jira), asi
       que NUNCA puede llegar a OpenAI ni a Alibaba. Dos puertas: (1) allowlist
-      `models: ["qwen38-flash-next"]` por /key/generate (medido: /v1/models ->
-      solo ese alias; alibaba-q38-flash, gpt-6-luna, claude-*, tooling y el
-      -uncensored dan 403); (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
+      `models: ["qwen38-flash-next", "local-flash", "anthropic-haiku-5-5"]`
+      (Postgres; alta por /key/update con la lista entera). INFRA-2321
+      (28-12-2026, Dani): entra Claude por `anthropic-haiku-5-5` (API key de
+      pago; `claude-*` va por suscripcion y solo acepta Claude Code), y el
+      contenido de CloudBlue puede ir a Anthropic cuando el copiloto pide ese
+      alias. Por defecto sigue `local-flash`. alibaba-q38-flash, gpt-6-luna,
+      claude-*, tooling y el -uncensored dan 403; (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
       la allowlist gobierna lo que se PIDE, no a donde DEGRADA el Router, y
       `qwen38-flash-next` tiene arista `-> alibaba-q38-flash`
       (dgx.litellm.tooling-cloud-fallback.v1). Limites: rpm 120, tpm 2M,
-      max_parallel_requests 8, sin presupuesto (hardware propio). Su valor
+      max_parallel_requests 8, sin presupuesto. Su valor
       (token RAW `sk-...`) vive en 1Password (vault Employee, item `LiteLLM
       agent-jake-cloudblue`), nunca en git. Precedente: claude-cloudblue.
       Renombrar o retirar el alias deja la key sin sellar.
