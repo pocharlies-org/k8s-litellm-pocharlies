@@ -257,8 +257,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
     PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
     `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
     corre y sale roja.
-  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
-    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato. Un cambio de `main` sin cambio
+    de imagen (una cuenta retirada, INFRA-2222) no la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte
+    el grupo `gate-imagen-canario`: no lanzarlo con puertas en cola (GitHub cancela la pendiente).
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.

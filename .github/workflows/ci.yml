@@ -180,20 +180,8 @@ jobs:
           python gate/render_canary.py --repo . --out "$RUNNER_TEMP/render" | tee "$RUNNER_TEMP/render.txt"
           grep '^image=' "$RUNNER_TEMP/render.txt" >> "$GITHUB_OUTPUT"
           grep '^render=' "$RUNNER_TEMP/render.txt" >> "$GITHUB_OUTPUT"
-          remote="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          if git ls-remote --exit-code --heads "$remote" gate/canary >/dev/null; then
-            git fetch --quiet "$remote" gate/canary && git worktree add --quiet "$RUNNER_TEMP/branch" FETCH_HEAD
-          else
-            git worktree add --quiet "$RUNNER_TEMP/branch" "origin/${{ github.base_ref }}"
-          fi
-          rm -rf "$RUNNER_TEMP/branch/k8s-canary" && cp -r "$RUNNER_TEMP/render/k8s-canary" "$RUNNER_TEMP/branch/"
-          cd "$RUNNER_TEMP/branch"
-          git add -A k8s-canary
-          if ! git diff --cached --quiet; then
-            git -c user.name="gate-imagen" -c user.email="gate-imagen@users.noreply.github.com" \
-              commit --quiet -m "gate-imagen: PR #${{ github.event.pull_request.number }} @ ${{ github.event.pull_request.head.sha }}"
-            git push --quiet "$remote" HEAD:refs/heads/gate/canary
-          fi
+          gate/push_canary.sh "$RUNNER_TEMP/render" "origin/${{ github.base_ref }}" \
+            "gate-imagen: PR #${{ github.event.pull_request.number }} @ ${{ github.event.pull_request.head.sha }}"
       - name: Prepare kubectl with the runner identity
         run: |
           set -euo pipefail
