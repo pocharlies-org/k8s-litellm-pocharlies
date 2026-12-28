@@ -13,7 +13,7 @@
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
 | Celda OVH (INFRA-1746, sin proxy desde INFRA-2046): `plan-gateway-ovh`, `litellm-valkey-ovh` (la Valkey que usa todo LiteLLM; `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
 | Reserva y conmutación (INFRA-2046): `litellm-reserva` (espejo de casa más la salida por `squid-ovh`, en `ks5-cp-1/2/3`) y `litellm-failover` (nginx con `backup`, patrón de `llm/bge-failover`) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa; nginx por digest | ídem |
-| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
+| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba, o los de `main` a demanda | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo la CI (job `gate-imagen` y `gate-canary.yml`) |
 
 **Activo y reserva** (INFRA-2046). Los Services `litellm` y sus alias apuntan a `litellm-failover` (nginx, DaemonSet en
 `ubuntu` y los tres masters, `PreferSameNode`). Primario: `litellm-casa` (2 copias en `ubuntu`). `backup`:
@@ -257,8 +257,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
     PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
     `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
     corre y sale roja.
-  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
-    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato. Un cambio de `main` sin cambio
+    de imagen (una cuenta retirada, INFRA-2222) no la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte
+    el grupo `gate-imagen-canario`: no lanzarlo con puertas en cola (GitHub cancela la pendiente).
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.
