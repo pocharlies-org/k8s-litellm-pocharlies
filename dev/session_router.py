@@ -3624,7 +3624,10 @@ async def _local_flash_destino(data, sid):
             modelo = config.get("subagentes_familias", {}).get(familia)
         destino = modelo or data["model"]
     if destino.startswith(CLAUDE_PREFIX):
-        if _claude_plan_allowed(config, data):
+        # Las cuentas de Claude solo contestan a Claude Code; a otro cliente le darían 429 (qa, INFRA-2287).
+        headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+        agente = next((str(v) for k, v in headers.items() if k.lower() == "user-agent"), "")
+        if agente.startswith("claude-cli/") and _claude_plan_allowed(config, data):
             _rewrite_to_claude(data, sid, "local_flash_panel", destino)
     elif destino.startswith("gpt-"):
         permitidas = os.environ.get("LITELLM_CHATGPT_ALLOWED_KEYS", "").split(",")
