@@ -4376,6 +4376,7 @@ data:
     # dispare el rollout del pod.
     import asyncio
     import copy
+    from contextvars import ContextVar
     import json
     import logging
     import math
@@ -9538,8 +9539,92 @@ data:
         return salida if cambiado else None
 
 
+    # INFRA-2386. El hook de fallo solo puede sustituir el error, no la respuesta.
+    # Igual que el catálogo, envolver el endpoint ya autenticado. No se toca el
+    # Router: la señal viene de SU selección real, no de un preflight con carrera.
+    _turno_flash = ContextVar("turno_flash", default=None)
+
+
+    async def _flash_listo(modelo):
+        estado = await _compute_mode_state()
+        session_router.use_valve_profile(estado)
+        return (_profile_model_target("local-flash", estado) == modelo
+                and _compute_mode_allows_local(estado, modelo)[0])
+
+
+    def _flash_fallo(exc, data):
+        turno = _turno_flash.get()
+        if not turno or not turno.get("respaldo") or turno.get("enviado"):
+            return
+        from litellm.types.router import RouterRateLimitError, RouterRateLimitErrorBasic
+        if (isinstance(exc, (RouterRateLimitError, RouterRateLimitErrorBasic))
+                and exc.model == turno["respaldo"] and _tracking_id_from_payload(data) == turno["id"]):
+            turno["sin_destinos"] = True
+
+
+    async def _flash_endpoint(original, *args, **kwargs):
+        from litellm.proxy.common_utils.http_parsing_utils import read_request_body, safe_set_request_parsed_body
+        request = kwargs.get("request")
+        if request is None or orca_limits is None or session_router is None:
+            return await original(*args, **kwargs)
+        cuerpo = await read_request_body(request=request)
+        if cuerpo.get("model") != "local-flash":
+            return await original(*args, **kwargs)
+        # read_request_body comparte las listas anidadas con auth. Reservar la
+        # versión admitida de la entrada, no volver a leer bytes sin autenticar.
+        inicial = copy.deepcopy(cuerpo)
+        turno = {}
+        token = _turno_flash.set(turno)
+        try:
+            try:
+                respuesta = await original(*args, **kwargs)
+            except Exception:
+                if not turno.get("sin_destinos") or turno.get("enviado"):
+                    raise
+            else:
+                # /v1/messages devuelve JSONResponse; las rutas OpenAI lanzan.
+                if (not turno.get("sin_destinos") or turno.get("enviado")
+                        or getattr(respuesta, "status_code", None) != 429):
+                    return respuesta
+            # No se eligió ningún deployment. El fallo ya soltó el primer id.
+            # Una sola reentrada, sin respaldo, con el MISMO plazo y controles.
+            turno.pop("pendiente", None)
+            turno.update(solo_local=True, respaldo=None, sin_destinos=False)
+            safe_set_request_parsed_body(request, inicial)
+            return await original(*args, **kwargs)
+        except BaseException:
+            if turno.get("id"):
+                orca_limits.liberar(turno["id"])
+                request_tracker.end(turno["id"])
+            raise
+        finally:
+            _turno_flash.reset(token)
+
+
+    def _registrar_retorno_flash():
+        from litellm.proxy import proxy_server
+        for ruta in getattr(proxy_server.app, "routes", ()):
+            dep = getattr(ruta, "dependant", None)
+            original = getattr(dep, "call", None)
+            if getattr(original, "__name__", None) not in (
+                    "chat_completion", "completion", "anthropic_response", "responses_api"):
+                continue
+
+            async def con_retorno(*args, _original=original, **kwargs):
+                return await _flash_endpoint(_original, *args, **kwargs)
+
+            dep.call = ruta.endpoint = con_retorno
+
+
     class StripUnsupportedParams(litellm.integrations.custom_logger.CustomLogger):
         STRIP_PARAMS = {"reasoningSummary", "reasoning_summary"}
+
+        async def async_setup_proxy(self):
+            # /v1/messages es lazy en la imagen fijada: aún no está en app.routes al importar.
+            from litellm.proxy import proxy_server
+            from litellm.proxy._lazy_features import load_lazy_features
+            await load_lazy_features(proxy_server.app, frozenset({"anthropic_passthrough"}))
+            _registrar_retorno_flash()
 
         async def async_filter_deployments(self, model, healthy_deployments, messages,
                                            request_kwargs=None, parent_otel_span=None):
@@ -9597,6 +9682,12 @@ data:
 
         async def async_pre_call_deployment_hook(self, kwargs, call_type):
             """Cada llamada a un deployment (saltos del Router incluidos) pasa por aqui."""
+            turno = _turno_flash.get()
+            if turno is not None:
+                turno["enviado"] = True  # irrevocable, incluso si falla un hop posterior
+                pendiente = turno.pop("pendiente", None)
+                if pendiente:
+                    await session_router.confirmar_respaldo(*pendiente)
             bounded = _bound_connect_timeout(kwargs)
             if call_type == "aresponses":
                 # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
@@ -9951,7 +10042,57 @@ data:
             # módulo (mandato 9: no montar una tercera). REESCRIBIR, no
             # excepción (respuesta D del arquitecto); el booleano que
             # devuelve es el marcador que la admisión de abajo respeta.
+            tracking_id = str(uuid.uuid4())
+            data.setdefault("metadata", {})
+            data["metadata"]["_tracking_id"] = tracking_id
+            # /v1/messages: la metadata de LiteLLM va en `litellm_metadata`;
+            # `metadata` ahi es el campo de Anthropic (el user_id de Claude Code)
+            # y no llega al logging_obj del stream. Medido en el pod: con el id
+            # solo en `metadata` el chunk_creator no encuentra la peticion y el
+            # panel no ve ni primer token ni velocidad; en `litellm_metadata` si.
+            if isinstance(data.get("litellm_metadata"), dict):
+                data["litellm_metadata"]["_tracking_id"] = tracking_id
+            if isinstance(litellm_params, dict):
+                litellm_params.setdefault("metadata", {})
+                if isinstance(litellm_params["metadata"], dict):
+                    litellm_params["metadata"]["_tracking_id"] = tracking_id
+            logging_obj = data.get("litellm_logging_obj")
+            model_call_details = getattr(logging_obj, "model_call_details", None)
+            if isinstance(model_call_details, dict):
+                model_call_details.setdefault("metadata", {})
+                if isinstance(model_call_details["metadata"], dict):
+                    model_call_details["metadata"]["_tracking_id"] = tracking_id
+                model_call_details.setdefault("litellm_params", {})
+                if isinstance(model_call_details["litellm_params"], dict):
+                    model_call_details["litellm_params"].setdefault("metadata", {})
+                    if isinstance(model_call_details["litellm_params"]["metadata"], dict):
+                        model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id
+
+            key_alias = _resolve_key_label(user_api_key_dict)
             session_rerouted = False
+            admitida = False
+            turno = _turno_flash.get()
+            solo_local = bool(turno and turno.get("solo_local"))
+
+            async def admitir_flash(candidato, info):
+                nonlocal admitida
+                reloj = asyncio.get_running_loop()
+                limite = reloj.time() + orca_limits.ESPERA_MAX_S
+                if turno is not None:
+                    turno["id"] = tracking_id
+                    limite = turno.setdefault("limite", limite)
+                try:
+                    local = await orca_limits.adquirir_flash(
+                        candidato, key_alias, tracking_id, info, request_tracker, _flash_listo, limite)
+                except TimeoutError:
+                    raise HTTPException(status_code=429, detail={"error": "local_flash_sin_plaza",
+                                        "message": "Sin plaza local ni de respaldo dentro del plazo"}) from None
+                admitida = True
+                if turno is not None and not local:
+                    turno["respaldo"] = candidato["model"]
+                    info["turno"] = turno
+                return local
+
             if (
                 session_router is not None
                 and data.get("model") in session_router.ROUTED_MODELS
@@ -9971,7 +10112,10 @@ data:
                     resident_ready=_sr_ready,
                     pedido=local_abstract,
                     origen="orca" if orca_limits is not None and orca_limits.mesa_de(
-                        data, _resolve_key_label(user_api_key_dict)) is not None else "fuera",
+                        data, key_alias) is not None else "fuera",
+                    admitir=admitir_flash if (orca_limits is not None and call_type in orca_limits.CALL_TYPES
+                                               and not vision_diverted) else None,
+                    solo_local=solo_local,
                 )
                 # INFRA-2287: desbordó a ChatGPT; el pin de cuenta Codex necesita la sesión, como en un `gpt-*` pedido.
                 if session_rerouted and str(data.get("model") or "").startswith("gpt-"):
@@ -9981,6 +10125,11 @@ data:
                         if not isinstance(data.get(bucket), dict):
                             data[bucket] = {}
                         data[bucket].setdefault("session_id", str(sid))
+
+            if solo_local:
+                if not admitida or session_rerouted:
+                    raise HTTPException(status_code=429, detail="local-flash: cambió la ruta durante la espera")
+                data["disable_fallbacks"] = True
 
             # Afinidad por cuenta de Alibaba: el Router clava cada sesion a un
             # deployment a partir de metadata["session_id"], y ese id lo pone
@@ -10052,7 +10201,6 @@ data:
             # alguno de los de arriba lo creo, se llevo por delante el sello de la
             # deployment. Esto lo devuelve.
             _preserve_uncensored_seal(data)
-            key_alias = _resolve_key_label(user_api_key_dict)
             model = data.get("model", "unknown")
             api_base = (
                 data.get("api_base")
@@ -10113,32 +10261,6 @@ data:
                 enable_continuous_usage(data, via_extra_body=_stream_usage_extra)
                 if _stream_usage_extra:
                     _preserve_uncensored_seal(data)
-            tracking_id = str(uuid.uuid4())
-            data.setdefault("metadata", {})
-            data["metadata"]["_tracking_id"] = tracking_id
-            # /v1/messages: la metadata de LiteLLM va en `litellm_metadata`;
-            # `metadata` ahi es el campo de Anthropic (el user_id de Claude Code)
-            # y no llega al logging_obj del stream. Medido en el pod: con el id
-            # solo en `metadata` el chunk_creator no encuentra la peticion y el
-            # panel no ve ni primer token ni velocidad; en `litellm_metadata` si.
-            if isinstance(data.get("litellm_metadata"), dict):
-                data["litellm_metadata"]["_tracking_id"] = tracking_id
-            if isinstance(litellm_params, dict):
-                litellm_params.setdefault("metadata", {})
-                if isinstance(litellm_params["metadata"], dict):
-                    litellm_params["metadata"]["_tracking_id"] = tracking_id
-            logging_obj = data.get("litellm_logging_obj")
-            model_call_details = getattr(logging_obj, "model_call_details", None)
-            if isinstance(model_call_details, dict):
-                model_call_details.setdefault("metadata", {})
-                if isinstance(model_call_details["metadata"], dict):
-                    model_call_details["metadata"]["_tracking_id"] = tracking_id
-                model_call_details.setdefault("litellm_params", {})
-                if isinstance(model_call_details["litellm_params"], dict):
-                    model_call_details["litellm_params"].setdefault("metadata", {})
-                    if isinstance(model_call_details["litellm_params"]["metadata"], dict):
-                        model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id
-
             # SC-7587: topes de concurrencia de Orca (orca_limits.py). Aqui y no antes:
             # data["model"] ya es el FINAL (tras session_router) y el hueco se apunta con el
             # _tracking_id que los hooks de exito, fin de stream y fallo usan para soltarlo. Y
@@ -10146,7 +10268,7 @@ data:
             # valvula del residente (session_router._inflight_resident) cuenta sus filas. Quien
             # cuenta lo decide orca_limits.mesa_de. Lleno => espera turno; agotada
             # la espera, 429 diciendo que tope la freno.
-            if orca_limits is not None:
+            if orca_limits is not None and not admitida:
                 _orca_tope = await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)
                 if _orca_tope is not None:
                     raise HTTPException(status_code=429, detail=_orca_tope)
@@ -10486,6 +10608,7 @@ data:
         ):
             _track_end_from_payload(request_data, "proxy_failure")
             _orca_liberar(request_data)
+            _flash_fallo(original_exception, request_data)
             # SC-174: si el mensaje que litellm puso es el `OpenAIException - .`
             # degenerado (cuerpo de upstream en forma FastAPI que get_error_message
             # de v1.96.0 no sabe leer), se RECONSTRUYE con el motivo real de
@@ -10728,7 +10851,8 @@ data:
     #      sesiones BOT (clase company o key alias en bot_keys: hermes-batch,
     #      aurora-rca) solo se admiten bajo el umbral más bajo bot_budget_pct:
     #      el interactivo (claude-cli, opencode, open-webui) va primero.
-    #   4c. RETORNO desde Alibaba (27-09-2026): una sesión ligada a Alibaba vuelve
+    #   4c. INFRA-2386: local-flash automático vuelve en la primera plaza utilizable,
+    #      incluso durante la espera de la misma petición. Para el resto (27-09-2026), vuelve
     #      al residente SOLO si (a) su prompt actual es pequeño (<=
     #      return_max_tokens, o sea compactó) y cabe en el presupuesto, o (c)
     #      nació en Alibaba hace >= alibaba_return_after_s y cabe. El TTL sticky
@@ -11972,6 +12096,11 @@ data:
         return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
 
 
+    # INFRA-2386: el mismo lector de métricas despierta las esperas del pod,
+    # incluso si la petición que acabó no contaba para ningún tope de Orca.
+    esperas_flash = set()
+
+
     def _note_vllm_sample(waiting, running, now=None):
         """Registra una lectura. `since` = desde cuándo la cola NO se ha vaciado."""
         now = time.monotonic() if now is None else now
@@ -11983,6 +12112,8 @@ data:
                 _vllm_queue["since"] = now
         else:
             _vllm_queue["since"] = None
+            for evento in esperas_flash:
+                evento.set()
 
 
     async def _poll_vllm_once(client):
@@ -11992,13 +12123,19 @@ data:
         pool, no sobre un motor. Un URL que falla se salta y no invalida a los
         demás (fail-open como con uno solo). Si no contesta NINGUNO no se anota
         nada: último-bueno, la válvula sigue decidiendo con lo que ya sabía."""
+        perfil = _valve_profile["name"]
         waiting = running = capacity = None
+        completo = True
         for url in VLLM_METRICS_URLS:
             try:
                 response = await client.get(url)
                 response.raise_for_status()
+                if perfil != _valve_profile["name"]:
+                    return  # no publicar la muestra del perfil anterior tras un cambio
                 _vllm_up[url] = time.monotonic()
                 w, r = _parse_vllm_gauges(response.text)
+                if w is None or r is None:
+                    completo = False
                 if w is not None:
                     waiting = (waiting or 0.0) + w
                     running = (running or 0.0) + (r or 0.0)
@@ -12012,8 +12149,10 @@ data:
                 _warn_throttled(f"vllm_poll:{url}",
                                 f"sondeo de la cola de vLLM falló en {url} ({exc.__class__.__name__}); "
                                 "se suma sin ese backend")
+        if perfil != _valve_profile["name"]:
+            return
         if waiting is not None:
-            _note_vllm_sample(waiting, running)
+            _note_vllm_sample(waiting, running if completo else None)
         if capacity:
             _kv_capacity["tokens"] = capacity
             _kv_capacity["read_at"] = time.monotonic()
@@ -12301,7 +12440,7 @@ data:
         return sum(vivos) if vivos else None
 
 
-    async def _inflight_resident(tracker):
+    async def _inflight_resident(tracker, vistos=None):
         """Peticiones en vuelo al residente (mandato 1): este pod por el tracker
         in-process (exacto) + las OTRAS réplicas por la última lectura del sondeo del
         sidecar :4001 (agregado menos /local, ver _poll_sidecar_forever), deduplicando
@@ -12327,9 +12466,13 @@ data:
             for row in rows:
                 if row.get("model") in RESIDENT_FAMILY and row.get("request_id") not in local_ids:
                     remote_n += 1
+                    if row.get("request_id"):
+                        local_ids.add(row["request_id"])
         # Sin lectura fresca (sidecar mudo, par caído, recién arrancado): solo lo local,
         # que subestima => admite de más en local, la dirección fail-open. El semaphore
         # 8 por pod sigue topando.
+        if vistos is not None:
+            vistos.update(local_ids)
         return local_n + remote_n
 
 
@@ -12385,9 +12528,7 @@ data:
 
 
     def _kv_blocks(config, est, is_bot):
-        """True => una sesión NUEVA no cabe en el residente: nace en Alibaba
-        (precedencia 4b). Nunca expulsa una sesión ya ligada a local: eso es
-        decisión del llamador (solo llama con fresh)."""
+        """No cabe un prefijo nuevo o de retorno; nunca expulsa a una sesión local."""
         state = _kv_budget_state(config, est, is_bot)
         if state is None:
             return False
@@ -12420,6 +12561,21 @@ data:
         """Plazas del residente: el techo del panel o la suma de los servidores vivos, el menor."""
         pool = _pool_slots()
         return config["local_slots"] if pool is None else min(config["local_slots"], pool)
+
+
+    async def plazas_flash(config, info, tracker):
+        """Huecos REALES (no de cola) y reservas ya observadas, para el Lua de Orca."""
+        vistos = set()
+        inflight = await _inflight_resident(tracker, vistos)
+        q = _vllm_queue
+        if (info["model"] not in RESIDENT_FAMILY or inflight is None or q["waiting"] != 0
+                or q["running"] is None or q["read_at"] is None
+                or time.monotonic() - q["read_at"] > VLLM_STALE_SECONDS
+                or _pool_slots() is None or config["default_plan"] != "local"
+                or config["session_plans"].get(info["sid"]) in PLANES
+                or _kv_blocks(config, info["est"], _is_bot_session(config, info["class"], info["alias"]))):
+            return 0, ()
+        return max(0, _resident_slots(config) - max(inflight, int(q["running"]))), vistos
 
 
     async def _hay_plaza(config, tracker):
@@ -14184,7 +14340,15 @@ data:
                 "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
                 "ts": round(time.time(), 3),
             }
-            _flash_guardar(clave, data["model"], meta)
+            return clave, data["model"], meta
+
+
+    async def confirmar_respaldo(sid, pin):
+        if sid:
+            await _sticky_set(sid, "alibaba")
+            _albind_touch(sid)
+        if pin:
+            _flash_guardar(*pin)
 
 
     # CONTRACT: dgx.session-router.local-flash-salto-log.v1
@@ -14197,7 +14361,8 @@ data:
                     data["metadata"].get("_session_routing_reason"))
 
 
-    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
+    async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None,
+                                    origen="fuera", admitir=None, solo_local=False):
         """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
         tras la red final de visión y antes del sampling por familia).
 
@@ -14215,16 +14380,51 @@ data:
             "class": None, "exempt": None, "est": None, "kv": None,
             "decision": "fail-open", "active": False,
         }
+        # _rewrite solo cambia la raíz y metadata. El candidato no toca los mensajes,
+        # el muestreo ni las cabeceras del original si termina ganando el residente.
+        competir = pedido == "local-flash" and admitir is not None and info["model"] in RESIDENT_TWINS
+        candidato = dict(data) if competir else data
+        if competir and isinstance(data.get("metadata"), dict):
+            candidato["metadata"] = dict(data["metadata"])
+        info["competir"] = competir
+        info["solo_local"] = solo_local
         try:
-            rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+            rewrote = await _apply(candidato, requested_model, tracker, bool(resident_ready), info)
         except Exception as exc:
             log.warning("session_router: fallo inesperado (%s); fail-open", exc)
             return False
         if rewrote and pedido == "local-flash":
-            try:
-                await _local_flash_destino(data, info["sid"])
-            except Exception as exc:
-                log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+            if solo_local and not info.get("automatico"):
+                return False  # cambió el plan: el hook rechaza la reentrada sin reserva
+            pin = None
+            if not solo_local:
+                try:
+                    pin = await _local_flash_destino(candidato, info["sid"])
+                except Exception as exc:
+                    log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
+            if info.get("automatico"):
+                # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
+                local = await admitir(candidato, info)
+                sid = info["sid"]
+                if local:
+                    if sid and info["sticky"]:
+                        await _sticky_set(sid, "local")
+                        _albind_clear(sid)
+                        if info["est"] is not None:
+                            _sessions_write(sid, info["est"])
+                    log.warning("session_router: retorno_local_plaza modelo=%s motivo=%s", info["model"], info["decision"])
+                    return False
+                # No sellar afinidad remota si el selector devuelve cero deployments.
+                # Un SET en segundo plano de ese intento podría pisar el retorno.
+                if "turno" in info:
+                    info["turno"]["pendiente"] = (sid if info["sticky"] else None, pin)
+                else:
+                    await confirmar_respaldo(sid if info["sticky"] else None, pin)
+            elif pin:
+                _flash_guardar(*pin)
+            if candidato is not data:
+                data.clear()
+                data.update(candidato)
             _log_salto(data, origen, info["sid"])
         # Una línea por petición cuando el routing de sesión está en juego
         # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
@@ -14354,6 +14554,13 @@ data:
                 else "plan_explicito_alibaba_modelo_no_residente")
             return False
 
+        # Las órdenes del operador y las rutas selladas nunca compiten. Tras un
+        # 429 de selección, tampoco repetir la válvula ni volver a probar la nube.
+        automatico = info["competir"] and config["default_plan"] == "local"
+        info.update(automatico=automatico, sticky=config["sticky"], alias=key_alias)
+        if automatico and info["solo_local"]:
+            info["decision"] = "sin_destinos"
+            return True
         if not config["sticky"] and not config["instant_reject"] and not company_overflow:
             info["decision"] = "flags_apagados"
             return False
@@ -14370,7 +14577,7 @@ data:
         # Exento (26-09-2026): un binding a Alibaba que NO viene de una orden del
         # operador (default_plan=alibaba) se suelta al residente si está Ready. Sin
         # esto la exención no liberaría a las sesiones ya capturadas por la válvula.
-        if (exempt and not fresh and plan == "alibaba" and resident_ready
+        if (not automatico and exempt and not fresh and plan == "alibaba" and resident_ready
                 and config["default_plan"] != "alibaba"):
             # (el binding a local lo escribe el final del camino local, abajo)
             log.warning("session_router: sesion exenta sid=%s class=%s soltada de alibaba -> residente",
@@ -14389,6 +14596,10 @@ data:
             return True
 
         if plan == "alibaba":
+            if automatico:
+                info["decision"] = "sticky_alibaba"
+                _rewrite(data, sid, "sticky_alibaba")
+                return True
             if not _overflow_ok_info(info):
                 # Alibaba en cooldown o desconocido: degradar. Si el binding era
                 # sticky y el residente admite, se re-vincula (hueco).
@@ -14438,7 +14649,7 @@ data:
             # Alibaba solo si está utilizable; si no, degrada (la admisión de
             # strip_params decidirá con su propio criterio).
             if _overflow_ok_info(info):
-                if config["sticky"] and sid:
+                if not automatico and config["sticky"] and sid:
                     await _sticky_set(sid, "alibaba")
                     _albind_touch(sid)
                 if model in RESIDENT_TWINS:
@@ -14488,7 +14699,7 @@ data:
             lleno = inflight is not None and inflight >= slots + queue_slots
             cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
             if (lleno or cola) and _overflow_ok_info(info):
-                if config["sticky"] and sid:
+                if not automatico and config["sticky"] and sid:
                     await _sticky_set(sid, "alibaba")
                     _albind_touch(sid)
                 razon = "company_overflow" if company else "instant_reject"
@@ -14517,8 +14728,9 @@ data:
                 limit, capacity, total = state
                 info["kv"] = f"{int(total)}/{int(limit)}"
                 if est + total > limit and _overflow_ok_info(info):
-                    await _sticky_set(sid, "alibaba")
-                    _albind_touch(sid)
+                    if not automatico:
+                        await _sticky_set(sid, "alibaba")
+                        _albind_touch(sid)
                     info["decision"] = "kv_budget_alibaba"
                     _rewrite(data, sid, "kv_budget")
                     data["metadata"]["_session_routing_trigger"] = "presupuesto"
@@ -16842,6 +17054,14 @@ data:
       local tope = tonumber(ARGV[i + 2])
       if tope > 0 and not redis.call('ZSCORE', k, id) then
         local n = redis.call('ZCARD', k)
+        -- Solo la última dimensión de un retorno lleva ids extra. Descontar
+        -- las reservas ya incluidas en la foto, nunca las de otra réplica
+        -- que todavía no llegaron al tracker.
+        if i == #KEYS then
+          for j = #KEYS + 3, #ARGV do
+            if redis.call('ZSCORE', k, ARGV[j]) then n = n - 1 end
+          end
+        end
         if n >= tope then
           local primero = redis.call('ZRANGE', k, 0, 0, 'WITHSCORES')
           return {i, n, tonumber(primero[2]) - ahora}
@@ -17003,6 +17223,8 @@ data:
         ev = _evento_actual()
         _evento[0] = asyncio.Event()
         ev.set()
+        for espera in session_router.esperas_flash:
+            espera.set()
 
 
     async def _escuchar():
@@ -17093,7 +17315,7 @@ data:
                         "orca-soltar", f"orca: no se solto una concesion ({exc.__class__.__name__}); caduca sola")
 
 
-    async def _intentar(request_id, dims):
+    async def _intentar(request_id, dims, vistos=()):
         """None si entra (o si Valkey está caído: fail-open); (tope, en vuelo, máximo, ms) si frena; REINTENTA si
         Valkey no contestó. Repetirlo es seguro: con la concesión ya apuntada, el Lua la da por buena."""
         claves = [c for _, c, _ in dims]
@@ -17103,7 +17325,7 @@ data:
                 raise ConnectionError("sin cliente de Valkey")
             i, n, ms = await asyncio.wait_for(client.eval(
                 LUA_ADQUIRIR, len(claves), *claves, request_id, CONCESION_S * 1000,
-                *[m for _, _, m in dims]), OP_TIMEOUT_S)
+                *[m for _, _, m in dims], *vistos), OP_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001
             ahora = time.monotonic()
             if _falla_desde[0] is None:
@@ -17126,6 +17348,86 @@ data:
             return None
         nombre, _, maximo = dims[i - 1]
         return nombre, int(n), maximo, max(int(ms), 0)
+
+
+    # Una reserva por retorno, común a todas las réplicas y también a clientes sin mesa.
+    PLAZAS_FLASH = PREFIJO + "retornos"
+
+
+    async def adquirir_flash(data, key_alias, request_id, info, tracker, listo, limite):
+        """True: local, False: respaldo, TimeoutError: ninguno antes del plazo.
+
+        No se lanzan dos peticiones ni se retiene un destino mientras se espera otro.
+        En cada aviso se intenta primero el residente con sus propios topes.
+        """
+        mesa = mesa_de(data, key_alias)
+        local = info["model"]
+        remoto = None if info["solo_local"] else data["model"]
+        session_router._ensure_vllm_poller()  # también al entrar sin residente listo ni sticky
+        evento = asyncio.Event()
+        session_router.esperas_flash.add(evento)
+        dims = []
+        try:
+            async with asyncio.timeout_at(limite):
+                while True:
+                    evento.clear()  # antes de mirar: conserva una liberación durante la consulta
+                    if asyncio.get_running_loop().time() >= limite:
+                        raise TimeoutError
+                    disponible = await listo(local)
+                    config = await session_router._config()
+                    topes = config.get("orca_limites") or {}
+                    caduca = None
+                    for modelo in (local, remoto):
+                        if modelo is None:
+                            continue
+                        es_local = modelo == local
+                        vistos = ()
+                        if es_local:
+                            if not disponible:
+                                continue
+                            libres, vistos = await session_router.plazas_flash(config, info, tracker)
+                            if not libres:
+                                continue
+                        dims = (_dimensiones(topes, mesa, modelo, proveedor_de(modelo),
+                                             modelo_final_de(modelo), "local-flash") if mesa else [])
+                        if es_local:
+                            dims.append(("plaza_local", PLAZAS_FLASH, libres))
+                        if not dims:
+                            return es_local
+                        # Una respuesta perdida puede haber adquirido. Repetir SOLO
+                        # esa misma operación idempotente, no cambiar de destino.
+                        resultado = await _intentar(request_id, dims, vistos)
+                        pausa = REINTENTO_S
+                        while resultado is REINTENTA:
+                            await asyncio.sleep(pausa * (1 + random.random()))
+                            pausa = min(pausa * 2, REINTENTO_MAX_S)
+                            resultado = await _intentar(request_id, dims, vistos)
+                        if resultado is None:
+                            if es_local and request_id not in _vivas:
+                                # Fail-open de Orca no es prueba de una plaza local.
+                                if remoto is None:
+                                    raise TimeoutError
+                                return False
+                            return es_local
+                        ms = resultado[3]
+                        caduca = ms if caduca is None else min(ms, caduca)
+                        dims = []
+                    if not _listo().is_set():
+                        await _asegurar_suscriptor()
+                        if _listo().is_set():
+                            continue
+                    try:
+                        async with asyncio.timeout(None if caduca is None else caduca / 1000 + 0.05):
+                            await evento.wait()
+                    except asyncio.TimeoutError:
+                        pass  # venció la primera concesión del tope, quizá de un pod muerto
+        except BaseException:
+            if dims:
+                _vivas.pop(request_id, None)
+                session_router._schedule(_soltar_bg(request_id, [c for _, c, _ in dims]))
+            raise
+        finally:
+            session_router.esperas_flash.discard(evento)
 
 
     async def adquirir(data, key_alias, call_type, request_id, pedido=None):
@@ -17482,7 +17784,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f84d550005d0
+        config.k8s.e-dani.com/revision: config-638a44681d6b
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18538,7 +18840,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-f84d550005d0
+        config.k8s.e-dani.com/revision: config-638a44681d6b
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18856,7 +19158,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f84d550005d0
+        config.k8s.e-dani.com/revision: config-638a44681d6b
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19449,7 +19751,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-f84d550005d0
+        config.k8s.e-dani.com/revision: config-638a44681d6b
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

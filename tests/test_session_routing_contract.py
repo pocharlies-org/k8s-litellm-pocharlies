@@ -1782,6 +1782,48 @@ def test_kv_exenta_no_pasa_por_la_valvula(router_mod):
     assert data["model"] == RESIDENT
 
 
+@pytest.mark.parametrize("respaldo", ["alibaba-ds41f1214", "claude-sonnet-5-6"])
+def test_flash_retorna_sin_compactar_ni_esperar_y_sin_contaminar_el_cuerpo(fresh_mod, respaldo):
+    m = fresh_mod
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    cfg = _cfg(sticky=True, local_flash_modelo=respaldo, local_slots=16,
+               claude_accounts={"orca-atlantic": [{"id": "test"}]})
+    e = _Env(m, cfg, bound="alibaba", kv_born=time.time(), kv_cap=1_000_000,
+             kv_total=100_000, up=(DS_METRICS,), inflight=15)
+    m._note_vllm_sample(0, 15)
+    m._flash_guardar = lambda *a: pytest.fail("no se ha servido el respaldo")
+    data = _data(model=DS, messages=_big_msg(150_000), max_tokens=200000, api_base="local",
+                 proxy_server_request={"headers": {"user-agent": "claude-cli/1"}},
+                 metadata={"user_api_key_alias": "orca-atlantic"})
+    original = dict(data, metadata=dict(data["metadata"]))
+    vistos = []
+
+    async def admitir(candidato, info):
+        vistos.append(candidato["model"])
+        assert info["est"] > 30000 and info["model"] == DS
+        assert not e.writes and not e.albind_touches
+        return True
+
+    assert not asyncio.run(m.apply_session_routing(data, DS, pedido="local-flash", admitir=admitir))
+    assert vistos == [respaldo] and data == original
+    assert e.writes == [(SID, "local")] and e.albind_clears == [SID] and len(e.ledger) == 1
+
+
+@pytest.mark.parametrize("pedido,over,sellada", [
+    (None, {}, False), ("local-flash", {"default_plan": "alibaba"}, False),
+    ("local-flash", {"session_plans": {SID: "alibaba"}}, False),
+    ("local-flash", {"session_plans": {SID: "local"}}, False), ("local-flash", {}, True),
+])
+def test_flash_no_compite_por_planes_ni_selladas_ni_modelo_directo(fresh_mod, pedido, over, sellada):
+    m = fresh_mod
+    _Env(m, _cfg(sticky=True, **over), bound="alibaba", kv_born=time.time())
+    data = _data(messages=_big_msg(100_000), disable_fallbacks=sellada)
+    async def prohibido(*args):
+        pytest.fail("no es desvio automatico")
+    asyncio.run(m.apply_session_routing(data, RESIDENT, pedido=pedido, admitir=prohibido))
+    assert (data["model"] == RESIDENT) == (sellada or bool(over.get("session_plans", {}).get(SID) == "local"))
+
+
 def test_retorno_local_tras_compactacion(router_mod):
     """4c(a): sesión ligada a Alibaba cuyo prompt actual es pequeño
     (compactó: <= return_max_tokens=30.000) y cabe => vuelve al residente,
