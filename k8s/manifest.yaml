@@ -14121,7 +14121,7 @@ data:
         return _local_pin(clave, _flash_pins)
 
 
-    def _flash_guardar(clave, destino, meta=None):
+    def _flash_guardar(clave, destino, meta):
         _remember_pin(clave, destino, _flash_pins, FLASH_PIN_TTL_SECONDS)
 
         async def escribir():
@@ -14130,8 +14130,6 @@ data:
                 if client is None:
                     return
                 ganado = await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
-                if meta is None:
-                    return
                 # La ficha acompaña al pin que de verdad quedó guardado (si otra réplica ganó el SET NX, el suyo).
                 real = destino if ganado else await client.get(clave)
                 if not real:
@@ -14151,7 +14149,7 @@ data:
         _schedule(escribir())
 
 
-    async def _local_flash_destino(data, sid, origen=None):
+    async def _local_flash_destino(data, sid):
         """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
         La conversación se queda en su primer destino 60 min aunque el panel cambie; luego vuelve a decidir el panel."""
         clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
@@ -14182,7 +14180,7 @@ data:
                 "id": uuid.uuid4().hex[:16],
                 "sid": sid,
                 "key_alias": _key_alias(data),
-                "origen": origen or "local-flash",
+                "origen": "local-flash",
                 "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
                 "ts": round(time.time(), 3),
             }
@@ -14224,7 +14222,7 @@ data:
             return False
         if rewrote and pedido == "local-flash":
             try:
-                await _local_flash_destino(data, info["sid"], pedido)
+                await _local_flash_destino(data, info["sid"])
             except Exception as exc:
                 log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
             _log_salto(data, origen, info["sid"])
@@ -17484,7 +17482,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b218a06cd59e
+        config.k8s.e-dani.com/revision: config-cc68c677bf86
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18540,7 +18538,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b218a06cd59e
+        config.k8s.e-dani.com/revision: config-cc68c677bf86
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18858,7 +18856,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b218a06cd59e
+        config.k8s.e-dani.com/revision: config-cc68c677bf86
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19451,7 +19449,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b218a06cd59e
+        config.k8s.e-dani.com/revision: config-cc68c677bf86
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

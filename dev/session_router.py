@@ -3465,7 +3465,7 @@ async def _flash_pin(clave):
     return _local_pin(clave, _flash_pins)
 
 
-def _flash_guardar(clave, destino, meta=None):
+def _flash_guardar(clave, destino, meta):
     _remember_pin(clave, destino, _flash_pins, FLASH_PIN_TTL_SECONDS)
 
     async def escribir():
@@ -3474,8 +3474,6 @@ def _flash_guardar(clave, destino, meta=None):
             if client is None:
                 return
             ganado = await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
-            if meta is None:
-                return
             # La ficha acompaña al pin que de verdad quedó guardado (si otra réplica ganó el SET NX, el suyo).
             real = destino if ganado else await client.get(clave)
             if not real:
@@ -3495,7 +3493,7 @@ def _flash_guardar(clave, destino, meta=None):
     _schedule(escribir())
 
 
-async def _local_flash_destino(data, sid, origen=None):
+async def _local_flash_destino(data, sid):
     """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
     La conversación se queda en su primer destino 60 min aunque el panel cambie; luego vuelve a decidir el panel."""
     clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
@@ -3526,7 +3524,7 @@ async def _local_flash_destino(data, sid, origen=None):
             "id": uuid.uuid4().hex[:16],
             "sid": sid,
             "key_alias": _key_alias(data),
-            "origen": origen or "local-flash",
+            "origen": "local-flash",
             "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
             "ts": round(time.time(), 3),
         }
@@ -3568,7 +3566,7 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         return False
     if rewrote and pedido == "local-flash":
         try:
-            await _local_flash_destino(data, info["sid"], pedido)
+            await _local_flash_destino(data, info["sid"])
         except Exception as exc:
             log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
         _log_salto(data, origen, info["sid"])
