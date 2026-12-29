@@ -17,7 +17,7 @@ jobs:
   render:
     name: render main en gate/canary
     if: github.ref == 'refs/heads/main'
-    runs-on: arc-k8s-light
+    runs-on: arc-k8s-sauvage
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
