@@ -50,6 +50,12 @@ docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
   -e MODEL_ROUTING_CONFIG_URL="http://$NET-cfg:9002/api/model-routing/config" \
   -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/orca_limits_valkey.py
+# INFRA-2386: un solo POST al proxy ASGI, con la Valkey aislada y solo deployments mock.
+docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
+  -e SESSION_ROUTER_REDIS_URL="redis://$NET-valkey:6379/0" -e MODEL_ROUTING_CONFIG_STREAM=off \
+  -e MODEL_ROUTING_CONFIG_URL="http://$NET-cfg:9002/api/model-routing/config" \
+  -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
+  /repo/tests/integration/flash_retorno.py
 # INFRA-1204: mapa de costes local. Si el fetch remoto falla, el aviso de litellm
 # (v1.105.1) revienta en un import circular de rust_bridge y tumba el contenedor (06-11).
 OUTDIR=$(mktemp -d -p "${RUNNER_TEMP:-/tmp}")

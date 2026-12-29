@@ -181,6 +181,15 @@ DGX-2678: al crear el pin `session-router:flashdest2:<hash>` se escribe la ficha
 la memoria del pod (`_flash_pins`), para que «Cancelar fallback» del panel surta efecto en todas las réplicas. La fila en
 vuelo de `active_request_tracking` gana `session_id` (kwarg de `request_tracker.start`).
 
+**Retorno automático de `local-flash`** (INFRA-2386): antes de adaptar el cuerpo, cada desvío automático prueba primero
+el residente, sin mínimo de tiempo ni máximo de tokens para volver. Si espera un tope de Orca, el mismo turno escucha
+`orca-limites:libre` y las muestras existentes de vLLM. Solo vuelve con perfil listo, presupuesto KV, cola vacía y plaza
+según motor y tracker. La reserva `orca-limites:retornos` comparte Lua y caducidad con los topes del destino y descuenta
+los ids ya visibles. Al volver se conserva el pin de proveedor para desbordes futuros, no el vínculo al plan de pago.
+Si la selección real de LiteLLM da 429 sin elegir deployment, el endpoint autenticado admite una única reentrada con el
+cuerpo original, solo local, dentro del mismo plazo de 240 s. No se repiten llamadas enviadas, streams ni rechazos de
+contenido. Los planes explícitos, rutas selladas y peticiones directas no participan.
+
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
 tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revision_bump_contract.py --fix` recalcula los hashes):

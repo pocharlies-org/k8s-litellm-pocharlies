@@ -164,7 +164,10 @@ contracts:
       made the return from Alibaba a RULE (compacted and fits, or born at
       least alibaba_return_after_s ago and fits) instead of a TTL expiry:
       a 5-minute pause must not drag a 150k-token session back cold
-      mid-conversation. <sid> is the client session id when
+      mid-conversation. INFRA-2386 (2026-12-29): automatic local-flash overflow is the exception:
+      every request can return on actual resident capacity, without the age or prompt-size gate,
+      including while waiting for a backup. Only the winning plan renews the binding; local clears
+      albind but keeps the independent provider pin. <sid> is the client session id when
       there is one, or pfx-<24 hex> — a hash of api-key alias + system + first
       user message — for clients that send none (opencode, hermes), so a
       whole conversation keeps its affinity. Values unchanged. The pfx- hash
@@ -1356,7 +1359,10 @@ contracts:
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
-      cap that held it. Forgeable by any keyed client: the only effect
+      cap that held it. INFRA-2386: automatic local-flash overflow can instead take a free resident
+      slot within the same deadline, including after a no-deployment 429 before dispatch. The winner
+      alone counts against its caps. One atomic lease in orca-limites:retornos per return, including
+      clients outside Orca; does not change the header or their exemptions. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
       a real Valkey, tests/integration/orca_limits_valkey.py.
   - id: dgx.litellm.refusal-probe-stamp.v1

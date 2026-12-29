@@ -39,7 +39,8 @@ class FakePubSub:
 
     async def get_message(self, ignore_subscribe_messages=True, timeout=None):
         try:
-            return await asyncio.wait_for(self.queue.get(), timeout)
+            async with asyncio.timeout(timeout):
+                return await self.queue.get()
         except asyncio.TimeoutError:
             return None
 
@@ -84,8 +85,10 @@ class FakeValkey:
             for m in [m for m, s in z.items() if s <= ahora]:
                 del z[m]
             tope = int(argv[i + 2])
-            if tope > 0 and rid not in z and len(z) >= tope:
-                return [i + 1, len(z), min(z.values()) - ahora]
+            vistos = argv[len(keys) + 2:] if i == len(keys) - 1 else []
+            n = len(z.keys() - set(vistos))
+            if tope > 0 and rid not in z and n >= tope:
+                return [i + 1, n, min(z.values()) - ahora]
         for k in keys:
             self.z[k][rid] = ahora + ms
         return [0, 0, 0]
@@ -659,7 +662,9 @@ def test_adquiere_con_el_modelo_final_y_antes_del_tracker():
     i_tid = src.index('model_call_details["litellm_params"]["metadata"]["_tracking_id"] = tracking_id')
     i_orca = src.index("await orca_limits.adquirir(data, key_alias, call_type, tracking_id, local_abstract)")
     i_tracker = src.index("request_tracker.start(")
-    assert i_routing < i_tid < i_orca < i_tracker
+    assert i_tid < src.index("await orca_limits.adquirir_flash(") < i_routing
+    assert i_routing < src.index("session_router.apply_priority(data)") < i_orca < i_tracker
+    assert "if orca_limits is not None and not admitida:" in src
     assert "raise HTTPException(status_code=429, detail=_orca_tope)" in src
 
 
