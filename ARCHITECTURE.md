@@ -257,6 +257,11 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 ## 8. Decisiones y trampas
 
+- `2026-12-29` · INFRA-2143: **`turn_off_message_logging` puesto en el cuerpo desde un `pre_call_hook` no redacta**:
+  el proxy crea el objeto de logging antes del hook. Hay que ponerlo también en
+  `data["litellm_logging_obj"].standard_callback_dynamic_params` (`_redact_key_logging`, keys de `REDACTED_KEY_ALIASES`).
+  El sello de `claude-*` (`stamp_claude_request`) solo pone el del cuerpo: hoy no redacta, sin efecto mientras Langfuse
+  siga apagado.
 - `2026-12-27` · INFRA-2235 (orden de Dani): **Langfuse apagado.** El proxy (casa, reserva y canario) no lleva el
   callback `langfuse_otel` ni las variables `LANGFUSE_*`; no se guardan trazas y las anteriores se borraron sin
   recuperación. Solo se enciende para depurar algo y se vuelve a apagar: pasos exactos en `ARCHITECTURE.md` §9 de
