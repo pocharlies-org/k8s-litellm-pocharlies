@@ -2103,6 +2103,26 @@ DS = "deepseek-v41-flash"
 DS_METRICS = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics"
 
 
+@pytest.mark.parametrize("deployment", ["litellm", "litellm-reserva"])
+def test_cola_desplegada_llm_ds(docs, deployment, monkeypatch, request):
+    dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == deployment)
+    proxy = next(c for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
+    env = {e["name"]: e.get("value") for e in proxy["env"]}
+    for key in ("SESSION_ROUTER_QUEUE_SLOTS", "SESSION_ROUTER_WAIT_TOLERANCE_S"):
+        monkeypatch.setenv(key, env[key])
+    # El hook lee las variables al importar, igual que al arrancar el pod.
+    m = request.getfixturevalue("fresh_mod")
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert (m.QUEUE_SLOTS, m.WAIT_TOLERANCE_SECONDS) == (8, 20)
+    cfg = _cfg(instant_reject=True, local_slots=16)
+    for inflight, waiting, stuck, desvia in (
+        (23, 0, False, False), (24, 0, False, True),
+        (16, 7, True, False), (16, 8, True, True), (16, 8, False, False),
+    ):
+        router = _Env(m, cfg, inflight=inflight, waiting=waiting, stuck=stuck, up=(DS_METRICS,))
+        assert router.run(_data(model=DS)) is desvia, (inflight, waiting, stuck)
+
+
 def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     m = fresh_mod
     qwen = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)

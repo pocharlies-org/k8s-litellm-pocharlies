@@ -17598,6 +17598,7 @@ spec:
             # desvío pero no lo evita. Quien no debe desviarse nunca es el
             # interactivo: para eso está `overflow_exempt` (panel), no T.
             - { name: SESSION_ROUTER_WAIT_TOLERANCE_S, value: "20" }
+            - { name: SESSION_ROUTER_QUEUE_SLOTS, value: "8" }
             # DGX-852 (14-10-2026): el residente es 2+1 — dos vLLM independientes
             # sirviendo el mismo modelo. La válvula de cola y el presupuesto de KV
             # se leen en TODOS los backends y se SUMAN (el env admite lista por
@@ -19535,6 +19536,8 @@ spec:
               optional: true
         - name: SESSION_ROUTER_WAIT_TOLERANCE_S
           value: '20'
+        - name: SESSION_ROUTER_QUEUE_SLOTS
+          value: '8'
         - name: SESSION_ROUTER_VLLM_METRICS_URL
           value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
         - name: LITELLM_MASTER_KEY
