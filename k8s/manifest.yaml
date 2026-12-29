@@ -6900,8 +6900,9 @@ data:
     # `claude-cloudblue`, que ya solo tiene el residente y su -uncensored.
     # 02-11-2026 (Dani): `agent-jake-cloudblue`, el copiloto de la extension Agent Jake del
     # perfil de Chrome de trabajo de CloudBlue (manda contenido de Gmail y Jira de CloudBlue).
-    # Su allowlist `models` es `local-flash`/`qwen38-flash-next` (residente, hardware propio) y,
-    # desde INFRA-2321 (28-12-2026, Dani), `anthropic-haiku-5-5` (API de Anthropic de pago). La
+    # Su allowlist `models` es `local-flash`/`qwen38-flash-next` (residente, hardware propio); Claude
+    # (`anthropic-haiku-5-5`) se anadio en INFRA-2321 (28-12-2026) y se retiro el 29-12-2026 por
+    # orden de Dani. La
     # arista del Router `qwen38-flash-next` -> `alibaba-q38-flash` (retirada por DGX-2205 el
     # 12-12-2026) actuaba sobre cualquier key que no estaba aqui: con el residente caido el
     # contenido saldria a Alibaba. Sellada, falla a la vista — sigue sirviendo, porque el
@@ -17784,7 +17785,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-638a44681d6b
+        config.k8s.e-dani.com/revision: config-6f249f85c287
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18053,8 +18054,7 @@ spec:
             - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, saldo prepago; limite de la org
             # 1.000 USD/mes en la Console). Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
-            # `agent-jake-cloudblue`: copiloto del perfil de CloudBlue (INFRA-2321, Dani 28-12).
-            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova,agent-jake-cloudblue" }
+            - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova" }
             # DGX-1713 (19-11-2026): cuentas de Claude CON acceso a Mythos. Sonda GET /v1/models/claude-mythos-5-2
             # y -5-1 con el OAT de cada cuenta (19-11 ~09:20Z): 200 en work-personal, works-shared, flash, max y
             # sergio; 404 en info, correo y edani. session_router.claude_account_filter limita todo modelo
@@ -18840,7 +18840,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-638a44681d6b
+        config.k8s.e-dani.com/revision: config-6f249f85c287
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19158,7 +19158,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-638a44681d6b
+        config.k8s.e-dani.com/revision: config-6f249f85c287
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19751,7 +19751,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-638a44681d6b
+        config.k8s.e-dani.com/revision: config-6f249f85c287
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19916,7 +19916,7 @@ spec:
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
           value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
-          value: voz-duplex,nova,agent-jake-cloudblue
+          value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
           value: work-personal,works-shared,flash,max,sergio
         - name: LITELLM_ORCA_MESA_KEYS
