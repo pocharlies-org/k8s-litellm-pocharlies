@@ -1713,7 +1713,7 @@ contracts:
 
   - id: dgx.session-router.local-flash-pin-meta.v1
     kind: schema
-    value: session-router:flashdest2meta:
+    value: 'session-router:flashdest2meta:'
     anchor: 'FLASH_META_PREFIX = "session-router:flashdest2meta:"'
     role: provider
     files:
