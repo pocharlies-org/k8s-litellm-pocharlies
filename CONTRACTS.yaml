@@ -1703,6 +1703,7 @@ contracts:
       claude|chatgpt|alibaba y `local_flash_modelo` (null = el `sonnet` de esa familia; en Alibaba, el gemelo del
       residente). Solo cambian el destino cuando `local-flash` ya desborda.
       Desde el mismo día: el destino `claude` solo vale para peticiones de Claude Code (`user-agent` claude-cli); el resto, Alibaba.
+      2026-12-29 (INFRA-2345): el destino elegido dura 3600 s desde la primera elección, sin renovar; clave Valkey `session-router:flashdest2:`.
 
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
