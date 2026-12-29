@@ -1,12 +1,18 @@
 name: CI
+# INFRA-2316: `nocturno` es el título que miran el panel y ops-watch; vacío = el título normal de GitHub.
+run-name: ${{ inputs.nocturno && 'nocturno' || '' }}
 
 # La PR prueba el cambio; al fusionar no se repite (INFRA-2316): la suite entera corre de noche y a mano.
 on:
   pull_request:
-  # INFRA-2316: regresión completa cada noche sobre el tronco, y a mano
-  schedule:
-    - cron: "0 3 * * *"
+  # INFRA-2316: la regresión nocturna la lanza el temporizador `nocturnos` del x86 (el `schedule` de GitHub
+  # llegaba 7 h tarde); a mano, igual y sin marcar `nocturno`
   workflow_dispatch:
+    inputs:
+      nocturno:
+        description: Regresión nocturna (lo marca el temporizador del x86)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
