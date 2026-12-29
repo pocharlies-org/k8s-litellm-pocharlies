@@ -192,6 +192,11 @@ FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
 FLASH_PIN_PREFIX = "session-router:flashdest2:"
 FLASH_PIN_TTL_SECONDS = 3600  # desde la primera elección; no se renueva
 _flash_pins = {}
+# DGX-2678: el pin solo guarda el destino. Al lado, ADITIVA y con el mismo TTL que el pin, va la ficha del
+# desvío (JSON: v, id, sid, key_alias, origen, razon, ts) para que «Tráfico por sesión» pueda enseñar de qué
+# sesión es, de dónde viene y cancelarlo con seguridad. Un pin sin ficha (anterior a esto) sigue valiendo.
+# CONTRACT: dgx.session-router.local-flash-pin-meta.v1
+FLASH_META_PREFIX = "session-router:flashdest2meta:"
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -3448,25 +3453,40 @@ async def apply_company_policy(data, requested_model):
 
 
 async def _flash_pin(clave):
+    """El pin vigente o None. Si Valkey CONTESTA None (caducado o cancelado desde el panel, DGX-2678) ese
+    None manda: no se resucita desde la memoria del pod, o la réplica que lo creó seguiría desviando la
+    sesión después de «Cancelar fallback». La memoria local solo tapa que Valkey no conteste."""
     try:
         client = await _redis()
         if client is not None:
-            pin = await _pin_get(client, clave)
-            if pin:
-                return pin
+            return await _pin_get(client, clave) or None
     except Exception as exc:
         _warn_throttled("flash_pin_get", f"local-flash: lectura del pin falló ({exc.__class__.__name__})")
     return _local_pin(clave, _flash_pins)
 
 
-def _flash_guardar(clave, destino):
+def _flash_guardar(clave, destino, meta):
     _remember_pin(clave, destino, _flash_pins, FLASH_PIN_TTL_SECONDS)
 
     async def escribir():
         try:
             client = await _redis()
-            if client is not None:
-                await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
+            if client is None:
+                return
+            ganado = await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
+            # La ficha acompaña al pin que de verdad quedó guardado (si otra réplica ganó el SET NX, el suyo).
+            real = destino if ganado else await client.get(clave)
+            if not real:
+                return
+            datos = dict(meta)
+            datos["destino"] = real
+            crudo = json.dumps(datos, ensure_ascii=False, separators=(",", ":"))
+            mclave = FLASH_META_PREFIX + clave[len(FLASH_PIN_PREFIX):]
+            pttl = await client.pttl(clave)
+            if isinstance(pttl, int) and pttl > 0:
+                await client.set(mclave, crudo, px=pttl, nx=True)
+            else:
+                await client.set(mclave, crudo, ex=FLASH_PIN_TTL_SECONDS, nx=True)
         except Exception as exc:
             _warn_throttled("flash_pin_set", f"local-flash: escritura del pin falló ({exc.__class__.__name__})")
 
@@ -3499,7 +3519,16 @@ async def _local_flash_destino(data, sid):
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
     if sid and nuevo:
-        _flash_guardar(clave, data["model"])
+        meta = {
+            "v": 1,
+            "id": uuid.uuid4().hex[:16],
+            "sid": sid,
+            "key_alias": _key_alias(data),
+            "origen": "local-flash",
+            "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
+            "ts": round(time.time(), 3),
+        }
+        _flash_guardar(clave, data["model"], meta)
 
 
 # CONTRACT: dgx.session-router.local-flash-salto-log.v1

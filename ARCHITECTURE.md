@@ -176,6 +176,10 @@ Claude, sin ser Claude Code (para `claude`) o sin permiso de ChatGPT para la key
 sin renovarse (INFRA-2345); después decide de nuevo el panel. Las
 keys selladas y `-uncensored` no salen, y con Alibaba caída (cooldown) tampoco salta a otro proveedor. Cada salto deja
 la línea `local-flash-salto` (DGX-2628).
+DGX-2678: al crear el pin `session-router:flashdest2:<hash>` se escribe la ficha `session-router:flashdest2meta:<hash>`
+(sid, key_alias, origen, razon, nonce `id`, ts, destino; mismo TTL), y `_flash_pin` ya no resucita un None de Valkey desde
+la memoria del pod (`_flash_pins`), para que «Cancelar fallback» del panel surta efecto en todas las réplicas. La fila en
+vuelo de `active_request_tracking` gana `session_id` (kwarg de `request_tracker.start`).
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,

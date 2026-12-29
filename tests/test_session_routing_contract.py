@@ -2282,6 +2282,76 @@ def test_local_flash_a_claude_solo_para_claude_code(router_mod):
     assert data["model"] == OVERFLOW
 
 
+class _ValkeyFalso:
+    """Valkey mínimo para el pin de local-flash: GET/SET(nx, ex|px)/PTTL/DEL en memoria."""
+
+    def __init__(self):
+        self.datos = {}
+        self.ttl = {}
+
+    async def get(self, k):
+        return self.datos.get(k)
+
+    async def set(self, k, v, nx=False, ex=None, px=None):
+        if nx and k in self.datos:
+            return False
+        self.datos[k] = v
+        if px is not None:
+            self.ttl[k] = px
+        elif ex is not None:
+            self.ttl[k] = ex * 1000
+        return True
+
+    async def pttl(self, k):
+        return self.ttl.get(k, -2)
+
+    async def delete(self, *ks):
+        for k in ks:
+            self.datos.pop(k, None)
+
+
+def test_local_flash_guarda_la_ficha_del_pin_y_no_lo_resucita_al_cancelarlo(router_mod, monkeypatch):
+    """DGX-2678: la ficha (session-router:flashdest2meta:<hash>) lleva sesión, key, origen y destino; y
+    tras borrar el pin en Valkey (Cancelar fallback) ninguna réplica lo resucita desde su memoria local."""
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._flash_pins.clear()
+    valkey = _ValkeyFalso()
+
+    async def redis():
+        return valkey
+
+    monkeypatch.setattr(router_mod, "_redis", redis)
+
+    async def pide(modelo):
+        _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
+                              local_flash_modelo=modelo))
+        data = _data(metadata={"user_api_key_alias": "orca"})
+        assert await router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash") is True
+        await asyncio.sleep(0.02)
+        return data["model"]
+
+    assert asyncio.run(pide("gpt-6.2-sol")) == "gpt-6.2-sol"
+    (clave,) = [k for k in valkey.datos if k.startswith(router_mod.FLASH_PIN_PREFIX)]
+    ficha = json.loads(valkey.datos[router_mod.FLASH_META_PREFIX + clave[len(router_mod.FLASH_PIN_PREFIX):]])
+    assert ficha["sid"] == SID and ficha["key_alias"] == "orca" and ficha["origen"] == "local-flash"
+    assert ficha["destino"] == "gpt-6.2-sol" == valkey.datos[clave]
+    assert ficha["id"] and ficha["razon"] == "default_alibaba" and isinstance(ficha["ts"], (int, float))
+    assert router_mod._flash_pins  # el pod que lo creó lo tiene en memoria
+    # Cancelar fallback = borrar las dos claves en Valkey. La memoria local NO lo resucita.
+    asyncio.run(valkey.delete(clave, router_mod.FLASH_META_PREFIX + clave[len(router_mod.FLASH_PIN_PREFIX):]))
+    assert asyncio.run(router_mod._flash_pin(clave)) is None
+    # La petición siguiente re-decide con el panel de ahora, sin heredar el pin viejo.
+    assert asyncio.run(pide("gpt-6-luna")) == "gpt-6-luna"
+
+
+def test_el_hook_pasa_la_sesion_al_tracker(strip_src):
+    tree = ast.parse(strip_src)
+    starts = [n for n in ast.walk(tree)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "start" and getattr(n.func.value, "id", "") == "request_tracker"]
+    assert starts and all("session_id" in {k.arg for k in c.keywords} for c in starts)
+
+
 def test_en_llm_ds_la_capacidad_suma_el_anillo_nvme(fresh_mod):
     """INFRA-2344. Las dos líneas son las REALES del motor (29-12): block_size=128, pero el anillo guarda
     bloques de 256 (effective_attention_block_size)."""
