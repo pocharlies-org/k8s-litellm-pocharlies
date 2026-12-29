@@ -187,8 +187,9 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
 # cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
 # CONTRACT: dgx.model-routing.local-flash-destino.v1
 FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
-FLASH_PIN_PREFIX = "session-router:flashdest:"
-FLASH_PIN_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
+# `2`: los pines de 7 días que queden en Valkey no se leen (INFRA-2345).
+FLASH_PIN_PREFIX = "session-router:flashdest2:"
+FLASH_PIN_TTL_SECONDS = 3600  # desde la primera elección; no se renueva
 _flash_pins = {}
 
 REDIS_URL = os.environ.get(
@@ -3452,7 +3453,7 @@ def _flash_guardar(clave, destino):
         try:
             client = await _redis()
             if client is not None:
-                await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS)
+                await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
         except Exception as exc:
             _warn_throttled("flash_pin_set", f"local-flash: escritura del pin falló ({exc.__class__.__name__})")
 
@@ -3461,11 +3462,12 @@ def _flash_guardar(clave, destino):
 
 async def _local_flash_destino(data, sid):
     """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
-    La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
+    La conversación se queda en su primer destino 60 min aunque el panel cambie; luego vuelve a decidir el panel."""
     clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
     config = await _config()
     destino = await _flash_pin(clave) if sid else None
-    if not destino:
+    nuevo = not destino
+    if nuevo:
         familia = config.get("local_flash_respaldo") or "alibaba"
         modelo = config.get("local_flash_modelo")
         if not modelo and familia != "alibaba":
@@ -3483,7 +3485,7 @@ async def _local_flash_destino(data, sid):
             data["model"] = data["metadata"]["_router_resolved_model"] = destino
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
-    if sid:
+    if sid and nuevo:
         _flash_guardar(clave, data["model"])
 
 
