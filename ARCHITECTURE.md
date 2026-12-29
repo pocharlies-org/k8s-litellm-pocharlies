@@ -176,6 +176,10 @@ Claude, sin ser Claude Code (para `claude`) o sin permiso de ChatGPT para la key
 sin renovarse (INFRA-2345); después decide de nuevo el panel. Las
 keys selladas y `-uncensored` no salen, y con Alibaba caída (cooldown) tampoco salta a otro proveedor. Cada salto deja
 la línea `local-flash-salto` (DGX-2628).
+DGX-2678: al crear el pin `session-router:flashdest2:<hash>` se escribe la ficha `session-router:flashdest2meta:<hash>`
+(sid, key_alias, origen, razon, nonce `id`, ts, destino; mismo TTL), y `_flash_pin` ya no resucita un None de Valkey desde
+la memoria del pod (`_flash_pins`), para que «Cancelar fallback» del panel surta efecto en todas las réplicas. La fila en
+vuelo de `active_request_tracking` gana `session_id` (kwarg de `request_tracker.start`).
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
@@ -233,7 +237,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
 - Runners (INFRA-2089, repo público): «LiteLLM contracts», `standard` y `duplicados` en `ubuntu-latest`, sin red de
   casa; el resto (integración de Alibaba, `gate-imagen`, avisos, `pr-review`, `release`, `gate-canary`) en ARC.
-- De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (`schedule`) y a mano.
+- De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (la lanza `nocturnos.timer` del x86 por `workflow_dispatch`, con el run titulado `nocturno`) y a mano.
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
