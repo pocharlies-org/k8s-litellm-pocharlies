@@ -10718,7 +10718,8 @@ data:
     #      num_gpu_blocks × block_size sobreestima ~14 %, el estado Mamba come
     #      cache —, en el MISMO sondeo de /metrics que ya lee
     #      la cola; último-bueno, nunca un número fijo — al cambiar el residente
-    #      cambia la cache). Sin capacidad conocida o sin lectura fresca del HASH
+    #      cambia la cache). En llm-ds suma el anillo NVMe (INFRA-2344).
+    #      Sin capacidad conocida o sin lectura fresca del HASH
     #      la válvula está APAGADA (fail-open = comportamiento actual). Una sesión
     #      YA ligada a local NUNCA la expulsa esta válvula: desalojar un prefijo
     #      caliente paga el re-prefrío de quien se va y el de quien vuelve. Las
@@ -11949,7 +11950,19 @@ data:
                     continue
             if tokens > 0 and (best is None or tokens > best):
                 best = tokens
-        return best
+        if best is None or _valve_profile["name"] != "llm-ds":
+            return best
+        return best + _nvme_ring_tokens(text)
+
+
+    def _nvme_ring_tokens(text):
+        """Tokens que caben además en el anillo NVMe del DeepSeek (INFRA-2344): nvme_num_slots de
+        vllm:kv_offload_config_info × effective_attention_block_size de vllm:cache_config_info (256; block_size es
+        128 en este híbrido y contaría la mitad). Cada rango guarda su trozo de los
+        mismos bloques, así que no se multiplica por rangos. Sin alguna de las dos etiquetas, 0."""
+        slots = re.search(r'^vllm:kv_offload_config_info\{.*\bnvme_num_slots="(\d+)"', text or "", re.M)
+        size = re.search(r'^vllm:cache_config_info\{.*\beffective_attention_block_size="(\d+)"', text or "", re.M)
+        return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
 
 
     def _note_vllm_sample(waiting, running, now=None):
@@ -17433,7 +17446,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41d4893288b5
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18488,7 +18501,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-41d4893288b5
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18806,7 +18819,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41d4893288b5
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19399,7 +19412,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-41d4893288b5
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
