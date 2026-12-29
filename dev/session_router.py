@@ -1302,10 +1302,11 @@ def _parse_cache_capacity(text):
 
 def _nvme_ring_tokens(text):
     """Tokens que caben además en el anillo NVMe del DeepSeek (INFRA-2344): nvme_num_slots de
-    vllm:kv_offload_config_info × block_size de vllm:cache_config_info. Cada rango guarda su trozo de los
+    vllm:kv_offload_config_info × effective_attention_block_size de vllm:cache_config_info (256; block_size es
+    128 en este híbrido y contaría la mitad). Cada rango guarda su trozo de los
     mismos bloques, así que no se multiplica por rangos. Sin alguna de las dos etiquetas, 0."""
     slots = re.search(r'^vllm:kv_offload_config_info\{.*\bnvme_num_slots="(\d+)"', text or "", re.M)
-    size = re.search(r'^vllm:cache_config_info\{.*(?<![a-z_])block_size="(\d+)"', text or "", re.M)
+    size = re.search(r'^vllm:cache_config_info\{.*\beffective_attention_block_size="(\d+)"', text or "", re.M)
     return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
 
 
