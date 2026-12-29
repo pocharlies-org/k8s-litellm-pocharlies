@@ -188,8 +188,10 @@ réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no re
 sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
 va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
-visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (4) peticiones en cola por encima
-de `local_slots` antes de desbordar, también las conversaciones empezadas, y una sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
+visible para que el cliente reintente. `litellm` y `litellm-reserva` admiten 8 peticiones en cola por encima de
+`local_slots` (`SESSION_ROUTER_QUEUE_SLOTS`, INFRA-2294). Con 16 plazas se desvía al llegar a 24 en vuelo o si
+la cola lleva 20 s sin vaciarse y hay al menos 8 esperando. También afecta a conversaciones empezadas, y una
+sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo
 destino (DGX-2277, DGX-2301), y como vLLM no sirve `/v1/responses/input_tokens` (405), el fork cuenta los
 residentes del ns `llm` con su estimado local. Contrato `dgx.litellm.local-model-alias.v1`.
@@ -227,8 +229,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 ## 7. CI/CD y despliegue
 
-- `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
+- `ci.yml`: `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+- Runners (INFRA-2089, repo público): «LiteLLM contracts», `standard` y `duplicados` en `ubuntu-latest`, sin red de
+  casa; el resto (integración de Alibaba, `gate-imagen`, avisos, `pr-review`, `release`, `gate-canary`) en ARC.
 - De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (la lanza `nocturnos.timer` del x86 por `workflow_dispatch`, con el run titulado `nocturno`) y a mano.
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.

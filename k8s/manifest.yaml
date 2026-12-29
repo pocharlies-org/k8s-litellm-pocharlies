@@ -913,8 +913,8 @@ data:
     # endpoints: la entrada falla en el acto, como el TP=1 con dgx3 en creative. Sin ficha de familia en el hook:
     # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
     # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
-    # Tope 6 por pod = 12 entre las dos copias de casa (INFRA-2046; la reserva solo sirve si casa cae); el motor admite
-    # 12 (`--max-num-seqs`, ConfigMap ds41f-tp3-serve, DGX-2293) y la valvula del session_router desborda a 12.
+    # Tope 8 por pod = 16 entre las dos copias de casa (INFRA-2046; la reserva solo sirve si casa cae); el motor admite
+    # 16 (`--max-num-seqs`, ConfigMap ds41f-tp3-serve, INFRA-2294) y la valvula del session_router desborda a 16.
     - model_name: deepseek-v41-flash
       litellm_params: &ds41f_resident_params
         model: openai/deepseek-v4.1-flash
@@ -922,7 +922,7 @@ data:
         api_key: not-used
         timeout: 600
         stream_timeout: 600
-        max_parallel_requests: 6
+        max_parallel_requests: 8
         # INFRA-2294 (28-12, Dani): refusal:1, explícito (security: con él, un POST /refusal al motor no cambia este
         # tráfico).
         extra_body: { cache_salt: "refusal:1" }
@@ -992,7 +992,7 @@ data:
     # INFRA-2075 (26-12-2026, Dani): el residente del perfil `creative`, DeepSeek-V4.1-Flash-1214 en EXL3 con TensorFold,
     # TP=2 en dgx2+dgx1 (receta MiaAI-Lab; DGX-2548). Sirve el pack ABLITERADO: los dos nombres van al mismo motor y lo
     # que cambia es la política (puerta de keys del `-uncensored`, que además no desborda a Alibaba). Sin `cache_salt`:
-    # este motor no lo anuncia y contestaría 400. 4 plazas entre todos los pods (VALVE_PROFILES), no las 12 de llm-ds.
+    # este motor no lo anuncia y contestaría 400. 4 plazas entre todos los pods (VALVE_PROFILES), no las 16 de llm-ds.
     # Contrato del servidor dado por la sesión de DGX-2548, sin medir: contexto, razonamiento e imágenes.
     - model_name: deepseek-v41-flash-exl3
       litellm_params: &exl3_resident_params
@@ -11114,13 +11114,13 @@ data:
     # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
     # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
     # llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
-    # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
-    # el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
+    # gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 16 =
+    # el `--max-num-seqs` del motor (INFRA-2294; el proxy deja pasar 8 x 2 copias de casa = 16): la válvula desborda
     # antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
     VALVE_PROFILES = {
         "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
         "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
-                   ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (12,)),
+                   ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (16,)),
         # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
         # (el presupuesto KV queda apagado); model_name vacío = todas las series.
         "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
@@ -17446,7 +17446,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-1ec683b04dfe
+        config.k8s.e-dani.com/revision: config-64bf01e4c7bc
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17598,6 +17598,7 @@ spec:
             # desvío pero no lo evita. Quien no debe desviarse nunca es el
             # interactivo: para eso está `overflow_exempt` (panel), no T.
             - { name: SESSION_ROUTER_WAIT_TOLERANCE_S, value: "20" }
+            - { name: SESSION_ROUTER_QUEUE_SLOTS, value: "8" }
             # DGX-852 (14-10-2026): el residente es 2+1 — dos vLLM independientes
             # sirviendo el mismo modelo. La válvula de cola y el presupuesto de KV
             # se leen en TODOS los backends y se SUMAN (el env admite lista por
@@ -18501,7 +18502,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-1ec683b04dfe
+        config.k8s.e-dani.com/revision: config-64bf01e4c7bc
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18819,7 +18820,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-1ec683b04dfe
+        config.k8s.e-dani.com/revision: config-64bf01e4c7bc
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19412,7 +19413,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-1ec683b04dfe
+        config.k8s.e-dani.com/revision: config-64bf01e4c7bc
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19535,6 +19536,8 @@ spec:
               optional: true
         - name: SESSION_ROUTER_WAIT_TOLERANCE_S
           value: '20'
+        - name: SESSION_ROUTER_QUEUE_SLOTS
+          value: '8'
         - name: SESSION_ROUTER_VLLM_METRICS_URL
           value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
         - name: LITELLM_MASTER_KEY
