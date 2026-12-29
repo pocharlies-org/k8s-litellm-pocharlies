@@ -1219,6 +1219,10 @@ contracts:
       User-Agent header, whitespace collapsed and capped at 160, null when the request has
       none. The dgx-infra panel reads the harness (Claude CLI, Codex, DeepSeek harness,
       OpenCode) from its prefix. Pinned by tests/test_active_request_user_agent_contract.py.
+      Since 2026-12-29 (DGX-2678) each row also carries the additive `session_id`: the
+      session id session_router._session_id resolves for the request, null when it has none.
+      «Tráfico por sesión» uses it to identify the pending requests of a diverted session.
+      Pinned by tests/test_session_routing_contract.py (test_el_hook_pasa_la_sesion_al_tracker).
       Since 2026-10-05 no field or value changed: the body walk that feeds
       `prompt_tokens_estimate` (prompt_chars in active_request_tracking.py,
       mirrored in session_router._estimate_prompt_tokens) skipped a node whose
@@ -1706,6 +1710,26 @@ contracts:
       residente). Solo cambian el destino cuando `local-flash` ya desborda.
       Desde el mismo día: el destino `claude` solo vale para peticiones de Claude Code (`user-agent` claude-cli); el resto, Alibaba.
       2026-12-29 (INFRA-2345): el destino elegido dura 3600 s desde la primera elección, sin renovar; clave Valkey `session-router:flashdest2:`.
+
+  - id: dgx.session-router.local-flash-pin-meta.v1
+    kind: schema
+    value: session-router:flashdest2meta:
+    anchor: 'FLASH_META_PREFIX = "session-router:flashdest2meta:"'
+    role: provider
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    consumers:
+      - dgx-infra services/dashboard/api/session_fallbacks.py
+    status: active
+    note: >-
+      ADD 2026-12-29 (DGX-2678, publisher here, consumer dgx-infra services/dashboard). Al crear el pin
+      `session-router:flashdest2:<hash>` (sha1(key_alias + sid)[:24] -> modelo destino, TTL 3600 s sin renovar)
+      se escribe al lado, ADITIVA y con el mismo TTL que el pin (SET NX PX=PTTL), la ficha JSON del desvio:
+      {v:1, id:<hex 16>, sid, key_alias, origen, razon, ts, destino}. `id` es el nonce unico de esta creacion
+      (Cancelar fallback comprueba pin y ficha antes de borrar; una fila vieja no cancela un pin nuevo).
+      Un pin sin ficha (anterior) sigue valiendo y el panel lo ensena sin sesion. Borrar el pin en Valkey surte
+      efecto en todas las replicas: `_flash_pin` ya no resucita un None de Valkey desde la memoria del pod.
 
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
