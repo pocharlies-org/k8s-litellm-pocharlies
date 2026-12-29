@@ -2240,6 +2240,24 @@ contracts:
       1Password, nunca en git. Renombrar o retirar el alias deja a Skirmbooks sin key;
       cambiar su allowlist es un cambio de este contrato a mover con
       k8s-skirmbooks-pocharlies.
+  - id: dgx.litellm.virtual-key.casa-camaras.v1
+    # kind allowlist: allowlist `models` de la key virtual `casa-camaras` (vive en la
+    # Postgres de LiteLLM) mas su sello sin fallback y su redaccion en el manifiesto.
+    kind: allowlist
+    value: casa-camaras
+    anchor: casa-camaras
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      29-12-2026 (CASA-7, INFRA-2143). Clave del backend de Alarma para analizar
+      fotos de las camaras de casa (consumidor: DGX-2566). Allowlist
+      `models: ["tooling"]`. La key entra en NO_FALLBACK_KEY_ALIASES (ninguna foto
+      sale a la nube; sin residente local, error) y en REDACTED_KEY_ALIASES (ni foto
+      ni descripcion en los callbacks de logging). El consumidor manda ademas
+      `disable_fallbacks: true`. El valor vive en 1Password, nunca en git. Renombrar
+      o retirar el alias deja la key sin sellar y sin redactar.
   - id: dgx.litellm.virtual-key.copilot-jake-chat.v1
     # kind allowlist: allowlist `models` de la key virtual `copilot-jake-chat`
     # (copiloto del side panel de agent-jake). La allowlist se fijo en el
