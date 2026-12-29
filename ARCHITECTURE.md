@@ -227,8 +227,10 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 ## 7. CI/CD y despliegue
 
-- `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
+- `ci.yml`: `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
+- Runners (INFRA-2089, repo público): «LiteLLM contracts», `standard` y `duplicados` en `ubuntu-latest`, sin secretos ni red de
+  casa; el resto (integración de Alibaba, `gate-imagen`, avisos, `pr-review`, `release`, `gate-canary`) en ARC.
 - De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (`schedule`) y a mano.
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.

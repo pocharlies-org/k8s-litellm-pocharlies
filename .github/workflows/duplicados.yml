@@ -36,4 +36,5 @@ permissions:
 jobs:
   duplicados:
     uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-duplicados.yml@main
-    secrets: inherit
+    with:
+      runner: ubuntu-latest  # INFRA-2089: repo publico, sin secretos ni red de casa
