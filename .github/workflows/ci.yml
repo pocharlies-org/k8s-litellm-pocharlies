@@ -1,12 +1,18 @@
 name: CI
+# INFRA-2316: `nocturno` es el título que miran el panel y ops-watch; vacío = el título normal de GitHub.
+run-name: ${{ inputs.nocturno && 'nocturno' || '' }}
 
 # La PR prueba el cambio; al fusionar no se repite (INFRA-2316): la suite entera corre de noche y a mano.
 on:
   pull_request:
-  # INFRA-2316: regresión completa cada noche sobre el tronco, y a mano
-  schedule:
-    - cron: "0 3 * * *"
+  # INFRA-2316: la regresión nocturna la lanza el temporizador `nocturnos` del x86 (el `schedule` de GitHub
+  # llegaba 7 h tarde); a mano, igual y sin marcar `nocturno`
   workflow_dispatch:
+    inputs:
+      nocturno:
+        description: Regresión nocturna (lo marca el temporizador del x86)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,11 +22,16 @@ jobs:
   standard:
     uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-ci.yml@main
     with:
-      runner: arc-k8s
+      # INFRA-2089: repo publico y sin red de casa, a runners de GitHub. El aviso de fallo sigue en ARC.
+      runner: ubuntu-latest
       run_node: false
       run_docker_build: false
       kustomize_paths: ". k8s"
-    secrets: inherit
+    # Solo lo que usa el aviso: sin `inherit`.
+    secrets:
+      TELEGRAM_CI_BOT_TOKEN: ${{ secrets.TELEGRAM_CI_BOT_TOKEN }}
+      TELEGRAM_CI_CHAT_ID: ${{ secrets.TELEGRAM_CI_CHAT_ID }}
+      TELEGRAM_CI_THREAD_ID: ${{ secrets.TELEGRAM_CI_THREAD_ID }}
 
   # 2026-08-10: este job corria UN solo fichero de tests (el contrato de red, que es
   # unittest puro y solo necesitaba PyYAML). Todo lo que usa fixtures de pytest
@@ -29,8 +40,8 @@ jobs:
   # que habia 4 backends cuando ya habia 5. Ahora corre la suite entera.
   litellm-contracts:
     name: LiteLLM contracts
-    runs-on: arc-k8s-light
-    timeout-minutes: 20  # INFRA-1996: en sauvage la CPU es mas lenta
+    runs-on: ubuntu-latest  # INFRA-2089: repo publico, sin secretos ni red de casa
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
