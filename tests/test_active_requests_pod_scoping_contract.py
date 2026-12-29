@@ -710,6 +710,10 @@ def test_ac5_la_forma_del_agregado_es_identica_a_la_de_antes():
         for row in shape_new.get("active") or []:
             assert "user_agent" in row, "falta user_agent en la fila"
             row.pop("user_agent")
+        # Y para `session_id` (29-12, DGX-2678): la sesion del session_router de la peticion en vuelo. ADITIVA, el panel la lee con .get().
+        for row in shape_new.get("active") or []:
+            assert "session_id" in row, "falta session_id en la fila"
+            row.pop("session_id")
         assert _shape(body_old) == shape_new, (
             f"la forma cambio:\nantes: {json.dumps(_shape(body_old))}\n"
             f"ahora: {json.dumps(shape_new)}"

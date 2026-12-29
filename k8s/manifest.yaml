@@ -10257,6 +10257,8 @@ data:
                     route_reason=_route_meta.get("_session_routing_reason") if _rerouted else None,
                     prompt_chars=_pchars,
                     prompt_has_media=_pmedia,
+                    # DGX-2678: la sesion (sid del session_router) de la peticion en vuelo.
+                    session_id=session_router._session_id(data) if session_router is not None else None,
                     profile=_hermes_profile(data),
                     # CLASE de sesion para el panel en vivo (DGX-1794): la misma
                     # lectura que el sello de spend de arriba, session_router ya
@@ -10264,8 +10266,6 @@ data:
                     claude_class=session_router._claude_class(data) if session_router is not None else None,
                     # Título del chat de Orca/Paseo en la fila en vivo (DGX-2282).
                     session_title=_session_title_header(data),
-                    # DGX-2678: la sesion (sid del session_router) de la peticion en vuelo.
-                    session_id=session_router._session_id(data) if session_router is not None else None,
                     orca_mesa=_mesa,
                     # Que harness pide (DGX-2520): el panel lo clasifica.
                     user_agent=_user_agent_header(data),
@@ -17482,7 +17482,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cc68c677bf86
+        config.k8s.e-dani.com/revision: config-f84d550005d0
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18538,7 +18538,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-cc68c677bf86
+        config.k8s.e-dani.com/revision: config-f84d550005d0
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18856,7 +18856,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cc68c677bf86
+        config.k8s.e-dani.com/revision: config-f84d550005d0
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19449,7 +19449,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-cc68c677bf86
+        config.k8s.e-dani.com/revision: config-f84d550005d0
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
