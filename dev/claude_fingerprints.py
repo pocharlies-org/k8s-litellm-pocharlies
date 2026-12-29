@@ -4,8 +4,8 @@ Un solo sitio donde vive la version del CLI y la maquina de cada cuenta. Al subi
 Claude Code: se captura una cabecera real del CLI nuevo
 (`python3 -I dev/capture_claude_cli_headers.py`), se ajustan los perfiles si hace
 falta, se cambia CLAUDE_CLI_VERSION y `--write` regenera los bloques del manifiesto.
-La cuenta info (info@e-dani.com) se retiro el 06-12-2026 (DGX-2087): su
-organizacion rechaza OAuth con 403 oauth_org_not_allowed.
+La cuenta info (info@e-dani.com) salio el 06-12-2026 (DGX-2087) por un 403
+oauth_org_not_allowed de su organizacion y vuelve el 29-12-2026 (INFRA-2417).
 
 Por que por cuenta y no uno para todas: suscripciones con la misma huella
 byte a byte (mismo OS, mismo arch, mismo node) no es un fleet de usuarios, y el
@@ -26,6 +26,7 @@ CLAUDE_CLI_VERSION = "2.1.327"  # la del CLI instalado; se comprueba con capture
 
 # (sufijo de CLAUDE_OAT_, id del deployment, (os, arch, node, sdk, timeout_s))
 CUENTAS = (
+    ("INFO", "claude-acct-info", ("Linux", "x64", "v26.12.1", "0.128.0", "600")),  # medida el 31-10
     ("CORREO", "claude-acct-correo", ("Linux", "x64", "v24.10.0", "0.126.0", "600")),
     ("EDANI", "claude-acct-edani", ("MacOS", "arm64", "v22.14.0", "0.128.0", "600")),
     ("WORK_PERSONAL", "claude-acct-work-personal", ("Linux", "arm64", "v26.2.0", "0.127.0", "900")),

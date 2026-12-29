@@ -94,8 +94,8 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
-(info se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
+**Claude por suscripción** (DGX-1099): nueve entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
+(info salió el 06-12-2026 con DGX-2087 por el 403 de su organización y volvió el 29-12-2026 con INFRA-2417), con
 su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel

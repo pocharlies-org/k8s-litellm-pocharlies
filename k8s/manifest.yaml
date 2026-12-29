@@ -3551,10 +3551,39 @@ data:
     # sk-ant-oat de la cuenta (ExternalSecret litellm-claude-cuentas): litellm lo manda
     # como Bearer con la beta oauth. Coste 0: es suscripcion, la cuota la cuenta
     # Anthropic (claude_quota.py la lee de sus cabeceras). Sin health check: gastaria
-    # cuota de las 7 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
-    # otro proveedor. La octava (info, info@e-dani.com) se retiro el 06-12-2026
-    # (DGX-2087): su organizacion rechaza OAuth (403 oauth_org_not_allowed) y las
-    # sesiones que caian en ella veian «la cuenta de Claude esta dada de baja».
+    # cuota de las 9 cuentas cada 15 min. Sin fallbacks: un claude-* nunca degrada a
+    # otro proveedor. La cuenta info (info@e-dani.com) salio el 06-12-2026 (DGX-2087)
+    # por un 403 oauth_org_not_allowed de su organizacion y vuelve el 29-12-2026
+    # (INFRA-2417).
+    - model_name: "claude-*"
+      litellm_params:
+        model: "anthropic/claude-*"
+        api_key: os.environ/CLAUDE_OAT_INFO
+        # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
+        # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
+        # `x-stainless-*` los fija dev/claude_fingerprints.py (un perfil por cuenta;
+        # contract dgx.litellm.claude-official-headers.v2). Al subir el CLI: captura
+        # real con dev/capture_claude_cli_headers.py, sube CLAUDE_CLI_VERSION y --write.
+        headers:
+          user-agent: "claude-cli/2.1.327 (external, cli)"
+          x-app: cli
+          anthropic-dangerous-direct-browser-access: "true"
+          x-stainless-arch: x64
+          x-stainless-lang: js
+          x-stainless-os: Linux
+          x-stainless-package-version: 0.128.0
+          x-stainless-retry-count: "0"
+          x-stainless-runtime: node
+          x-stainless-runtime-version: v26.12.1
+          x-stainless-timeout: "600"
+      model_info:
+        ui_group: Claude
+        ui_group_order: 35
+        ui_order: 10
+        id: claude-acct-info
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        disable_background_health_check: true
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
@@ -17785,7 +17814,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-eb3a34bf2d01
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18741,6 +18770,8 @@ spec:
     creationPolicy: Owner
     deletionPolicy: Retain
   data:
+    - secretKey: CLAUDE_OAT_INFO
+      remoteRef: { key: j3ptb3nrf63j73n5mc4ffzxbwu, property: token }  # claude-cuenta-info
     - secretKey: CLAUDE_OAT_CORREO
       remoteRef: { key: nffams536xdgzykcsluhpz6bq4, property: token }  # claude-cuenta-correo
     - secretKey: CLAUDE_OAT_EDANI
@@ -18840,7 +18871,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-eb3a34bf2d01
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19158,7 +19189,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-eb3a34bf2d01
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19751,7 +19782,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-eb3a34bf2d01
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
