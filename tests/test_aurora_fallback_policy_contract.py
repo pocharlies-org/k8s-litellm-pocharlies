@@ -23,6 +23,7 @@ MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 
 WANT_FN = {
     "_apply_key_fallback_policy",
+    "_redact_key_logging",
     "_key_tooling_fallbacks",
     "_auth_field",
     "_component_is_ready",
@@ -38,6 +39,7 @@ WANT_CONST = {
     "KEY_DIRECT_FALLBACK_MODELS",
     "KEY_TOOLING_FALLBACKS",
     "NO_FALLBACK_KEY_ALIASES",
+    "REDACTED_KEY_ALIASES",
     "TOOLING_FALLBACKS",
     "TOOLING_MODE_COMPONENTS",
     "TOOLING_MODE_TARGETS",

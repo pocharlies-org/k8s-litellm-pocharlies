@@ -6932,9 +6932,25 @@ data:
     # 22-12-2026 (NOVA-9 C8, security): `opensky-mac`. Con `local-flash` elegido a mano en la
     #               app, no debe escaparse a Alibaba por carga; GPT y Opus explícitos siguen
     #               funcionando porque el sello solo apaga desvíos automáticos.
+    # 29-12-2026 (CASA-7, security C1/C3): `casa-camaras`, fotos de las cámaras de casa. Ni
+    #               salen a la nube ni quedan en los logs: además está en REDACTED_KEY_ALIASES.
+    #               Allowlist `models` de la key: solo `tooling`.
     NO_FALLBACK_KEY_ALIASES = frozenset(
-        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis", "nova", "opensky-mac"}
+        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis", "nova", "opensky-mac", "casa-camaras"}
     )
+
+    # Keys cuyo contenido (petición y respuesta) no llega a ningún callback de logging.
+    REDACTED_KEY_ALIASES = frozenset({"casa-camaras"})
+
+    def _redact_key_logging(data, user_api_key_dict):
+        if _resolve_key_label(user_api_key_dict) not in REDACTED_KEY_ALIASES:
+            return
+        data["turn_off_message_logging"] = True
+        # LiteLLM crea el objeto de logging ANTES del pre_call_hook y no vuelve a leer
+        # `data`: con el flag solo en el cuerpo NO redacta (medido el 29-12, INFRA-2143).
+        logging_obj = data.get("litellm_logging_obj")
+        if logging_obj is not None:
+            logging_obj.standard_callback_dynamic_params["turn_off_message_logging"] = True
 
     # Excepciones al sello, por key y por modelo pedido: ese modelo va sin
     # `disable_fallbacks`. Valor `()` = cae por la arista del Router
@@ -9625,6 +9641,8 @@ data:
         async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
             for p in self.STRIP_PARAMS:
                 data.pop(p, None)
+            # Lo primero: una petición rechazada por las puertas de abajo tampoco se loguea.
+            _redact_key_logging(data, user_api_key_dict)
             if session_router is not None:
                 session_router.vigilar_bucle()  # INFRA-1988: una vez por proceso, en el bucle del proxy
             # La línea de facturación de Claude Code rompe el prefijo compartido entre
@@ -17428,7 +17446,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-45a54a041e0f
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18483,7 +18501,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-45a54a041e0f
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18801,7 +18819,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-45a54a041e0f
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19394,7 +19412,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-45a54a041e0f
+        config.k8s.e-dani.com/revision: config-1ec683b04dfe
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
