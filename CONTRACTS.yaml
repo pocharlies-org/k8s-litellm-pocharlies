@@ -50,6 +50,8 @@ contracts:
       hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
       con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
       renombra ni se retira.
+      2026-12-29 (INFRA-2344, Dani): llm-ds pasa de 12 a 16 plazas (`--max-num-seqs` del motor,
+      INFRA-2294): tope de la válvula 16 y `max_parallel_requests` 8 por pod en el residente.
       ADDITIVE (DGX-2277, 16-12-2026; DGX-2301, 17-12-2026, Dani): el CONTEO de tokens de los dos
       nombres (`/v1/messages/count_tokens` y demás conteos del fork) va al mismo destino que su chat
       (`_local_model_target`) y pasa por la misma puerta de keys abliterada: el fork llama al
