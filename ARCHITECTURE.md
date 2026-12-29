@@ -229,7 +229,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 - `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
-- De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (`schedule`) y a mano.
+- De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (la lanza `nocturnos.timer` del x86 por `workflow_dispatch`, con el run titulado `nocturno`) y a mano.
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
