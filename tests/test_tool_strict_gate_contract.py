@@ -92,7 +92,7 @@ def test_gate_is_wired_into_local_vllm_requests():
     block = text[text.index(
         "if not vision_diverted and not session_rerouted "
         "and _is_local_vllm_request(model, proxy_model, api_base):"):]
-    block = block[:block.index("tracking_id = str(uuid.uuid4())")]
+    block = block[:block.index("elif (")]
     assert "_enforce_tool_strict(data" in block
 
 

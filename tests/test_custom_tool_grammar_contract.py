@@ -28,7 +28,9 @@ def deployment_hook():
     method = next(node for node in callback.body
                   if isinstance(node, ast.AsyncFunctionDef)
                   and node.name == "async_pre_call_deployment_hook")
-    namespace = {"_bound_connect_timeout": lambda kwargs: kwargs.get("bounded", False)}
+    from contextvars import ContextVar
+    namespace = {"_bound_connect_timeout": lambda kwargs: kwargs.get("bounded", False),
+                 "_turno_flash": ContextVar("turno_flash", default=None)}
     helper = next(node for node in tree.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_custom_para_vllm")
     exec(compile(ast.Module(body=[helper, method], type_ignores=[]), "<deployment hook>", "exec"), namespace)

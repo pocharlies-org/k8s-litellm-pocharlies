@@ -72,7 +72,8 @@
 #      sesiones BOT (clase company o key alias en bot_keys: hermes-batch,
 #      aurora-rca) solo se admiten bajo el umbral más bajo bot_budget_pct:
 #      el interactivo (claude-cli, opencode, open-webui) va primero.
-#   4c. RETORNO desde Alibaba (27-09-2026): una sesión ligada a Alibaba vuelve
+#   4c. INFRA-2386: local-flash automático vuelve en la primera plaza utilizable,
+#      incluso durante la espera de la misma petición. Para el resto (27-09-2026), vuelve
 #      al residente SOLO si (a) su prompt actual es pequeño (<=
 #      return_max_tokens, o sea compactó) y cabe en el presupuesto, o (c)
 #      nació en Alibaba hace >= alibaba_return_after_s y cabe. El TTL sticky
@@ -1316,6 +1317,11 @@ def _nvme_ring_tokens(text):
     return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
 
 
+# INFRA-2386: el mismo lector de métricas despierta las esperas del pod,
+# incluso si la petición que acabó no contaba para ningún tope de Orca.
+esperas_flash = set()
+
+
 def _note_vllm_sample(waiting, running, now=None):
     """Registra una lectura. `since` = desde cuándo la cola NO se ha vaciado."""
     now = time.monotonic() if now is None else now
@@ -1327,6 +1333,8 @@ def _note_vllm_sample(waiting, running, now=None):
             _vllm_queue["since"] = now
     else:
         _vllm_queue["since"] = None
+        for evento in esperas_flash:
+            evento.set()
 
 
 async def _poll_vllm_once(client):
@@ -1336,13 +1344,19 @@ async def _poll_vllm_once(client):
     pool, no sobre un motor. Un URL que falla se salta y no invalida a los
     demás (fail-open como con uno solo). Si no contesta NINGUNO no se anota
     nada: último-bueno, la válvula sigue decidiendo con lo que ya sabía."""
+    perfil = _valve_profile["name"]
     waiting = running = capacity = None
+    completo = True
     for url in VLLM_METRICS_URLS:
         try:
             response = await client.get(url)
             response.raise_for_status()
+            if perfil != _valve_profile["name"]:
+                return  # no publicar la muestra del perfil anterior tras un cambio
             _vllm_up[url] = time.monotonic()
             w, r = _parse_vllm_gauges(response.text)
+            if w is None or r is None:
+                completo = False
             if w is not None:
                 waiting = (waiting or 0.0) + w
                 running = (running or 0.0) + (r or 0.0)
@@ -1356,8 +1370,10 @@ async def _poll_vllm_once(client):
             _warn_throttled(f"vllm_poll:{url}",
                             f"sondeo de la cola de vLLM falló en {url} ({exc.__class__.__name__}); "
                             "se suma sin ese backend")
+    if perfil != _valve_profile["name"]:
+        return
     if waiting is not None:
-        _note_vllm_sample(waiting, running)
+        _note_vllm_sample(waiting, running if completo else None)
     if capacity:
         _kv_capacity["tokens"] = capacity
         _kv_capacity["read_at"] = time.monotonic()
@@ -1645,7 +1661,7 @@ def _pool_slots(now=None):
     return sum(vivos) if vivos else None
 
 
-async def _inflight_resident(tracker):
+async def _inflight_resident(tracker, vistos=None):
     """Peticiones en vuelo al residente (mandato 1): este pod por el tracker
     in-process (exacto) + las OTRAS réplicas por la última lectura del sondeo del
     sidecar :4001 (agregado menos /local, ver _poll_sidecar_forever), deduplicando
@@ -1671,9 +1687,13 @@ async def _inflight_resident(tracker):
         for row in rows:
             if row.get("model") in RESIDENT_FAMILY and row.get("request_id") not in local_ids:
                 remote_n += 1
+                if row.get("request_id"):
+                    local_ids.add(row["request_id"])
     # Sin lectura fresca (sidecar mudo, par caído, recién arrancado): solo lo local,
     # que subestima => admite de más en local, la dirección fail-open. El semaphore
     # 8 por pod sigue topando.
+    if vistos is not None:
+        vistos.update(local_ids)
     return local_n + remote_n
 
 
@@ -1729,9 +1749,7 @@ def _kv_budget_state(config, est, is_bot):
 
 
 def _kv_blocks(config, est, is_bot):
-    """True => una sesión NUEVA no cabe en el residente: nace en Alibaba
-    (precedencia 4b). Nunca expulsa una sesión ya ligada a local: eso es
-    decisión del llamador (solo llama con fresh)."""
+    """No cabe un prefijo nuevo o de retorno; nunca expulsa a una sesión local."""
     state = _kv_budget_state(config, est, is_bot)
     if state is None:
         return False
@@ -1764,6 +1782,21 @@ def _resident_slots(config):
     """Plazas del residente: el techo del panel o la suma de los servidores vivos, el menor."""
     pool = _pool_slots()
     return config["local_slots"] if pool is None else min(config["local_slots"], pool)
+
+
+async def plazas_flash(config, info, tracker):
+    """Huecos REALES (no de cola) y reservas ya observadas, para el Lua de Orca."""
+    vistos = set()
+    inflight = await _inflight_resident(tracker, vistos)
+    q = _vllm_queue
+    if (info["model"] not in RESIDENT_FAMILY or inflight is None or q["waiting"] != 0
+            or q["running"] is None or q["read_at"] is None
+            or time.monotonic() - q["read_at"] > VLLM_STALE_SECONDS
+            or _pool_slots() is None or config["default_plan"] != "local"
+            or config["session_plans"].get(info["sid"]) in PLANES
+            or _kv_blocks(config, info["est"], _is_bot_session(config, info["class"], info["alias"]))):
+        return 0, ()
+    return max(0, _resident_slots(config) - max(inflight, int(q["running"]))), vistos
 
 
 async def _hay_plaza(config, tracker):
@@ -3528,7 +3561,15 @@ async def _local_flash_destino(data, sid):
             "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
             "ts": round(time.time(), 3),
         }
-        _flash_guardar(clave, data["model"], meta)
+        return clave, data["model"], meta
+
+
+async def confirmar_respaldo(sid, pin):
+    if sid:
+        await _sticky_set(sid, "alibaba")
+        _albind_touch(sid)
+    if pin:
+        _flash_guardar(*pin)
 
 
 # CONTRACT: dgx.session-router.local-flash-salto-log.v1
@@ -3541,7 +3582,8 @@ def _log_salto(data, origen, sid):
                 data["metadata"].get("_session_routing_reason"))
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None,
+                                origen="fuera", admitir=None, solo_local=False):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3559,16 +3601,51 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         "class": None, "exempt": None, "est": None, "kv": None,
         "decision": "fail-open", "active": False,
     }
+    # _rewrite solo cambia la raíz y metadata. El candidato no toca los mensajes,
+    # el muestreo ni las cabeceras del original si termina ganando el residente.
+    competir = pedido == "local-flash" and admitir is not None and info["model"] in RESIDENT_TWINS
+    candidato = dict(data) if competir else data
+    if competir and isinstance(data.get("metadata"), dict):
+        candidato["metadata"] = dict(data["metadata"])
+    info["competir"] = competir
+    info["solo_local"] = solo_local
     try:
-        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+        rewrote = await _apply(candidato, requested_model, tracker, bool(resident_ready), info)
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
     if rewrote and pedido == "local-flash":
-        try:
-            await _local_flash_destino(data, info["sid"])
-        except Exception as exc:
-            log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+        if solo_local and not info.get("automatico"):
+            return False  # cambió el plan: el hook rechaza la reentrada sin reserva
+        pin = None
+        if not solo_local:
+            try:
+                pin = await _local_flash_destino(candidato, info["sid"])
+            except Exception as exc:
+                log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
+        if info.get("automatico"):
+            # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
+            local = await admitir(candidato, info)
+            sid = info["sid"]
+            if local:
+                if sid and info["sticky"]:
+                    await _sticky_set(sid, "local")
+                    _albind_clear(sid)
+                    if info["est"] is not None:
+                        _sessions_write(sid, info["est"])
+                log.warning("session_router: retorno_local_plaza modelo=%s motivo=%s", info["model"], info["decision"])
+                return False
+            # No sellar afinidad remota si el selector devuelve cero deployments.
+            # Un SET en segundo plano de ese intento podría pisar el retorno.
+            if "turno" in info:
+                info["turno"]["pendiente"] = (sid if info["sticky"] else None, pin)
+            else:
+                await confirmar_respaldo(sid if info["sticky"] else None, pin)
+        elif pin:
+            _flash_guardar(*pin)
+        if candidato is not data:
+            data.clear()
+            data.update(candidato)
         _log_salto(data, origen, info["sid"])
     # Una línea por petición cuando el routing de sesión está en juego
     # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
@@ -3698,6 +3775,13 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             else "plan_explicito_alibaba_modelo_no_residente")
         return False
 
+    # Las órdenes del operador y las rutas selladas nunca compiten. Tras un
+    # 429 de selección, tampoco repetir la válvula ni volver a probar la nube.
+    automatico = info["competir"] and config["default_plan"] == "local"
+    info.update(automatico=automatico, sticky=config["sticky"], alias=key_alias)
+    if automatico and info["solo_local"]:
+        info["decision"] = "sin_destinos"
+        return True
     if not config["sticky"] and not config["instant_reject"] and not company_overflow:
         info["decision"] = "flags_apagados"
         return False
@@ -3714,7 +3798,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # Exento (26-09-2026): un binding a Alibaba que NO viene de una orden del
     # operador (default_plan=alibaba) se suelta al residente si está Ready. Sin
     # esto la exención no liberaría a las sesiones ya capturadas por la válvula.
-    if (exempt and not fresh and plan == "alibaba" and resident_ready
+    if (not automatico and exempt and not fresh and plan == "alibaba" and resident_ready
             and config["default_plan"] != "alibaba"):
         # (el binding a local lo escribe el final del camino local, abajo)
         log.warning("session_router: sesion exenta sid=%s class=%s soltada de alibaba -> residente",
@@ -3733,6 +3817,10 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         return True
 
     if plan == "alibaba":
+        if automatico:
+            info["decision"] = "sticky_alibaba"
+            _rewrite(data, sid, "sticky_alibaba")
+            return True
         if not _overflow_ok_info(info):
             # Alibaba en cooldown o desconocido: degradar. Si el binding era
             # sticky y el residente admite, se re-vincula (hueco).
@@ -3782,7 +3870,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         # Alibaba solo si está utilizable; si no, degrada (la admisión de
         # strip_params decidirá con su propio criterio).
         if _overflow_ok_info(info):
-            if config["sticky"] and sid:
+            if not automatico and config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
             if model in RESIDENT_TWINS:
@@ -3832,7 +3920,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         lleno = inflight is not None and inflight >= slots + queue_slots
         cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
         if (lleno or cola) and _overflow_ok_info(info):
-            if config["sticky"] and sid:
+            if not automatico and config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
             razon = "company_overflow" if company else "instant_reject"
@@ -3861,8 +3949,9 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             limit, capacity, total = state
             info["kv"] = f"{int(total)}/{int(limit)}"
             if est + total > limit and _overflow_ok_info(info):
-                await _sticky_set(sid, "alibaba")
-                _albind_touch(sid)
+                if not automatico:
+                    await _sticky_set(sid, "alibaba")
+                    _albind_touch(sid)
                 info["decision"] = "kv_budget_alibaba"
                 _rewrite(data, sid, "kv_budget")
                 data["metadata"]["_session_routing_trigger"] = "presupuesto"
