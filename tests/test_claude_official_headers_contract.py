@@ -90,7 +90,7 @@ def test_el_manifiesto_sincronizado_con_el_generador():
 def test_el_cable_lleva_el_fingerprint_de_cada_cuenta():
     """Lo que ve Anthropic, no solo el config con el que arranco el proceso.
 
-    Mide el egress: los 8 deployments del manifiesto contra un sink que hace de
+    Mide el egress: los 9 deployments del manifiesto contra un sink que hace de
     api.anthropic.com, pasando por el Router de litellm. Necesita litellm, que en CI no
     esta (el lock de contratos es minimo); se corre donde si lo hay, o a mano en el pod:
       kubectl exec -n litellm <pod> -c litellm -- python3 -I /tmp/fp/... --cable

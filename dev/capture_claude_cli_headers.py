@@ -105,7 +105,7 @@ def despliegues_claude() -> list[dict]:
 
 
 def cable(timeout_s: int = 240) -> int:
-    """Prueba del cable: los 8 deployments contra un sink que hace de api.anthropic.com.
+    """Prueba del cable: los 9 deployments contra un sink que hace de api.anthropic.com.
 
     Corre el Router de litellm — la misma capa de enrutado del proxy — con el bloque
     `headers:` del manifiesto sin tocar, asi que lo que captura el sink es lo que veria
