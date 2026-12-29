@@ -2260,3 +2260,35 @@ def test_local_flash_a_claude_solo_para_claude_code(router_mod):
                  proxy_server_request={"headers": {"user-agent": "codex_cli_rs/1.0"}})
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
     assert data["model"] == OVERFLOW
+
+
+def test_en_llm_ds_la_capacidad_suma_el_anillo_nvme(fresh_mod):
+    """INFRA-2344. Las dos líneas son las REALES del motor (29-12): block_size=128, pero el anillo guarda
+    bloques de 256 (effective_attention_block_size)."""
+    m = fresh_mod
+    gpu = ('vllm:cache_config_info{_block_size_resolved="True",_extensible_kv_cache_resolved="True",block_si'
+           'ze="128",cache_dtype="auto",cache_hit_alignment_tokens="None",effective_attention_block_size="25'
+           '6",enable_extensible_kv_cache="False",enable_mamba_shared_prefix_checkpoint="False",enable_prefi'
+           'x_caching="True",engine="0",gpu_memory_utilization="0.82",hash_block_size="None",is_attention_fr'
+           'ee="False",kv_cache_dtype_skip_layers="[]",kv_cache_layout="None",kv_cache_max_concurrency="3.39'
+           '00558943568377",kv_cache_memory_bytes="4026531840",kv_cache_size_tokens="3554731",kv_offloading_'
+           'backend="native",kv_offloading_size="None",kv_sharing_fast_prefill="False",mamba_block_size="Non'
+           'e",mamba_cache_dtype="auto",mamba_page_size_padded="None",mamba_ssm_cache_dtype="auto",num_cpu_b'
+           'locks="None",num_gpu_blocks="17672",num_gpu_blocks_override="None",prefix_cache_retention_interv'
+           'al="512",prefix_caching_hash_algo="sha256",prefix_match_unit="None",replayssm_buffer_len="16",sk'
+           'ip_page_size_padded="None",sliding_window="128",swa_block_size="None",swa_bounded_replay="True",'
+           'use_kda_recoverssm="False",use_replayssm="False",user_specified_block_size="True"} 1.0')
+    nvme = ('vllm:kv_offload_config_info{engine="0",model_name="deepseek-v4.1-flash",'
+            'nvme_capacity_bytes="68719476736",nvme_num_slots="299593",'
+            'nvme_ring_dir="/cache/runtime/ds41_kv_nvme"} 1.0')
+    texto = gpu + "\n" + nvme
+    assert m._parse_cache_capacity(texto) == 3554731          # llm-tp: solo GPU
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert m._parse_cache_capacity(gpu) == 3554731            # sin la métrica: como antes
+    assert m._parse_cache_capacity(nvme) is None              # sin GPU la válvula sigue apagada
+    capacidad = m._parse_cache_capacity(texto)
+    assert capacidad == 80250539
+    m._kv_capacity["tokens"] = capacidad
+    m._kv_sessions.update(total=3080000, n=20, read_at=time.monotonic())
+    assert round(m._kv_budget_state(m.DEFAULT_CONFIG, 1, False)[0]) == 68212958
+    assert m._kv_blocks(m.DEFAULT_CONFIG, 150000, False) is False

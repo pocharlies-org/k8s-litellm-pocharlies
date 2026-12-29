@@ -64,7 +64,8 @@
 #      num_gpu_blocks × block_size sobreestima ~14 %, el estado Mamba come
 #      cache —, en el MISMO sondeo de /metrics que ya lee
 #      la cola; último-bueno, nunca un número fijo — al cambiar el residente
-#      cambia la cache). Sin capacidad conocida o sin lectura fresca del HASH
+#      cambia la cache). En llm-ds suma el anillo NVMe (INFRA-2344).
+#      Sin capacidad conocida o sin lectura fresca del HASH
 #      la válvula está APAGADA (fail-open = comportamiento actual). Una sesión
 #      YA ligada a local NUNCA la expulsa esta válvula: desalojar un prefijo
 #      caliente paga el re-prefrío de quien se va y el de quien vuelve. Las
@@ -1295,7 +1296,19 @@ def _parse_cache_capacity(text):
                 continue
         if tokens > 0 and (best is None or tokens > best):
             best = tokens
-    return best
+    if best is None or _valve_profile["name"] != "llm-ds":
+        return best
+    return best + _nvme_ring_tokens(text)
+
+
+def _nvme_ring_tokens(text):
+    """Tokens que caben además en el anillo NVMe del DeepSeek (INFRA-2344): nvme_num_slots de
+    vllm:kv_offload_config_info × effective_attention_block_size de vllm:cache_config_info (256; block_size es
+    128 en este híbrido y contaría la mitad). Cada rango guarda su trozo de los
+    mismos bloques, así que no se multiplica por rangos. Sin alguna de las dos etiquetas, 0."""
+    slots = re.search(r'^vllm:kv_offload_config_info\{.*\bnvme_num_slots="(\d+)"', text or "", re.M)
+    size = re.search(r'^vllm:cache_config_info\{.*\beffective_attention_block_size="(\d+)"', text or "", re.M)
+    return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
 
 
 def _note_vllm_sample(waiting, running, now=None):
