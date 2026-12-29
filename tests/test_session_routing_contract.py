@@ -2232,6 +2232,26 @@ def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatc
     assert vistos == ["gpt-6.2-sol", "gpt-6.2-sol"]
 
 
+def test_local_flash_el_destino_caduca_a_los_60_min_del_primero(router_mod, monkeypatch):
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._flash_pins.clear()
+
+    def pide(modelo):
+        _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
+                              local_flash_modelo=modelo))
+        data = _data(metadata={"user_api_key_alias": "orca"})
+        asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash"))
+        return data["model"]
+
+    assert router_mod.FLASH_PIN_TTL_SECONDS == 3600
+    assert pide("gpt-6.2-sol") == "gpt-6.2-sol"
+    (clave, (destino, caduca)), = router_mod._flash_pins.items()
+    assert pide("gpt-6-luna") == "gpt-6.2-sol"
+    assert router_mod._flash_pins[clave] == (destino, caduca)  # sin renovar
+    router_mod._flash_pins[clave] = (destino, 0)  # pasaron los 60 min
+    assert pide("gpt-6-luna") == "gpt-6-luna"
+
+
 def test_local_flash_a_claude_solo_para_claude_code(router_mod):
     router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]},
