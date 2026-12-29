@@ -197,7 +197,9 @@ contracts:
       vllm:cache_config_info (the exact kv_cache_size_tokens label, which on
       the hybrid resident equals the startup log's "GPU KV cache size"; the
       num_gpu_blocks x block_size product overestimates ~14% there and is the
-      fallback for older vLLM) — the budget is a
+      fallback for older vLLM); on llm-ds the NVMe ring is added
+      (vllm:kv_offload_config_info nvme_num_slots x cache_config_info
+      block_size, INFRA-2344) — the budget is a
       PERCENTAGE, never a fixed token count, because it changes with the
       resident model. Companion key session-router:albind:<sid> (SETNX, TTL
       24 h, deleted on return to local): epoch when the session was born in

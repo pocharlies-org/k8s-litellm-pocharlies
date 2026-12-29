@@ -2240,3 +2240,24 @@ def test_local_flash_a_claude_solo_para_claude_code(router_mod):
                  proxy_server_request={"headers": {"user-agent": "codex_cli_rs/1.0"}})
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
     assert data["model"] == OVERFLOW
+
+
+def test_en_llm_ds_la_capacidad_suma_el_anillo_nvme(fresh_mod):
+    """INFRA-2344. La línea de kv_offload_config_info es la REAL del motor; de cache_config_info van solo las
+    dos etiquetas que se leen (3.554.731 tokens de GPU, bloques de 256)."""
+    m = fresh_mod
+    gpu = 'vllm:cache_config_info{block_size="256",engine="0",kv_cache_size_tokens="3554731"} 1.0'
+    nvme = ('vllm:kv_offload_config_info{engine="0",model_name="deepseek-v4.1-flash",'
+            'nvme_capacity_bytes="68719476736",nvme_num_slots="299593",'
+            'nvme_ring_dir="/cache/runtime/ds41_kv_nvme"} 1.0')
+    texto = gpu + "\n" + nvme
+    assert m._parse_cache_capacity(texto) == 3554731          # llm-tp: solo GPU
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert m._parse_cache_capacity(gpu) == 3554731            # sin la métrica: como antes
+    assert m._parse_cache_capacity(nvme) is None              # sin GPU la válvula sigue apagada
+    capacidad = m._parse_cache_capacity(texto)
+    assert capacidad == 80250539
+    m._kv_capacity["tokens"] = capacidad
+    m._kv_sessions.update(total=3080000, n=20, read_at=time.monotonic())
+    assert round(m._kv_budget_state(m.DEFAULT_CONFIG, 1, False)[0]) == 68212958
+    assert m._kv_blocks(m.DEFAULT_CONFIG, 150000, False) is False
