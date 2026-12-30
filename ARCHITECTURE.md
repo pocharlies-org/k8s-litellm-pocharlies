@@ -189,6 +189,9 @@ los ids ya visibles. Al volver se conserva el pin de proveedor para desbordes fu
 Si la selección real de LiteLLM da 429 sin elegir deployment, el endpoint autenticado admite una única reentrada con el
 cuerpo original, solo local, dentro del mismo plazo de 240 s. No se repiten llamadas enviadas, streams ni rechazos de
 contenido. Los planes explícitos, rutas selladas y peticiones directas no participan.
+Al agotarse la espera sin plaza local ni de respaldo, el 429 `local_flash_sin_plaza` lleva `Retry-After: 15` con la
+misma constante que el 429 de cola de `max_parallel_requests` (INFRA-2432), para que Codex reintente; ningún otro 429
+recibe esa cabecera.
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
