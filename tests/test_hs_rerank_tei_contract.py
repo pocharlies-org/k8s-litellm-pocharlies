@@ -45,11 +45,23 @@ def test_el_respaldo_del_mac_sigue_en_formato_infinity():
     assert _parche()["_tei_transform_rerank_request"](None, "bge-reranker", params, {}) == params
 
 
-def test_los_alias_de_rerank_apuntan_a_hs_rerank():
+def _modelos(modo):
     for doc in yaml.safe_load_all(MANIFEST.read_text()):
         if doc and doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "litellm-config":
             lista = yaml.safe_load(doc["data"]["config.yaml"])["model_list"]
-    destinos = {m["model_name"]: m["litellm_params"] for m in lista if m.get("model_info", {}).get("mode") == "rerank"}
+    return {m["model_name"]: m["litellm_params"] for m in lista if m.get("model_info", {}).get("mode") == modo}
+
+
+def test_todos_los_alias_de_embedding_apuntan_a_hs_embed():
+    destinos = _modelos("embedding")
+    assert {"hs-embed-1", "bge-m3", "bge-m3-embedding"} <= set(destinos)
+    for alias, p in destinos.items():          # ninguno puede servir otro modelo: los vectores no son comparables
+        assert p["model"] == "openai/hs-embed-1", alias
+        assert p["api_base"] == "http://hindsight-embed.hindsight.svc.cluster.local:8000/v1", alias
+
+
+def test_los_alias_de_rerank_apuntan_a_hs_rerank():
+    destinos = _modelos("rerank")
     for alias in ("hs-rerank-1", "bge-reranker", "bge-reranker-v2-m3"):
         assert destinos[alias]["model"] == "infinity/hs-rerank-1", alias
         assert destinos[alias]["api_base"] == "http://hindsight-rerank.hindsight.svc.cluster.local:8000", alias

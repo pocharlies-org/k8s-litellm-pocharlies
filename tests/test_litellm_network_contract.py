@@ -71,7 +71,7 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
         #   alibaba-q38-flash no llegaba nunca (182 intentos fallidos para 37
         #   correos el 12-10). Va con num_retries 0; lo fija
         #   tests/test_correo_clasificador_alias_contract.py.
-        #   bge-m3-mac = 60, bge-reranker-mac / stt-turbo-mac = 120 (09-11-2026,
+        #   bge-reranker-mac / stt-turbo-mac = 120 (09-11-2026,
         #   INFRA-1243): respaldos en mac-casa, que puede estar dormido; con 600 s
         #   el fallback colgaria al cliente diez minutos en vez de fallar como sin
         #   respaldo. Mismos topes que el nginx de bge-failover y el rerank de Hindsight.
@@ -92,7 +92,6 @@ class TestLiteLLMNetworkContract(unittest.TestCase):
             "correo-clasificador-ds": 6,
             # INFRA-2075: y con creative (el DeepSeek EXL3).
             "correo-clasificador-exl3": 6,
-            "bge-m3-mac": 60,
             "bge-reranker-mac": 120,
             "stt-turbo-mac": 120,
             "alibaba-q4-max": 60,
