@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   standard:
-    uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-ci.yml@main
+    uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-ci.yml@8c4e02ec52537fa9b1fd0a1f619e7dc7af44e0bd
     with:
       # INFRA-2089: repo publico y sin red de casa, a runners de GitHub. El aviso de fallo sigue en ARC.
       runner: ubuntu-latest
@@ -109,7 +109,7 @@ jobs:
   gate-imagen-cambio:
     name: gate-imagen · cambia la imagen
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: arc-k8s-light
+    runs-on: arc-k8s-sauvage
     timeout-minutes: 10
     permissions:
       contents: read
@@ -150,7 +150,7 @@ jobs:
       !cancelled() && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && (needs.gate-imagen-cambio.result != 'success' || needs.gate-imagen-cambio.outputs.changed == 'true')
-    runs-on: arc-k8s-light
+    runs-on: arc-k8s-sauvage
     timeout-minutes: 90
     # Un candidato en el canario a la vez; el siguiente espera, no cancela al que esta midiendo.
     concurrency:

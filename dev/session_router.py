@@ -3089,9 +3089,57 @@ async def codex_account_filter(model, deployments, request_kwargs):
     return chosen
 
 
+# Orca solo retoma solo un chat cortado por limite de uso si el 429 dice cuando se libera.
+# Cuando una key se queda sin ninguna cuenta se apunta aqui la primera hora a la que
+# alguna vuelve a tener hueco; la lee el hook de fallo (`usage_limit_reset`).
+SIN_CUPO_TTL_SECONDS = 30
+_sin_cupo = {}
+
+
+def _claude_libre_en(reading, entry, now, model):
+    """(epoch, minutos de ventana) en que la cuenta deja de estar bloqueada, o None si
+    no se sabe. Manda el bloqueo que mas tarde acaba."""
+    reading = reading or {}
+    hasta = []
+    until = reading.get("cooldown_until")
+    if isinstance(until, (int, float)) and until > now:
+        hasta.append((until, 300))
+    ventanas = [("five_hour", "salto_5h", 300), ("seven_day", "salto_7d", 10080)]
+    if "fable" in str(model or "").lower():
+        ventanas.append(("seven_day_fable", "salto_fable", 10080))
+    for w, k, minutos in ventanas:
+        win = reading.get(w) or {}
+        r = win.get("resets_at")
+        if isinstance(r, (int, float)) and r > now and float(win.get("utilization") or 0) >= entry[k] / 100:
+            hasta.append((r, minutos))
+    if reading.get("status") == "rejected" or reading.get("overage_in_use"):
+        reset = reading.get("reset")
+        if not isinstance(reset, (int, float)):
+            reset = float(reading.get("observed_at") or 0) + 600
+        if reset > now:
+            semanal = str(reading.get("representative_claim") or "").startswith("seven_day")
+            hasta.append((reset, 10080 if semanal else 300))
+    return max(hasta) if hasta else None
+
+
+def usage_limit_reset(request_data):
+    """(epoch, minutos de ventana) si la ultima seleccion de cuenta de esta peticion no
+    encontro ninguna libre; None en cualquier otro caso."""
+    model = str(request_data.get("model") or "")
+    if model.startswith("gpt-"):
+        prefix, alias = "codex_account_pin:v1", _key_alias(request_data) or "default"
+    else:
+        prefix, alias = CLAUDE_ACCOUNT_PIN_PREFIX, _claude_policy_alias(request_data)
+    found = _sin_cupo.get((prefix, alias, _affinity_session_id(request_data)))
+    if not found or time.monotonic() - found[0] > SIN_CUPO_TTL_SECONDS or found[1] <= time.time():
+        return None
+    return found[1], found[2]
+
+
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
     sid = _affinity_session_id(request_kwargs)
     key = f"{prefix}:{alias}:{sid}" if sid else None
+    _sin_cupo.pop((prefix, alias, sid), None)
     pinned = None
     if key and client is not None:
         try:
@@ -3110,6 +3158,11 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
         stats["empty"] += 1
         _warn_throttled(f"{prefix}-sin-cupo:{alias}",
                         f"{prefix}: todas las cuentas de {alias!r} han pasado su salto")
+        libres_en = [f for e in order if (f := _claude_libre_en(readings.get(e["id"]), e, now, model))]
+        if libres_en:
+            if len(_sin_cupo) >= 1000:
+                _sin_cupo.clear()
+            _sin_cupo[(prefix, alias, sid)] = (time.monotonic(), *min(libres_en))
         return []
     if pinned is not None:
         stats["moves"] += 1
@@ -3551,7 +3604,10 @@ async def _local_flash_destino(data, sid):
             data["model"] = data["metadata"]["_router_resolved_model"] = destino
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
-    if sid and nuevo:
+    if not sid:
+        return None, None, None
+    pin_nuevo = None
+    if nuevo:
         meta = {
             "v": 1,
             "id": uuid.uuid4().hex[:16],
@@ -3561,7 +3617,10 @@ async def _local_flash_destino(data, sid):
             "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
             "ts": round(time.time(), 3),
         }
-        return clave, data["model"], meta
+        pin_nuevo = (clave, data["model"], meta)
+    # clave y destino tambien cuando el pin YA existia: la espera de plaza comprueba
+    # con ellos que el operador no lo cancelo (DGX-2678).
+    return pin_nuevo, clave, destino
 
 
 async def confirmar_respaldo(sid, pin):
@@ -3618,12 +3677,17 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         if solo_local and not info.get("automatico"):
             return False  # cambió el plan: el hook rechaza la reentrada sin reserva
         pin = None
+        pin_clave = pin_destino = None
         if not solo_local:
             try:
-                pin = await _local_flash_destino(candidato, info["sid"])
+                pin, pin_clave, pin_destino = await _local_flash_destino(candidato, info["sid"])
             except Exception as exc:
                 log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
         if info.get("automatico"):
+            # Espera de plaza de un pin ya guardado: la admision comprueba que sigue
+            # vigente para soltarla si el operador pulsa Cancelar fallback (DGX-2678).
+            if pin_clave and pin_destino and not pin and candidato.get("model") == pin_destino:
+                info["flash_pin"] = (pin_clave, pin_destino)
             # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
             local = await admitir(candidato, info)
             sid = info["sid"]

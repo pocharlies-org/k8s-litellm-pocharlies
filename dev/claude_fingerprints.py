@@ -5,7 +5,7 @@ Claude Code: se captura una cabecera real del CLI nuevo
 (`python3 -I dev/capture_claude_cli_headers.py`), se ajustan los perfiles si hace
 falta, se cambia CLAUDE_CLI_VERSION y `--write` regenera los bloques del manifiesto.
 La cuenta info (info@e-dani.com) salio el 06-12-2026 (DGX-2087) por un 403
-oauth_org_not_allowed de su organizacion y vuelve el 29-12-2026 (INFRA-2417).
+oauth_org_not_allowed de su organizacion y vuelve el 30-12-2026 (INFRA-2417).
 
 Por que por cuenta y no uno para todas: suscripciones con la misma huella
 byte a byte (mismo OS, mismo arch, mismo node) no es un fleet de usuarios, y el
