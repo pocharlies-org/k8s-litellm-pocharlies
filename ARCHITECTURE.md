@@ -94,9 +94,9 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
-(info se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
-su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
+**Claude por suscripción** (DGX-1099): las cuentas preexistentes del manifiesto se identifican como `claude-acct-<id>`
+y reciben sus credenciales del ExternalSecret `litellm-claude-cuentas` (SC-2745). Este es el inventario estático que
+consume el router, no la vía de alta. Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
 (`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
@@ -110,11 +110,10 @@ sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compa�
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
 despachado por `Agent` pide el `model:` de git).
 
-Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
-`claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
-`session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
-Decisión de Dani (30-12-2026, asunto 4087): sí a la opción A (alta de cuentas de Claude por API, sin PR ni despliegue) y
-«sí a terceros»: se pueden dar de alta cuentas de Claude de terceros, no solo las de Dani.
+Para añadir una cuenta o refrescar su cuota, sigue la [guía canónica del panel Control Nexus](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api).
+LiteLLM consume el Secret opcional `claude-cuentas` (contrato `dgx.litellm.claude-cuentas-secret.v1`, una clave
+`<id>.json` por cuenta), montado como directorio en producción, reserva y canary. `session_router` aplica los cambios
+sin reiniciar; una entrada dinámica no sustituye un id del manifiesto.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
