@@ -96,19 +96,21 @@ Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `
 
 **Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
 (info se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
-su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
-de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
-nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
-(`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
-se queda en su cuenta hasta que esa cuenta pasa su salto (o da 429 o créditos), y entonces salta; sin política, ninguna. `claude_quota.py` guarda la cuota de cada respuesta en
-`claude:quota:<id>`. Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
+su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). El panel publica dos listas de uso general en `claude_accounts` de `/api/model-routing/config`:
+`claude-atlantic` (incluye a Orca y sus bots mediante alias) y `claude-cloudblue`. Las identidades de servicio de
+correo y Nova conservan su cuenta fija. La clase de tráfico no cambia la lista ni sustituye el modelo Claude.
+`session_router.claude_account_filter` intersecta la lista del alias autenticado con los deployments disponibles.
+Sin lista no elige cuenta. Una conversación conserva su pin mientras sea elegible; para una nueva o al cambiar,
+gana el mayor margen semanal por hora hasta el reinicio. El orden desempata.
+
+`claude_quota.py` conserva las ventanas de cuota en `claude:quota:<id>`. Un 429 con modelo identificado
+crea `claude:park:<id>:<modelo>` con el plazo de `Retry-After` en segundos (60 por defecto); no inhabilita
+otros modelos. Las restricciones explícitas de suscripción y los créditos se evalúan aparte.
+Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
 solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
 `dgx.litellm.claude-mythos-accounts.v1`) o `mythos: true` en el Secret `claude-cuentas`; sin ninguna, no tiene cuenta. Sin fallbacks y
-sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compañía (`x-claude-class: company`) usan la lista
-`claude_accounts["compania"]` sea cual sea su key, y `apply_company_policy` les aplica el interruptor «Claude» y
-`company.claude_gate` (rewrite al residente con tope, o 403), lo que antes hacía el claude-router del x86. Con «Claude»
-apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
-despachado por `Agent` pide el `model:` de git).
+sin mensajes en Langfuse (`turn_off_message_logging`). El proxy ignora la lista histórica `compania` y los antiguos interruptores de Claude.
+La clase de tráfico sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
 
 Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
 `claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y

@@ -321,7 +321,7 @@ def test_claude_readings_retry_once(pool):
     module, store = pool
     store.data[f'{module.CLAUDE_QUOTA_PREFIX}:info'] = '{"a": 1}'
     slow = ValkeyParada(store, 0.7)
-    assert asyncio.run(module._claude_readings(slow, ['info'])) == {'info': {'a': 1}}
+    assert asyncio.run(module._claude_readings(slow, ['info'], 'claude-sonnet-5-6')) == {'info': {'a': 1}}
     assert slow.calls == 2
 
 
