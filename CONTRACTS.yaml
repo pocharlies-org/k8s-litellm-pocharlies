@@ -8,6 +8,11 @@
 # `Contract-Change: <accion> <id>` y actualiza este fichero en el mismo push.
 version: 1
 registry: synapse:libs/synapse-contracts/registry.yaml
+# La acción manifiestos clona el framework en .manifiestos-framework dentro del repo
+# (k8s-gitops-pocharlies main 8ba3797, 30-12-2026); sus marcadores de fixtures no son
+# superficie de este repo.
+scan_exclude:
+  - .manifiestos-framework
 contracts:
   - id: dgx.litellm.local-model-alias.v1
     # kind schema: el nombre ABSTRACTO del residente local (y su gemelo `-uncensored`).
