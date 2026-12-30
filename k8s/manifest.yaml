@@ -135,10 +135,23 @@ data:
         # Se calla el gemelo, no el original: la cobertura no baja (mismo
         # api_base) y `bge-m3` sigue sondeandose de verdad.
         disable_background_health_check: true
+    # 30-12-2026 (Dani): el reranker de la casa es hs-rerank-1 (TEI en la RTX de `ubuntu`, k8s-hindsight
+    # k8s/platform/models.yaml). Los dos nombres `bge-reranker*` se conservan como alias para no tocar a los clientes.
+    # `infinity/` + el parche `_tei_transform_rerank_*` (abajo) le hablan en el formato de TEI y devuelven el logit.
+    - model_name: hs-rerank-1
+      litellm_params:
+        model: infinity/hs-rerank-1
+        api_base: http://hindsight-rerank.hindsight.svc.cluster.local:8000
+        api_key: not-used
+        num_retries: 0
+      model_info:
+        mode: rerank
+        max_tokens: 8192
+        disable_background_health_check: true   # mismo backend que `bge-reranker`, que ya se sondea
     - model_name: bge-reranker
       litellm_params:
-        model: infinity/bge-reranker
-        api_base: http://bge-reranker-failover.llm.svc.cluster.local:8000
+        model: infinity/hs-rerank-1
+        api_base: http://hindsight-rerank.hindsight.svc.cluster.local:8000
         api_key: not-used
         num_retries: 0   # INFRA-1243: sin reintento, salta ya al respaldo de mac-casa
       model_info:
@@ -146,8 +159,8 @@ data:
         max_tokens: 8192
     - model_name: bge-reranker-v2-m3
       litellm_params:
-        model: infinity/bge-reranker
-        api_base: http://bge-reranker-failover.llm.svc.cluster.local:8000
+        model: infinity/hs-rerank-1
+        api_base: http://hindsight-rerank.hindsight.svc.cluster.local:8000
         api_key: not-used
         num_retries: 0   # INFRA-1243: sin reintento, salta ya al respaldo de mac-casa
       model_info:
@@ -168,7 +181,7 @@ data:
     # Los seis primarios llevan `num_retries: 0`: con el reintento global el salto llegaba
     # tarde (medido 09-11 con el primario caido: STT +2,3 s, embed +5 s, rerank +2 s; sin
     # reintento, +0 a +1,4 s). Reintentar un Service sin endpoints no arregla nada, y
-    # el rerank ya reintenta dentro de bge-failover (nginx, relevo CPU).
+    # el rerank cae directo a mac-casa.
     - model_name: bge-m3-mac
       litellm_params:
         model: openai/bge-m3
@@ -5709,7 +5722,19 @@ data:
     _original_transform_request = InfinityRerankConfig.transform_rerank_request
 
     def _tei_transform_rerank_request(self, model, optional_rerank_params, headers, *args, **kwargs):
-        return _original_transform_request(self, model, optional_rerank_params, headers, *args, **kwargs)
+        if model.split("/")[-1] != "hs-rerank-1":
+            return _original_transform_request(self, model, optional_rerank_params, headers, *args, **kwargs)
+        # TEI: `texts` en vez de `documents`. `raw_scores` da el logit, que es lo que daba bge-reranker y lo que esperan
+        # los clientes (skills-catalog le aplica la sigmoide y corta por nota).
+        body = {
+            "query": optional_rerank_params["query"],
+            "texts": [d if isinstance(d, str) else str(d.get("text", "")) for d in optional_rerank_params["documents"]],
+            "raw_scores": True,
+            "truncate": True,
+        }
+        if optional_rerank_params.get("top_n") is not None:
+            body["top_n"] = optional_rerank_params["top_n"]   # TEI lo ignora; lo aplica la respuesta
+        return body
 
     def _tei_transform_rerank_response(
         self, model, raw_response, model_response, logging_obj,
@@ -5727,6 +5752,8 @@ data:
                 ]
             }
         results = raw.get("results", [])
+        if model.split("/")[-1] == "hs-rerank-1" and (request_data or {}).get("top_n") is not None:
+            results = results[: request_data["top_n"]]   # TEI ya los da de mejor a peor
         rerank_results = [
             RerankResponseResult(
                 index=int(r["index"]),
