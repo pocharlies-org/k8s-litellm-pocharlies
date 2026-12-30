@@ -113,6 +113,8 @@ despachado por `Agent` pide el `model:` de git).
 Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
 `claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
 `session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
+Decisión de Dani (30-12-2026, asunto 4087): sí a la opción A (alta de cuentas de Claude por API, sin PR ni despliegue) y
+«sí a terceros»: se pueden dar de alta cuentas de Claude de terceros, no solo las de Dani.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
@@ -192,6 +194,10 @@ contenido. Los planes explícitos, rutas selladas y peticiones directas no parti
 Al agotarse la espera sin plaza local ni de respaldo, el 429 `local_flash_sin_plaza` lleva `Retry-After: 15` con la
 misma constante que el 429 de cola de `max_parallel_requests` (INFRA-2432), para que Codex reintente; ningún otro 429
 recibe esa cabecera.
+**Cancelar fallback mientras hay una espera de plaza** (DGX-2678): el panel borra el pin y publica en
+`orca-limites:libre`; `adquirir_flash` comprueba `_flash_pin` del pin que estaba siguiendo y, si ya no vale, suelta el
+respaldo: la misma petición entra al residente si tiene plaza y, si no, responde 429 al momento sin reservar ni enviar
+al destino cancelado. Las respuestas ya enviadas no se tocan.
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
