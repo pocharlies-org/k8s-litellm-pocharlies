@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   standard:
-    uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-ci.yml@main
+    uses: pocharlies-org/k8s-gitops-pocharlies/.github/workflows/reusable-ci.yml@8c4e02ec52537fa9b1fd0a1f619e7dc7af44e0bd
     with:
       # INFRA-2089: repo publico y sin red de casa, a runners de GitHub. El aviso de fallo sigue en ARC.
       runner: ubuntu-latest
