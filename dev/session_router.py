@@ -281,7 +281,8 @@ DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
-# solo desvía si ya hay 4 esperando.
+# solo desvía si ya hay 4 esperando. El número lo manda el panel (`queue_slots`,
+# 30-12-2026, Dani); la variable solo vale mientras el panel no lo diga.
 QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
 PLANES = ("local", "alibaba", "claude")
 
@@ -1014,6 +1015,8 @@ def _sanitize(raw):
     slots = raw.get("local_slots")
     if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
         config["local_slots"] = slots
+    cola = raw.get("queue_slots")
+    config["queue_slots"] = cola if type(cola) is int and 0 <= cola <= LOCAL_SLOTS_CAP else QUEUE_SLOTS
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
@@ -3979,7 +3982,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         stuck = _queue_stuck()
         slots = _resident_slots(config)
         info["slots"] = slots
-        queue_slots = QUEUE_SLOTS if slots > 0 else 0
+        queue_slots = config.get("queue_slots", QUEUE_SLOTS) if slots > 0 else 0
         waiting = _vllm_queue["waiting"]
         lleno = inflight is not None and inflight >= slots + queue_slots
         cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
