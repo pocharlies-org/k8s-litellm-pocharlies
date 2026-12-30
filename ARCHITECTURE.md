@@ -113,6 +113,8 @@ despachado por `Agent` pide el `model:` de git).
 Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
 `claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
 `session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
+Decisión de Dani (30-12-2026, asunto 4087): sí a la opción A (alta de cuentas de Claude por API, sin PR ni despliegue) y
+«sí a terceros»: se pueden dar de alta cuentas de Claude de terceros, no solo las de Dani.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
