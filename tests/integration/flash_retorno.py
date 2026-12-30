@@ -1,4 +1,6 @@
-"""INFRA-2386: un POST, selector real sin destinos, una sola inferencia simulada."""
+"""INFRA-2386: un POST, selector real sin destinos, una sola inferencia simulada.
+INFRA-2432: si la espera de admision vence, /v1/responses responde 429
+local_flash_sin_plaza con Retry-After: 15."""
 import asyncio
 import os
 import sys
@@ -102,6 +104,27 @@ async def main(path):
             assert len(enviados) == 1 and enviados[0].endswith(LOCAL), (ruta, enviados)
             assert not limites._vivas and not sr.esperas_flash, ruta
             print(f"ok {ruta}: {respaldo} sin destinos, un solo envio a {LOCAL}")
+        # INFRA-2432: timeout de admision -> 429 final por la ruta de Codex con Retry-After.
+        adquirir_original = limites.adquirir_flash
+
+        async def timeout_flash(*args, **kwargs):
+            raise TimeoutError
+
+        limites.adquirir_flash = timeout_flash
+        try:
+            for stream in (False, True):
+                cfg["local_flash_modelo"] = ALI
+                sr._note_vllm_sample(0, 16)
+                sr._vllm_up[sr.VLLM_METRICS_URLS[0]] = time.monotonic()
+                headers = {"user-agent": "codex_cli_rs/0.177.0", "x-codex-window-id": f"infra-2432-{stream}"}
+                r = await client.post("/v1/responses", headers=headers,
+                                      json={"model": "local-flash", "input": "hola", "stream": stream})
+                assert r.status_code == 429, (stream, r.status_code, r.text[:200])
+                assert "local_flash_sin_plaza" in r.text, (stream, r.text[:200])
+                assert r.headers.get("retry-after") == "15", (stream, dict(r.headers))
+                print(f"ok responses stream={stream}: 429 local_flash_sin_plaza, Retry-After: 15")
+        finally:
+            limites.adquirir_flash = adquirir_original
 
 
 if __name__ == "__main__":
