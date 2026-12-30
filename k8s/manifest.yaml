@@ -8372,6 +8372,32 @@ data:
         except Exception:
             return False
 
+    def _apply_usage_limit_reset(exc, data):
+        """Pone la hora de reinicio en el 429 de «sin cuenta libre»; nunca lanza.
+
+        Claude CLI: la frase de cupo agotado que Orca reconoce. Codex: tipo
+        `usage_limit_reached` y cabeceras `x-codex-*`, de donde saca su hora."""
+        try:
+            if session_router is None or getattr(exc, "status_code", None) != 429:
+                return False
+            found = session_router.usage_limit_reset(data)
+            if not found:
+                return False
+            reset, minutos = found
+            reset = int(reset) + 1
+            iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(reset))
+            exc.message = ("All available accounts have exhausted a shared session or weekly usage limit; "
+                           f"earliest reset at {iso}. {getattr(exc, 'message', None) or exc}")
+            if str(data.get("model") or "").startswith("gpt-"):
+                exc.type = "usage_limit_reached"
+                exc.headers = {**(getattr(exc, "headers", None) or {}),
+                               "x-codex-primary-used-percent": "100",
+                               "x-codex-primary-window-minutes": str(minutos),
+                               "x-codex-primary-reset-at": str(reset)}
+            return True
+        except Exception:
+            return False
+
     def _is_structured_output(data):
         """La peticion exige una forma de salida (json_schema / json_object)."""
         rf = data.get("response_format")
@@ -10617,6 +10643,7 @@ data:
                 # queda con lo que habria dado sin este hook (el viejo mensaje).
                 log.debug("error-body reconstruct error: %s", e)
             _apply_concurrent_retry_after(original_exception)
+            _apply_usage_limit_reset(original_exception, request_data)
             return None
 
         async def async_post_call_success_deployment_hook(
@@ -13594,7 +13621,11 @@ data:
             if not isinstance(reading, dict):
                 reading = {}
             if park:
-                reading["parked"] = True  # TTL de Valkey; nunca se persiste en la cuota común
+                reading["parked"] = True  # El TTL manda incluso con el marcador antiguo "1".
+                try:
+                    reading["park_until"] = float(park)
+                except (TypeError, ValueError):
+                    pass
             out[i] = reading
         return out
 
@@ -13814,9 +13845,65 @@ data:
         return chosen
 
 
+    # Orca solo retoma solo un chat cortado por limite de uso si el 429 dice cuando se libera.
+    # Cuando una key se queda sin ninguna cuenta se apunta aqui la primera hora a la que
+    # alguna vuelve a tener hueco; la lee el hook de fallo (`usage_limit_reset`).
+    SIN_CUPO_TTL_SECONDS = 30
+    _sin_cupo = {}
+
+
+    def _claude_libre_en(reading, entry, now, model):
+        """(epoch, minutos de ventana) en que la cuenta deja de estar bloqueada, o None si
+        no se sabe. Manda el bloqueo que mas tarde acaba."""
+        reading = reading or {}
+        hasta = []
+        for until in (reading.get("cooldown_until"), reading.get("park_until")):
+            if isinstance(until, (int, float)) and until > now:
+                hasta.append((until, 300))
+        ventanas = [("five_hour", "salto_5h", 300), ("seven_day", "salto_7d", 10080)]
+        if "fable" in str(model or "").lower():
+            ventanas.append(("seven_day_fable", "salto_fable", 10080))
+        for w, k, minutos in ventanas:
+            win = reading.get(w) or {}
+            r = win.get("resets_at")
+            if isinstance(r, (int, float)) and r > now and float(win.get("utilization") or 0) >= entry[k] / 100:
+                hasta.append((r, minutos))
+        if reading.get("status") == "rejected" or reading.get("overage_in_use"):
+            reset = reading.get("reset")
+            if not isinstance(reset, (int, float)):
+                reset = float(reading.get("observed_at") or 0) + 600
+            if reset > now:
+                semanal = str(reading.get("representative_claim") or "").startswith("seven_day")
+                hasta.append((reset, 10080 if semanal else 300))
+        return max(hasta) if hasta else None
+
+
+    def _reset_key(prefix, alias, sid, model):
+        # El pin se comparte, pero un 429 de Claude solo aparca ese modelo.
+        if prefix == CLAUDE_ACCOUNT_PIN_PREFIX:
+            return prefix, alias, sid, str(model).removeprefix("anthropic/").lower()
+        return prefix, alias, sid
+
+
+    def usage_limit_reset(request_data):
+        """(epoch, minutos de ventana) si la ultima seleccion de cuenta de esta peticion no
+        encontro ninguna libre; None en cualquier otro caso."""
+        model = str(request_data.get("model") or "")
+        if model.startswith("gpt-"):
+            prefix, alias = "codex_account_pin:v1", _key_alias(request_data) or "default"
+        else:
+            prefix, alias = CLAUDE_ACCOUNT_PIN_PREFIX, _key_alias(request_data)
+        found = _sin_cupo.get(_reset_key(prefix, alias, _affinity_session_id(request_data), model))
+        if not found or time.monotonic() - found[0] > SIN_CUPO_TTL_SECONDS or found[1] <= time.time():
+            return None
+        return found[1], found[2]
+
+
     async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
         sid = _affinity_session_id(request_kwargs)
         key = f"{prefix}:{alias}:{sid}" if sid else None
+        reset_key = _reset_key(prefix, alias, sid, model)
+        _sin_cupo.pop(reset_key, None)
         pinned = None
         if key and client is not None:
             try:
@@ -13835,6 +13922,11 @@ data:
             stats["empty"] += 1
             _warn_throttled(f"{prefix}-sin-cupo:{alias}",
                             f"{prefix}: sin cuenta apta para {model} en {alias!r} (cuota, rechazo o espera)")
+            libres_en = [f for e in order if (f := _claude_libre_en(readings.get(e["id"]), e, now, model))]
+            if libres_en:
+                if len(_sin_cupo) >= 1000:
+                    _sin_cupo.clear()
+                _sin_cupo[reset_key] = (time.monotonic(), *min(libres_en))
             return []
         if pinned is not None:
             stats["moves"] += 1
@@ -16589,8 +16681,10 @@ data:
                 if aparca:
                     model = _model_of(kwargs)
                     if model:
-                        await asyncio.wait_for(client.set(session_router.claude_park_key(acct, model), "1",
-                                                          ex=_retry_seconds(kwargs)), timeout=WRITE_TIMEOUT_SECONDS)
+                        seconds = _retry_seconds(kwargs)
+                        await asyncio.wait_for(client.set(session_router.claude_park_key(acct, model),
+                                                          str(time.time() + seconds), ex=seconds),
+                                               timeout=WRITE_TIMEOUT_SECONDS)
                 if reading is None:
                     return
                 key = f"{session_router.CLAUDE_QUOTA_PREFIX}:{acct}"
@@ -17738,7 +17832,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ef2974017da1
+        config.k8s.e-dani.com/revision: config-fbf645278f14
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18793,7 +18887,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-ef2974017da1
+        config.k8s.e-dani.com/revision: config-fbf645278f14
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19111,7 +19205,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ef2974017da1
+        config.k8s.e-dani.com/revision: config-fbf645278f14
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19704,7 +19798,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-ef2974017da1
+        config.k8s.e-dani.com/revision: config-fbf645278f14
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
