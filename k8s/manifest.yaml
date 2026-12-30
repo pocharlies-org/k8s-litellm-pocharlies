@@ -8377,8 +8377,10 @@ data:
     # Con el semaforo lleno LiteLLM levanta RateLimitError 429 SIN cabeceras.
     # Codex 0.177 no reintenta un 429 sin `Retry-After` (RetryPolicy::ServerDirected
     # sin consejo del servidor muere en el acto); OpenCode reintenta con su propio
-    # techo. Solo lleva cabecera el 429 de cola (rate_limit_type
-    # concurrent_requests): una cuota agotada o un cooldown no se arreglan repitiendo.
+    # techo. Solo llevan cabecera el 429 de cola (rate_limit_type
+    # concurrent_requests) y el 429 local_flash_sin_plaza (timeout de admisión de
+    # INFRA-2386, INFRA-2432, que reutiliza esta misma constante); una cuota
+    # agotada o un cooldown no se arreglan repitiendo.
     CONCURRENT_REQUESTS_RETRY_AFTER_SECONDS = "15"
 
     def _apply_concurrent_retry_after(exc):
@@ -10086,7 +10088,9 @@ data:
                     local = await orca_limits.adquirir_flash(
                         candidato, key_alias, tracking_id, info, request_tracker, _flash_listo, limite)
                 except TimeoutError:
-                    raise HTTPException(status_code=429, detail={"error": "local_flash_sin_plaza",
+                    raise HTTPException(status_code=429,
+                                        headers={"Retry-After": CONCURRENT_REQUESTS_RETRY_AFTER_SECONDS},
+                                        detail={"error": "local_flash_sin_plaza",
                                         "message": "Sin plaza local ni de respaldo dentro del plazo"}) from None
                 admitida = True
                 if turno is not None and not local:
@@ -17813,7 +17817,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b2b89294789e
+        config.k8s.e-dani.com/revision: config-6a4929a40e12
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18868,7 +18872,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-b2b89294789e
+        config.k8s.e-dani.com/revision: config-6a4929a40e12
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19186,7 +19190,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b2b89294789e
+        config.k8s.e-dani.com/revision: config-6a4929a40e12
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19779,7 +19783,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-b2b89294789e
+        config.k8s.e-dani.com/revision: config-6a4929a40e12
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

@@ -191,6 +191,9 @@ los ids ya visibles. Al volver se conserva el pin de proveedor para desbordes fu
 Si la selección real de LiteLLM da 429 sin elegir deployment, el endpoint autenticado admite una única reentrada con el
 cuerpo original, solo local, dentro del mismo plazo de 240 s. No se repiten llamadas enviadas, streams ni rechazos de
 contenido. Los planes explícitos, rutas selladas y peticiones directas no participan.
+Al agotarse la espera sin plaza local ni de respaldo, el 429 `local_flash_sin_plaza` lleva `Retry-After: 15` con la
+misma constante que el 429 de cola de `max_parallel_requests` (INFRA-2432), para que Codex reintente; ningún otro 429
+recibe esa cabecera.
 **Cancelar fallback mientras hay una espera de plaza** (DGX-2678): el panel borra el pin y publica en
 `orca-limites:libre`; `adquirir_flash` comprueba `_flash_pin` del pin que estaba siguiendo y, si ya no vale, suelta el
 respaldo: la misma petición entra al residente si tiene plaza y, si no, responde 429 al momento sin reservar ni enviar
