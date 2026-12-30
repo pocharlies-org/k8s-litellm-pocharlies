@@ -115,7 +115,7 @@ def cable(timeout_s: int = 240) -> int:
     """
     from litellm import Router
 
-    deps = despliegues_claude()
+    deps = [d for d in despliegues_claude() if d["model_info"]["id"] not in fp.SIN_PERFIL]
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         puerto = s.getsockname()[1]
