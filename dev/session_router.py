@@ -283,7 +283,7 @@ LOCAL_SLOTS_CAP = 64
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando. El número lo manda el panel (`queue_slots`,
 # 30-12-2026, Dani); la variable solo vale mientras el panel no lo diga.
-QUEUE_SLOTS =max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
+QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
 PLANES = ("local", "alibaba", "claude")
 
 # ── Válvula de presupuesto KV por sesión (27-09-2026, precedencia 4b/4c) ────
