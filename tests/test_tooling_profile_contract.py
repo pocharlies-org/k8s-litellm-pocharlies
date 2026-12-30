@@ -187,14 +187,11 @@ def test_proxy_fallbacks_never_leave_local_models():
         "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],
         "bge-reranker-v2-m3": ["bge-reranker-mac"],
-        # DGX-2023: las dos puertas STT (`stt`, `stt-vivo`) y sus alias caen al Whisper
-        # de mac-casa (hardware propio; para `stt-vivo` es un último recurso, no un
-        # gemelo). Misma clase de arista que las de INFRA-1243.
+        # `stt` y sus alias caen al Whisper de mac-casa (hardware propio). Misma clase de
+        # arista que las de INFRA-1243.
         "stt": ["stt-turbo-mac"],
         "stt-turbo": ["stt-turbo-mac"],
         "whisper-1": ["stt-turbo-mac"],
-        "stt-vivo": ["stt-turbo-mac"],
-        "stt-parakeet": ["stt-turbo-mac"],
         # INFRA-2040 (25-12-2026, Dani): ningun Qwen4 tiene arista; o contesta su motor o da error.
     }
     assert graph == PERMITIDAS, (

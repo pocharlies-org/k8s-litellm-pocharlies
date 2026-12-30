@@ -725,6 +725,7 @@ contracts:
       DGX-2023 (02-12, Dani 01-12): dos alias STT nuevos por papel, `stt` (Whisper, llm/stt-turbo) y `stt-vivo` (Parakeet, llm/stt-parakeet), con arista a stt-turbo-mac; `stt-turbo` y `whisper-1` vuelven a Whisper (DGX-1966 los habia llevado a Parakeet) y `stt-parakeet` queda como alias de `stt-vivo`. Ningun alias existente cambia de nombre ni de forma: sin .vN+1.
       INFRA-1243 (09-11, 2): alibaba.router_fallback=false ya no estampa fallbacks:[] sino router_settings.fallbacks sin los destinos alibaba-* (_fallbacks_sin_alibaba): corta qwen38-flash-next/correo-clasificador -> alibaba-q38-flash y deja las aristas *-mac. Mismo campo y mismos valores: sin .vN+1. Pinned by tests/test_router_fallback_switch_contract.py.
       DGX-2205 (12-12-2026, Dani): fuera la arista `qwen38-flash-next -> alibaba-q38-flash` del mapa (Alibaba corta a 60 s de silencio y el residente sube a 600 s: el rebote mataba el turno largo). El interruptor `alibaba.router_fallback` no cambia de campo ni de valores; lo que apaga es lo que queda (correo-clasificador -> alibaba-q38-flash). Sin .vN+1.
+      DGX-2713 (30-12-2026, Dani): fuera `stt-vivo` y `stt-parakeet`; un solo papel STT, `stt` (Whisper), y sus alias `stt-turbo` y `whisper-1`. El unico audio en streaming, el micro de Jarvis, va directo a Nemotron y no pasa por LiteLLM.
   - id: dgx.litellm.claude-quota.v1
     kind: schema
     value: claude:quota:<account-id>
@@ -1100,10 +1101,10 @@ contracts:
       down; sealed, it stays home or fails visibly. The explicit `auto`
       `alibaba-q38-flash` branch without a bank still works (it already is
       Alibaba; the seal only disables automatic diversions). STT aliases of
-      `nova` (`stt`, `stt-turbo`, `whisper-1`, `stt-vivo`, `stt-parakeet`) are
+      `nova` (`stt`, `stt-turbo`, `whisper-1`) are
       exempted in KEY_DIRECT_FALLBACK_MODELS with `()`: their Router edge falls
       only to `stt-turbo-mac` (never `alibaba-*`), and sealing them would leave
-      Nova deaf if `stt-vivo` fails. NOVA-9 C8: `opensky-mac` also joins so a
+      Nova deaf if `stt` fails. NOVA-9 C8: `opensky-mac` also joins so a
       manual `local-flash` choice in OpenSky does not leave the house under
       load; explicit GPT and Opus still work for the same reason. Guarded by
       tests/test_nova_opensky_no_fallback_contract.py.

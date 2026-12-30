@@ -21,7 +21,7 @@ from test_synapse_resident_fallback_contract import _cadena  # noqa: F401
 ALIASES = ("nova", "opensky-mac")
 RESIDENTES = ("qwen38-flash-next", "deepseek-v41-flash")  # destinos concretos de `local-flash`
 OTROS_OPEN_SKY = ("gpt-6-luna", "gpt-6.3-astra", "claude-opus-5-5")
-STT_MODELOS = ("stt", "stt-turbo", "whisper-1", "stt-vivo", "stt-parakeet")
+STT_MODELOS = ("stt", "stt-turbo", "whisper-1")
 NUBE = "alibaba-q38-flash"
 
 
@@ -47,7 +47,7 @@ def test_nova_solo_excepciona_stt(hook):  # noqa: F811
 
 @pytest.mark.parametrize("modelo", STT_MODELOS)
 def test_nova_stt_no_se_sella_y_cae_solo_a_casa(hook, configmap, modelo):  # noqa: F811
-    """STT cae a `stt-turbo-mac`; sellarlo dejaria a Nova sorda si cae `stt-vivo`."""
+    """STT cae a `stt-turbo-mac`; sellarlo dejaria a Nova sorda si cae `stt`."""
     request, disabled = _policy(hook, "nova", {"model": modelo})
 
     assert disabled is False
