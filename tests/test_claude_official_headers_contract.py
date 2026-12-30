@@ -33,13 +33,27 @@ import claude_fingerprints as fp  # noqa: E402
 BETAS = ("claude-code-20250219", "thinking-token-count-2026-05-13", "inline-tools-2026-09-15")
 
 
-def _deployments():
+def _todos():
     for doc in yaml.safe_load_all(MANIFEST.read_text()):
         if doc and doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "litellm-config":
             cfg = yaml.safe_load(doc["data"]["config.yaml"])
             return [d for d in cfg["model_list"]
                     if str(d.get("model_info", {}).get("id", "")).startswith("claude-acct-")]
     raise AssertionError("no encuentro el ConfigMap litellm-config")
+
+
+def _deployments():
+    """Las cuentas con perfil; las de SIN_PERFIL tienen su propio test."""
+    return [d for d in _todos() if d["model_info"]["id"] not in fp.SIN_PERFIL]
+
+
+def test_las_cuentas_sin_perfil_no_llevan_cabeceras():
+    """INFRA-2417: info sale con la identidad de litellm, sin `headers:`."""
+    sin = {d["model_info"]["id"]: d["litellm_params"] for d in _todos() if d["model_info"]["id"] in fp.SIN_PERFIL}
+    assert set(sin) == set(fp.SIN_PERFIL)
+    assert not set(sin) & set(fp.fingerprints())
+    for dep_id, params in sin.items():
+        assert "headers" not in params, dep_id
 
 
 def test_los_deployments_claude_llevan_las_cabeceras_oficiales():

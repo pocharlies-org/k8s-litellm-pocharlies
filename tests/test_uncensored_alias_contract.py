@@ -144,11 +144,12 @@ def test_the_censored_aliases_carry_an_EXPLICIT_zero(model_list):
     "censurado" no censuraba nada y ningun test lo cazaba, porque el test que
     habia decia justamente lo contrario: "no tiene que ganar un sello".
 
-    Con el sello a 0 el alias es censurado pase lo que pase con el global.
+    Con un sello explícito el global no lo mueve. INFRA-2294 (28-12, Dani): deepseek-v41-flash sella 1.
     """
     for alias in CENSURABLES:
         body = model_list[alias]["litellm_params"].get("extra_body") or {}
-        assert body.get("cache_salt") == "refusal:0", (alias, body)
+        esperado = "refusal:1" if alias == "deepseek-v41-flash" else "refusal:0"
+        assert body.get("cache_salt") == esperado, (alias, body)
 
 
 def test_no_uncensored_alias_has_a_fallback_to_the_cloud():

@@ -99,6 +99,7 @@ def test_los_perfiles_sin_pensar_quedaron_retirados_en_router_y_hook(config, hoo
     """INFRA-1798: ni alias del router ni entrada de las tablas del hook (sin ellos, una entrada
     huerfana en THINKING_TIERS o CAPABILITY_CHAINS describe una superficie que no existe)."""
     puente = (config.get("router_settings") or {}).get("model_group_alias") or {}
+    puente = {k: v["model"] if isinstance(v, dict) else v for k, v in puente.items()}
     assert not set(RETIRADOS_SIN_PENSAR) & (set(puente) | set(puente.values()))
     for tabla in ("THINKING_TIERS", "CAPABILITY_CHAINS", "TOOLING_PROFILE_ALIASES",
                   "TOOLING_UNCENSORED_ALIASES", "UNCENSORED_GATED_ALIASES"):

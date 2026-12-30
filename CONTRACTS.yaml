@@ -8,6 +8,11 @@
 # `Contract-Change: <accion> <id>` y actualiza este fichero en el mismo push.
 version: 1
 registry: synapse:libs/synapse-contracts/registry.yaml
+# La acción manifiestos clona el framework en .manifiestos-framework dentro del repo
+# (k8s-gitops-pocharlies main 8ba3797, 30-12-2026); sus marcadores de fixtures no son
+# superficie de este repo.
+scan_exclude:
+  - .manifiestos-framework
 contracts:
   - id: dgx.litellm.local-model-alias.v1
     # kind schema: el nombre ABSTRACTO del residente local (y su gemelo `-uncensored`).
@@ -40,15 +45,17 @@ contracts:
       y un error local (5xx/429) sube visible para que el cliente reintente.
       DGX-2319 (17-12-2026, Dani): ninguna variante abliterada usa fallback alguno, tampoco
       local entre abliterados (`qwen4-35b-uncensored -> qwen38-flash-next-uncensored` fuera);
-      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS (default 4 desde DGX-2418) peticiones en cola
-      por encima de local_slots antes de desbordar, y la cola de vLLM solo desvía con ese
-      número esperando.
+      la válvula del residente admite SESSION_ROUTER_QUEUE_SLOTS peticiones en cola por encima de local_slots.
+      INFRA-2294 (29-12-2026): litellm y litellm-reserva fijan 8 (por defecto 4 sin la variable).
+      La cola de vLLM solo desvía si lleva 20 s sin vaciarse y hay al menos 8 esperando.
       ADDITIVE (DGX-2264 C9+C10, 16-12-2026, Dani): `correo-clasificador` sigue al perfil por la
       misma tabla del hook (PROFILE_TARGETS): llm-tp -> el mismo nombre, llm-ds ->
       `correo-clasificador-ds` (DeepSeek, timeout 6, respaldo alibaba-ds41f1214). La válvula de
       hueco/cola y el presupuesto KV del session_router siguen al perfil efectivo (VALVE_PROFILES):
       con llm-ds sondean el /metrics de deepseek-v41-flash y cuentan su familia. Ningún nombre se
       renombra ni se retira.
+      2026-12-29 (INFRA-2344, Dani): llm-ds pasa de 12 a 16 plazas (`--max-num-seqs` del motor,
+      INFRA-2294): tope de la válvula 16 y `max_parallel_requests` 8 por pod en el residente.
       ADDITIVE (DGX-2277, 16-12-2026; DGX-2301, 17-12-2026, Dani): el CONTEO de tokens de los dos
       nombres (`/v1/messages/count_tokens` y demás conteos del fork) va al mismo destino que su chat
       (`_local_model_target`) y pasa por la misma puerta de keys abliterada: el fork llama al
@@ -134,13 +141,13 @@ contracts:
     files:
       - dev/session_router.py
       - k8s/manifest.yaml
-    status: active
+    status: deprecated
+    replaced_by: dgx.litellm.local-model-alias.v1
+    remove_after: "2027-01-04"
     note: >-
-      INFRA-2074 (2026-12-25). Model names the clients ask for: a new conversation goes to the local resident when
-      orca_limits has a free local slot, else to subagentes_familias.<family>.sonnet of
-      /api/model-routing/config, and stays there.
-      INFRA-2286 (2026-12-28): local-primero-claude additionally resends a request that the resident fails or does not
-      answer to that Claude sonnet (per-request Router fallback); the conversation stays pinned to local.
+      INFRA-2074 (2026-12-25). «Local first» was removed by INFRA-2298 (2026-12-28, approved by dani): the three
+      names are no longer listed (hidden model_group_alias) and are only renamed to local-flash in the pre-call hook, so chats already open
+      with them keep answering.
   - id: dgx.session-router.sticky-key.v1
     kind: schema
     value: session-router:sticky:<sid>
@@ -161,7 +168,10 @@ contracts:
       made the return from Alibaba a RULE (compacted and fits, or born at
       least alibaba_return_after_s ago and fits) instead of a TTL expiry:
       a 5-minute pause must not drag a 150k-token session back cold
-      mid-conversation. <sid> is the client session id when
+      mid-conversation. INFRA-2386 (2026-12-29): automatic local-flash overflow is the exception:
+      every request can return on actual resident capacity, without the age or prompt-size gate,
+      including while waiting for a backup. Only the winning plan renews the binding; local clears
+      albind but keeps the independent provider pin. <sid> is the client session id when
       there is one, or pfx-<24 hex> — a hash of api-key alias + system + first
       user message — for clients that send none (opencode, hermes), so a
       whole conversation keeps its affinity. Values unchanged. The pfx- hash
@@ -196,7 +206,9 @@ contracts:
       vllm:cache_config_info (the exact kv_cache_size_tokens label, which on
       the hybrid resident equals the startup log's "GPU KV cache size"; the
       num_gpu_blocks x block_size product overestimates ~14% there and is the
-      fallback for older vLLM) — the budget is a
+      fallback for older vLLM); on llm-ds the NVMe ring is added
+      (vllm:kv_offload_config_info nvme_num_slots x cache_config_info
+      effective_attention_block_size, INFRA-2344) — the budget is a
       PERCENTAGE, never a fixed token count, because it changes with the
       resident model. Companion key session-router:albind:<sid> (SETNX, TTL
       24 h, deleted on return to local): epoch when the session was born in
@@ -531,10 +543,7 @@ contracts:
       [hermes, aurora-rca]) — which keys are bots for the threshold. Unknown
       or malformed field = module default; the valve additionally stays off
       until KV capacity is discovered and the sessions hash has a fresh read
-      (fail-open). Since 2026-12-27 (INFRA-2199) it also reads the ADDITIVE
-      field local_primero_plazas (int 1-64, 20 if absent or invalid): local
-      slots in use at which a new local-primero-* conversation goes to its
-      backup.
+      (fail-open).
   - id: dgx.model-routing.config.stream.v1
     kind: http-route
     value: /api/model-routing/config/stream
@@ -721,12 +730,15 @@ contracts:
       ALIAS (tracker.cpc_for) en vez del EMA global; sin tracker o alias sin
       muestra, 3,5 como antes. Ningun campo ni umbral cambia: sin .vN+1.
       SC-4304 (07-11): las entradas de rerank (bge-reranker, bge-reranker-v2-m3) cambian su api_base a bge-reranker-failover (GPU con relevo CPU); la forma de la config no cambia.
+      30-12 (Dani): las entradas de rerank apuntan a hs-rerank-1 (hindsight-rerank.hindsight:8000) y nace el alias hs-rerank-1; bge-reranker y bge-reranker-v2-m3 siguen publicados y siguen dando el logit.
+      30-12 (Dani): BGE se borra. bge-m3 y bge-m3-embedding siguen publicados pero sirven hs-embed-1 (384 d en vez de 1024, 32 textos por peticion) y nace el alias hs-embed-1; fuera bge-m3-mac y sus dos aristas. Unico consumidor en 14 dias: skills-mcp, que recalcula solo.
       INFRA-1243 (09-11): entradas nuevas bge-m3-mac, bge-reranker-mac y stt-turbo-mac (respaldo en mac-casa) y seis aristas de router_settings.fallbacks hacia ellas desde bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo y whisper-1; ningun alias existente cambia de nombre ni de forma.
       INFRA-1425 (17-11): los 24 deployments alibaba-* bajan su timeout de 600 s a 60 s (stall medidos en token-plan.ap-southeast-1 colgaban al cliente hasta 10 min; sanos se miden 1.2-1.8 s); ningun alias ni forma cambian.
       INFRA-1243 (09-11, segunda PR): num_retries 0 en los seis primarios con arista a mac-casa (bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo, whisper-1); la forma de la config no cambia.
       DGX-2023 (02-12, Dani 01-12): dos alias STT nuevos por papel, `stt` (Whisper, llm/stt-turbo) y `stt-vivo` (Parakeet, llm/stt-parakeet), con arista a stt-turbo-mac; `stt-turbo` y `whisper-1` vuelven a Whisper (DGX-1966 los habia llevado a Parakeet) y `stt-parakeet` queda como alias de `stt-vivo`. Ningun alias existente cambia de nombre ni de forma: sin .vN+1.
       INFRA-1243 (09-11, 2): alibaba.router_fallback=false ya no estampa fallbacks:[] sino router_settings.fallbacks sin los destinos alibaba-* (_fallbacks_sin_alibaba): corta qwen38-flash-next/correo-clasificador -> alibaba-q38-flash y deja las aristas *-mac. Mismo campo y mismos valores: sin .vN+1. Pinned by tests/test_router_fallback_switch_contract.py.
       DGX-2205 (12-12-2026, Dani): fuera la arista `qwen38-flash-next -> alibaba-q38-flash` del mapa (Alibaba corta a 60 s de silencio y el residente sube a 600 s: el rebote mataba el turno largo). El interruptor `alibaba.router_fallback` no cambia de campo ni de valores; lo que apaga es lo que queda (correo-clasificador -> alibaba-q38-flash). Sin .vN+1.
+      DGX-2713 (30-12-2026, Dani): fuera `stt-vivo` y `stt-parakeet`; un solo papel STT, `stt` (Whisper), y sus alias `stt-turbo` y `whisper-1`. El unico audio en streaming, el micro de Jarvis, va directo a Nemotron y no pasa por LiteLLM.
   - id: dgx.litellm.claude-quota.v1
     kind: schema
     value: claude:quota:<account-id>
@@ -820,6 +832,9 @@ contracts:
       su fingerprint; quedan siete, todas distintas. Mismo valor y forma: sin .vN+1.
       2026-12-26 (INFRA-2130): entra la cuenta claude-acct-francis con su perfil
       propio; son ocho, todas distintas. Aditivo: misma forma, sin .vN+1.
+      2026-12-30 (INFRA-2417): vuelve la cuenta info (claude-acct-info) sin perfil
+      ni `headers:` (SIN_PERFIL): sale con la identidad de litellm. Las otras ocho
+      no cambian. Misma forma, sin .vN+1.
       Pinned by tests/test_claude_official_headers_contract.py.
   - id: dgx.session-router.claude-account-pin.v1
     kind: schema
@@ -1114,10 +1129,10 @@ contracts:
       down; sealed, it stays home or fails visibly. The explicit `auto`
       `alibaba-q38-flash` branch without a bank still works (it already is
       Alibaba; the seal only disables automatic diversions). STT aliases of
-      `nova` (`stt`, `stt-turbo`, `whisper-1`, `stt-vivo`, `stt-parakeet`) are
+      `nova` (`stt`, `stt-turbo`, `whisper-1`) are
       exempted in KEY_DIRECT_FALLBACK_MODELS with `()`: their Router edge falls
       only to `stt-turbo-mac` (never `alibaba-*`), and sealing them would leave
-      Nova deaf if `stt-vivo` fails. NOVA-9 C8: `opensky-mac` also joins so a
+      Nova deaf if `stt` fails. NOVA-9 C8: `opensky-mac` also joins so a
       manual `local-flash` choice in OpenSky does not leave the house under
       load; explicit GPT and Opus still work for the same reason. Guarded by
       tests/test_nova_opensky_no_fallback_contract.py.
@@ -1218,6 +1233,10 @@ contracts:
       User-Agent header, whitespace collapsed and capped at 160, null when the request has
       none. The dgx-infra panel reads the harness (Claude CLI, Codex, DeepSeek harness,
       OpenCode) from its prefix. Pinned by tests/test_active_request_user_agent_contract.py.
+      Since 2026-12-29 (DGX-2678) each row also carries the additive `session_id`: the
+      session id session_router._session_id resolves for the request, null when it has none.
+      «Tráfico por sesión» uses it to identify the pending requests of a diverted session.
+      Pinned by tests/test_session_routing_contract.py (test_el_hook_pasa_la_sesion_al_tracker).
       Since 2026-10-05 no field or value changed: the body walk that feeds
       `prompt_tokens_estimate` (prompt_chars in active_request_tracking.py,
       mirrored in session_router._estimate_prompt_tokens) skipped a node whose
@@ -1350,10 +1369,11 @@ contracts:
       ([a-z0-9][a-z0-9._-]{0,63}) counts as `worker`. No header and no mesa key: with the pod's key
       `orca-atlantic` it is one of Dani's chats or its subagents and counts ONLY in the Alibaba cap
       (INFRA-1907, 2026-12-22, Dani); any other key = not Orca: neither counted nor held (Paseo, Hermes).
-      Exception (INFRA-2074): a `local-primero-*` request served by the resident counts in the local caps
-      either way.
       Over a cap the request WAITS its turn (woken by a release, up to 240 s) and then gets 429 with the
-      cap that held it. Forgeable by any keyed client: the only effect
+      cap that held it. INFRA-2386: automatic local-flash overflow can instead take a free resident
+      slot within the same deadline, including after a no-deployment 429 before dispatch. The winner
+      alone counts against its caps. One atomic lease in orca-limites:retornos per return, including
+      clients outside Orca; does not change the header or their exemptions. Forgeable by any keyed client: the only effect
       is to queue behind Orca's caps (self-harm). Pinned by tests/test_orca_limits_contract.py and, against
       a real Valkey, tests/integration/orca_limits_valkey.py.
   - id: dgx.litellm.refusal-probe-stamp.v1
@@ -1706,6 +1726,31 @@ contracts:
       ADD 2026-12-28 (INFRA-2287, publisher dgx-infra services/dashboard). `local_flash_respaldo` =
       claude|chatgpt|alibaba y `local_flash_modelo` (null = el `sonnet` de esa familia; en Alibaba, el gemelo del
       residente). Solo cambian el destino cuando `local-flash` ya desborda.
+      Desde el mismo día: el destino `claude` solo vale para peticiones de Claude Code (`user-agent` claude-cli); el resto, Alibaba.
+      2026-12-29 (INFRA-2345): el destino elegido dura 3600 s desde la primera elección, sin renovar; clave Valkey `session-router:flashdest2:`.
+
+  - id: dgx.session-router.local-flash-pin-meta.v1
+    kind: schema
+    value: 'session-router:flashdest2meta:'
+    anchor: 'FLASH_META_PREFIX = "session-router:flashdest2meta:"'
+    role: provider
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    consumers:
+      - dgx-infra services/dashboard/api/session_fallbacks.py
+    status: active
+    note: >-
+      ADD 2026-12-29 (DGX-2678, publisher here, consumer dgx-infra services/dashboard). Al crear el pin
+      `session-router:flashdest2:<hash>` (sha1(key_alias + sid)[:24] -> modelo destino, TTL 3600 s sin renovar)
+      se escribe al lado, ADITIVA y con el mismo TTL que el pin (SET NX PX=PTTL), la ficha JSON del desvio:
+      {v:1, id:<hex 16>, sid, key_alias, origen, razon, ts, destino}. `id` es el nonce unico de esta creacion
+      (Cancelar fallback comprueba pin y ficha antes de borrar; una fila vieja no cancela un pin nuevo).
+      Un pin sin ficha (anterior) sigue valiendo y el panel lo ensena sin sesion. Borrar el pin en Valkey surte
+      efecto en todas las replicas: `_flash_pin` ya no resucita un None de Valkey desde la memoria del pod.
+      Cancelar un pin publica en `orca-limites:libre` (canal que ya usa orca_limits) y una espera de plaza
+      de `local-flash` que seguia ese pin comprueba `_flash_pin`: si ya no vale, suelta el respaldo
+      (atendiendo al residente si tiene plaza) o responde 429 al momento en vez de enviar alli.
 
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae
@@ -2047,9 +2092,12 @@ contracts:
       Agent Jake en el perfil de Chrome de trabajo de CloudBlue (Mac
       CBF66QTX9WX6): manda contenido de paginas de CloudBlue (Gmail, Jira), asi
       que NUNCA puede llegar a OpenAI ni a Alibaba. Dos puertas: (1) allowlist
-      `models: ["qwen38-flash-next"]` por /key/generate (medido: /v1/models ->
-      solo ese alias; alibaba-q38-flash, gpt-6-luna, claude-*, tooling y el
-      -uncensored dan 403); (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
+      `models: ["qwen38-flash-next", "local-flash"]` (Postgres; alta por
+      /key/update con la lista entera). INFRA-2321 (28-12-2026, Dani): se
+      anadio `anthropic-haiku-5-5` (API key de pago) y se retiro el 29-12-2026
+      por orden de Dani («agent jake NO USA CLAUDE»); alibaba-q38-flash,
+      gpt-6-luna, anthropic-haiku-5-5, claude-*, tooling y el -uncensored dan
+      403; (2) la key entra en NO_FALLBACK_KEY_ALIASES, porque
       la allowlist gobierna lo que se PIDE, no a donde DEGRADA el Router, y
       `qwen38-flash-next` tiene arista `-> alibaba-q38-flash`
       (dgx.litellm.tooling-cloud-fallback.v1). Limites: rpm 120, tpm 2M,
@@ -2235,6 +2283,24 @@ contracts:
       1Password, nunca en git. Renombrar o retirar el alias deja a Skirmbooks sin key;
       cambiar su allowlist es un cambio de este contrato a mover con
       k8s-skirmbooks-pocharlies.
+  - id: dgx.litellm.virtual-key.casa-camaras.v1
+    # kind allowlist: allowlist `models` de la key virtual `casa-camaras` (vive en la
+    # Postgres de LiteLLM) mas su sello sin fallback y su redaccion en el manifiesto.
+    kind: allowlist
+    value: casa-camaras
+    anchor: casa-camaras
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      29-12-2026 (CASA-7, INFRA-2143). Clave del backend de Alarma para analizar
+      fotos de las camaras de casa (consumidor: DGX-2566). Allowlist
+      `models: ["tooling"]`. La key entra en NO_FALLBACK_KEY_ALIASES (ninguna foto
+      sale a la nube; sin residente local, error) y en REDACTED_KEY_ALIASES (ni foto
+      ni descripcion en los callbacks de logging). El consumidor manda ademas
+      `disable_fallbacks: true`. El valor vive en 1Password, nunca en git. Renombrar
+      o retirar el alias deja la key sin sellar y sin redactar.
   - id: dgx.litellm.virtual-key.copilot-jake-chat.v1
     # kind allowlist: allowlist `models` de la key virtual `copilot-jake-chat`
     # (copiloto del side panel de agent-jake). La allowlist se fijo en el

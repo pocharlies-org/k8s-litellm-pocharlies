@@ -118,6 +118,43 @@ async def atomico_a_la_vez(nuevo):
     await _limpiar(a, b)
 
 
+async def retorno_flash(nuevo):
+    a, b = _pod("ra", {}, nuevo()), _pod("rb", {}, nuevo())
+    modelo = "deepseek-v41-flash"
+    info = {"model": modelo, "sid": "sesion", "est": 50000, "class": "", "alias": "it", "solo_local": True}
+
+    async def listo(m):
+        return m == modelo
+
+    async def config():
+        return {"session_plans": {}, "default_plan": "local", "local_slots": 16}
+
+    tareas = []
+    for i, pod in enumerate((a, b)):
+        m = pod.router
+        m._config = config
+        m.use_valve_profile({"effective_mode": "llm-ds"})
+        m._ensure_vllm_poller = m._ensure_sidecar_poller = lambda: None
+        m._vllm_up[m.VLLM_METRICS_URLS[0]] = time.monotonic()
+        m._note_vllm_sample(0, 15)
+        await pod._asegurar_suscriptor()
+        tareas.append(asyncio.create_task(pod.adquirir_flash(
+            _req(), "it", str(i), info, None, listo, asyncio.get_running_loop().time() + 5)))
+    hechas, pendientes = await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+    assert len(hechas) == len(pendientes) == 1 and hechas.pop().result() is True
+    i = tareas.index(pendientes.pop())
+    client = await a.router._redis()
+    assert await client.zrange(a.PLAZAS_FLASH, 0, -1) == [str(1 - i)]
+    (a, b)[1 - i].liberar(str(1 - i))
+    assert await asyncio.wait_for(tareas[i], 2) is True
+    assert await client.zrange(a.PLAZAS_FLASH, 0, -1) == [str(i)]
+    # La reserva que ya está en la foto no vuelve a restar una plaza.
+    assert await a._intentar("tercera", [("plaza_local", a.PLAZAS_FLASH, 1)], {str(i)}) is None
+    assert await client.zcard(a.PLAZAS_FLASH) == 2
+    await _limpiar(a, b)
+    print("ok retorno_flash: un único ganador, aviso entre pods y deduplicación")
+
+
 async def modelo_final(nuevo):
     topes = {"modelos_pago": {OPUS: 1}}
     a, b = _pod("a3", topes, nuevo()), _pod("b3", topes, nuevo())
@@ -174,7 +211,7 @@ async def valkey_inalcanzable_pasa(nuevo):
 async def main(nuevo=None):
     nuevo = nuevo or (lambda: None)  # None = el cliente real de session_router._redis()
     for escenario in (sin_orca_no_escribe, despierta_entre_replicas, atomico_a_la_vez, modelo_final,
-                      pod_muerto_caduca, renovacion, valkey_inalcanzable_pasa):
+                      retorno_flash, pod_muerto_caduca, renovacion, valkey_inalcanzable_pasa):
         await escenario(nuevo)
     print("orca_limits contra Valkey real: OK")
 

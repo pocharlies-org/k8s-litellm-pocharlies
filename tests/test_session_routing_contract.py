@@ -1785,6 +1785,48 @@ def test_kv_exenta_no_pasa_por_la_valvula(router_mod):
     assert data["model"] == RESIDENT
 
 
+@pytest.mark.parametrize("respaldo", ["alibaba-ds41f1214", "claude-sonnet-5-6"])
+def test_flash_retorna_sin_compactar_ni_esperar_y_sin_contaminar_el_cuerpo(fresh_mod, respaldo):
+    m = fresh_mod
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    cfg = _cfg(sticky=True, local_flash_modelo=respaldo, local_slots=16,
+               claude_accounts={"orca-atlantic": [{"id": "test"}]})
+    e = _Env(m, cfg, bound="alibaba", kv_born=time.time(), kv_cap=1_000_000,
+             kv_total=100_000, up=(DS_METRICS,), inflight=15)
+    m._note_vllm_sample(0, 15)
+    m._flash_guardar = lambda *a: pytest.fail("no se ha servido el respaldo")
+    data = _data(model=DS, messages=_big_msg(150_000), max_tokens=200000, api_base="local",
+                 proxy_server_request={"headers": {"user-agent": "claude-cli/1"}},
+                 metadata={"user_api_key_alias": "orca-atlantic"})
+    original = dict(data, metadata=dict(data["metadata"]))
+    vistos = []
+
+    async def admitir(candidato, info):
+        vistos.append(candidato["model"])
+        assert info["est"] > 30000 and info["model"] == DS
+        assert not e.writes and not e.albind_touches
+        return True
+
+    assert not asyncio.run(m.apply_session_routing(data, DS, pedido="local-flash", admitir=admitir))
+    assert vistos == [respaldo] and data == original
+    assert e.writes == [(SID, "local")] and e.albind_clears == [SID] and len(e.ledger) == 1
+
+
+@pytest.mark.parametrize("pedido,over,sellada", [
+    (None, {}, False), ("local-flash", {"default_plan": "alibaba"}, False),
+    ("local-flash", {"session_plans": {SID: "alibaba"}}, False),
+    ("local-flash", {"session_plans": {SID: "local"}}, False), ("local-flash", {}, True),
+])
+def test_flash_no_compite_por_planes_ni_selladas_ni_modelo_directo(fresh_mod, pedido, over, sellada):
+    m = fresh_mod
+    _Env(m, _cfg(sticky=True, **over), bound="alibaba", kv_born=time.time())
+    data = _data(messages=_big_msg(100_000), disable_fallbacks=sellada)
+    async def prohibido(*args):
+        pytest.fail("no es desvio automatico")
+    asyncio.run(m.apply_session_routing(data, RESIDENT, pedido=pedido, admitir=prohibido))
+    assert (data["model"] == RESIDENT) == (sellada or bool(over.get("session_plans", {}).get(SID) == "local"))
+
+
 def test_retorno_local_tras_compactacion(router_mod):
     """4c(a): sesión ligada a Alibaba cuyo prompt actual es pequeño
     (compactó: <= return_max_tokens=30.000) y cabe => vuelve al residente,
@@ -2106,10 +2148,30 @@ DS = "deepseek-v41-flash"
 DS_METRICS = "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics"
 
 
+@pytest.mark.parametrize("deployment", ["litellm", "litellm-reserva"])
+def test_cola_desplegada_llm_ds(docs, deployment, monkeypatch, request):
+    dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == deployment)
+    proxy = next(c for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "litellm")
+    env = {e["name"]: e.get("value") for e in proxy["env"]}
+    for key in ("SESSION_ROUTER_QUEUE_SLOTS", "SESSION_ROUTER_WAIT_TOLERANCE_S"):
+        monkeypatch.setenv(key, env[key])
+    # El hook lee las variables al importar, igual que al arrancar el pod.
+    m = request.getfixturevalue("fresh_mod")
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert (m.QUEUE_SLOTS, m.WAIT_TOLERANCE_SECONDS) == (8, 20)
+    cfg = _cfg(instant_reject=True, local_slots=16)
+    for inflight, waiting, stuck, desvia in (
+        (23, 0, False, False), (24, 0, False, True),
+        (16, 7, True, False), (16, 8, True, True), (16, 8, False, False),
+    ):
+        router = _Env(m, cfg, inflight=inflight, waiting=waiting, stuck=stuck, up=(DS_METRICS,))
+        assert router.run(_data(model=DS)) is desvia, (inflight, waiting, stuck)
+
+
 def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     m = fresh_mod
     defecto = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)
-    assert defecto == (frozenset({DS, DS + "-uncensored"}), (DS_METRICS,), "deepseek-v4.1-flash", (12,))
+    assert defecto == (frozenset({DS, DS + "-uncensored"}), (DS_METRICS,), "deepseek-v4.1-flash", (16,))
     assert m.RESIDENT_TWINS[DS] == "alibaba-ds41f1214"
 
     # sin lectura del árbitro o con un perfil sin válvula: se queda donde estaba
@@ -2159,7 +2221,7 @@ def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
     assert pedidas == [DS_METRICS]
     assert (m._vllm_queue["waiting"], m._vllm_queue["running"]) == (2.0, 7.0)
     assert m._kv_capacity["tokens"] == 5485052
-    assert m._pool_slots() == 12
+    assert m._pool_slots() == 16
 
 
 def test_el_hook_pone_el_perfil_antes_de_enrutar(strip_src):
@@ -2180,6 +2242,9 @@ def test_codex_se_liga_por_su_ventana(router_mod):
     assert router_mod._session_id({"litellm_trace_id": SID}) == SID
 
 
+CLAUDE_CODE = {"headers": {"user-agent": "claude-cli/2.1.0 (external, cli)"}}
+
+
 # ── INFRA-2287: el panel elige proveedor y modelo del desborde de local-flash ───
 
 
@@ -2193,9 +2258,9 @@ def test_codex_se_liga_por_su_ventana(router_mod):
 ])
 def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg, pedido, esperado):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]}, **cfg))
-    data = _data(metadata={"user_api_key_alias": "orca"})
+    data = _data(metadata={"user_api_key_alias": "orca"}, proxy_server_request=CLAUDE_CODE)
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, resident_ready=True, pedido=pedido)) is True
     assert data["model"] == esperado == data["metadata"]["_router_resolved_model"]
 
@@ -2203,7 +2268,7 @@ def test_local_flash_desborda_al_destino_del_panel(router_mod, monkeypatch, cfg,
 @pytest.mark.parametrize("familia, modelo", [("claude", "claude-sonnet-5-6"), ("chatgpt", "gpt-6.2-sol")])
 def test_local_flash_sin_permiso_para_el_destino_va_a_alibaba(router_mod, monkeypatch, familia, modelo):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "otra")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo=familia, local_flash_modelo=modelo))
     data = _data(metadata={"user_api_key_alias": "sin-cuentas"})
     assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
@@ -2212,7 +2277,7 @@ def test_local_flash_sin_permiso_para_el_destino_va_a_alibaba(router_mod, monkey
 
 def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatch):
     monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
-    router_mod._local_first_pins.clear()
+    router_mod._flash_pins.clear()
     vistos = []
     for modelo in ("gpt-6.2-sol", "gpt-6-luna"):
         _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
@@ -2221,3 +2286,136 @@ def test_local_flash_la_conversacion_no_cambia_de_destino(router_mod, monkeypatc
         asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash"))
         vistos.append(data["model"])
     assert vistos == ["gpt-6.2-sol", "gpt-6.2-sol"]
+
+
+def test_local_flash_el_destino_caduca_a_los_60_min_del_primero(router_mod, monkeypatch):
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._flash_pins.clear()
+
+    def pide(modelo):
+        _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
+                              local_flash_modelo=modelo))
+        data = _data(metadata={"user_api_key_alias": "orca"})
+        asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash"))
+        return data["model"]
+
+    assert router_mod.FLASH_PIN_TTL_SECONDS == 3600
+    assert pide("gpt-6.2-sol") == "gpt-6.2-sol"
+    (clave, (destino, caduca)), = router_mod._flash_pins.items()
+    assert pide("gpt-6-luna") == "gpt-6.2-sol"
+    assert router_mod._flash_pins[clave] == (destino, caduca)  # sin renovar
+    router_mod._flash_pins[clave] = (destino, 0)  # pasaron los 60 min
+    assert pide("gpt-6-luna") == "gpt-6-luna"
+
+
+def test_local_flash_a_claude_solo_para_claude_code(router_mod):
+    router_mod._flash_pins.clear()
+    _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", claude_accounts={"orca": [{"id": "a"}]},
+                          local_flash_respaldo="claude", local_flash_modelo="claude-sonnet-5-6"))
+    data = _data(metadata={"user_api_key_alias": "orca"},
+                 proxy_server_request={"headers": {"user-agent": "codex_cli_rs/1.0"}})
+    assert asyncio.run(router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash")) is True
+    assert data["model"] == OVERFLOW
+
+
+class _ValkeyFalso:
+    """Valkey mínimo para el pin de local-flash: GET/SET(nx, ex|px)/PTTL/DEL en memoria."""
+
+    def __init__(self):
+        self.datos = {}
+        self.ttl = {}
+
+    async def get(self, k):
+        return self.datos.get(k)
+
+    async def set(self, k, v, nx=False, ex=None, px=None):
+        if nx and k in self.datos:
+            return False
+        self.datos[k] = v
+        if px is not None:
+            self.ttl[k] = px
+        elif ex is not None:
+            self.ttl[k] = ex * 1000
+        return True
+
+    async def pttl(self, k):
+        return self.ttl.get(k, -2)
+
+    async def delete(self, *ks):
+        for k in ks:
+            self.datos.pop(k, None)
+
+
+def test_local_flash_guarda_la_ficha_del_pin_y_no_lo_resucita_al_cancelarlo(router_mod, monkeypatch):
+    """DGX-2678: la ficha (session-router:flashdest2meta:<hash>) lleva sesión, key, origen y destino; y
+    tras borrar el pin en Valkey (Cancelar fallback) ninguna réplica lo resucita desde su memoria local."""
+    monkeypatch.setenv("LITELLM_CHATGPT_ALLOWED_KEYS", "orca")
+    router_mod._flash_pins.clear()
+    valkey = _ValkeyFalso()
+
+    async def redis():
+        return valkey
+
+    monkeypatch.setattr(router_mod, "_redis", redis)
+
+    async def pide(modelo):
+        _Env(router_mod, _cfg(sticky=True, default_plan="alibaba", local_flash_respaldo="chatgpt",
+                              local_flash_modelo=modelo))
+        data = _data(metadata={"user_api_key_alias": "orca"})
+        assert await router_mod.apply_session_routing(data, RESIDENT, pedido="local-flash") is True
+        await asyncio.sleep(0.02)
+        return data["model"]
+
+    assert asyncio.run(pide("gpt-6.2-sol")) == "gpt-6.2-sol"
+    (clave,) = [k for k in valkey.datos if k.startswith(router_mod.FLASH_PIN_PREFIX)]
+    ficha = json.loads(valkey.datos[router_mod.FLASH_META_PREFIX + clave[len(router_mod.FLASH_PIN_PREFIX):]])
+    assert ficha["sid"] == SID and ficha["key_alias"] == "orca" and ficha["origen"] == "local-flash"
+    assert ficha["destino"] == "gpt-6.2-sol" == valkey.datos[clave]
+    assert ficha["id"] and ficha["razon"] == "default_alibaba" and isinstance(ficha["ts"], (int, float))
+    assert router_mod._flash_pins  # el pod que lo creó lo tiene en memoria
+    # Cancelar fallback = borrar las dos claves en Valkey. La memoria local NO lo resucita.
+    asyncio.run(valkey.delete(clave, router_mod.FLASH_META_PREFIX + clave[len(router_mod.FLASH_PIN_PREFIX):]))
+    assert asyncio.run(router_mod._flash_pin(clave)) is None
+    # La petición siguiente re-decide con el panel de ahora, sin heredar el pin viejo.
+    assert asyncio.run(pide("gpt-6-luna")) == "gpt-6-luna"
+
+
+def test_el_hook_pasa_la_sesion_al_tracker(strip_src):
+    tree = ast.parse(strip_src)
+    starts = [n for n in ast.walk(tree)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == "start" and getattr(n.func.value, "id", "") == "request_tracker"]
+    assert starts and all("session_id" in {k.arg for k in c.keywords} for c in starts)
+
+
+def test_en_llm_ds_la_capacidad_suma_el_anillo_nvme(fresh_mod):
+    """INFRA-2344. Las dos líneas son las REALES del motor (29-12): block_size=128, pero el anillo guarda
+    bloques de 256 (effective_attention_block_size)."""
+    m = fresh_mod
+    gpu = ('vllm:cache_config_info{_block_size_resolved="True",_extensible_kv_cache_resolved="True",block_si'
+           'ze="128",cache_dtype="auto",cache_hit_alignment_tokens="None",effective_attention_block_size="25'
+           '6",enable_extensible_kv_cache="False",enable_mamba_shared_prefix_checkpoint="False",enable_prefi'
+           'x_caching="True",engine="0",gpu_memory_utilization="0.82",hash_block_size="None",is_attention_fr'
+           'ee="False",kv_cache_dtype_skip_layers="[]",kv_cache_layout="None",kv_cache_max_concurrency="3.39'
+           '00558943568377",kv_cache_memory_bytes="4026531840",kv_cache_size_tokens="3554731",kv_offloading_'
+           'backend="native",kv_offloading_size="None",kv_sharing_fast_prefill="False",mamba_block_size="Non'
+           'e",mamba_cache_dtype="auto",mamba_page_size_padded="None",mamba_ssm_cache_dtype="auto",num_cpu_b'
+           'locks="None",num_gpu_blocks="17672",num_gpu_blocks_override="None",prefix_cache_retention_interv'
+           'al="512",prefix_caching_hash_algo="sha256",prefix_match_unit="None",replayssm_buffer_len="16",sk'
+           'ip_page_size_padded="None",sliding_window="128",swa_block_size="None",swa_bounded_replay="True",'
+           'use_kda_recoverssm="False",use_replayssm="False",user_specified_block_size="True"} 1.0')
+    nvme = ('vllm:kv_offload_config_info{engine="0",model_name="deepseek-v4.1-flash",'
+            'nvme_capacity_bytes="68719476736",nvme_num_slots="299593",'
+            'nvme_ring_dir="/cache/runtime/ds41_kv_nvme"} 1.0')
+    texto = gpu + "\n" + nvme
+    m.use_valve_profile({"effective_mode": "creative"})
+    assert m._parse_cache_capacity(texto) == 3554731          # fuera de llm-ds: solo GPU
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert m._parse_cache_capacity(gpu) == 3554731            # sin la métrica: como antes
+    assert m._parse_cache_capacity(nvme) is None              # sin GPU la válvula sigue apagada
+    capacidad = m._parse_cache_capacity(texto)
+    assert capacidad == 80250539
+    m._kv_capacity["tokens"] = capacidad
+    m._kv_sessions.update(total=3080000, n=20, read_at=time.monotonic())
+    assert round(m._kv_budget_state(m.DEFAULT_CONFIG, 1, False)[0]) == 68212958
+    assert m._kv_blocks(m.DEFAULT_CONFIG, 150000, False) is False

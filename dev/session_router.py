@@ -64,14 +64,16 @@
 #      num_gpu_blocks × block_size sobreestima ~14 %, el estado Mamba come
 #      cache —, en el MISMO sondeo de /metrics que ya lee
 #      la cola; último-bueno, nunca un número fijo — al cambiar el residente
-#      cambia la cache). Sin capacidad conocida o sin lectura fresca del HASH
+#      cambia la cache). En llm-ds suma el anillo NVMe (INFRA-2344).
+#      Sin capacidad conocida o sin lectura fresca del HASH
 #      la válvula está APAGADA (fail-open = comportamiento actual). Una sesión
 #      YA ligada a local NUNCA la expulsa esta válvula: desalojar un prefijo
 #      caliente paga el re-prefrío de quien se va y el de quien vuelve. Las
 #      sesiones BOT (clase company o key alias en bot_keys: hermes-batch,
 #      aurora-rca) solo se admiten bajo el umbral más bajo bot_budget_pct:
 #      el interactivo (claude-cli, opencode, open-webui) va primero.
-#   4c. RETORNO desde Alibaba (27-09-2026): una sesión ligada a Alibaba vuelve
+#   4c. INFRA-2386: local-flash automático vuelve en la primera plaza utilizable,
+#      incluso durante la espera de la misma petición. Para el resto (27-09-2026), vuelve
 #      al residente SOLO si (a) su prompt actual es pequeño (<=
 #      return_max_tokens, o sea compactó) y cabe en el presupuesto, o (c)
 #      nació en Alibaba hace >= alibaba_return_after_s y cabe. El TTL sticky
@@ -103,7 +105,6 @@
 # INFRA-2214). Valkey caído => LiteLLM sigue EXACTAMENTE como hoy.
 import asyncio
 import gc
-import copy
 import hashlib
 import json
 import logging
@@ -182,20 +183,19 @@ ROUTED_MODELS = frozenset(RESIDENT_TWINS) | {
     "deepseek-v41-flash-exl3-uncensored",
 } | {OVERFLOW_MODEL}
 
-# INFRA-2074 (25-12-2026, Dani: «se usa local y de fallback claude, codex o alibaba»): «local primero». La conversación
-# nueva va al residente si hay plaza (orca_limites y `local_primero_plazas`); si no, al `sonnet` de su familia en
-# `subagentes_familias` del panel, y se queda donde empezó. La resuelve litellm_strip_params ANTES de cualquier puerta.
-# CONTRACT: dgx.litellm.local-first-alias.v1
-LOCAL_FIRST_ALIASES = {f"local-primero-{f}": f for f in ("claude", "chatgpt", "alibaba")}
-LOCAL_FIRST_KEY_PREFIX = "session-router:localprimero:"
-LOCAL_FIRST_TTL_SECONDS = 7 * 86400  # las mesas tienen chats largos
-_local_first_pins = {}
-
 # INFRA-2287 (Dani 28-12): cuando `local-flash` desborda, el panel elige a qué proveedor y modelo. Cuándo desborda no
 # cambia. Sin elección (o sin permiso para ella) se queda en el gemelo de Alibaba de siempre.
 # CONTRACT: dgx.model-routing.local-flash-destino.v1
 FLASH_FAMILIAS = ("claude", "chatgpt", "alibaba")
-FLASH_PIN_PREFIX = "session-router:flashdest:"
+# `2`: los pines de 7 días que queden en Valkey no se leen (INFRA-2345).
+FLASH_PIN_PREFIX = "session-router:flashdest2:"
+FLASH_PIN_TTL_SECONDS = 3600  # desde la primera elección; no se renueva
+_flash_pins = {}
+# DGX-2678: el pin solo guarda el destino. Al lado, ADITIVA y con el mismo TTL que el pin, va la ficha del
+# desvío (JSON: v, id, sid, key_alias, origen, razon, ts) para que «Tráfico por sesión» pueda enseñar de qué
+# sesión es, de dónde viene y cancelarlo con seguridad. Un pin sin ficha (anterior a esto) sigue valiendo.
+# CONTRACT: dgx.session-router.local-flash-pin-meta.v1
+FLASH_META_PREFIX = "session-router:flashdest2meta:"
 
 REDIS_URL = os.environ.get(
     "SESSION_ROUTER_REDIS_URL",
@@ -277,9 +277,6 @@ STICKY_TTL_ALIBABA_SECONDS = int(os.environ.get("SESSION_ROUTER_STICKY_TTL_ALIBA
 STICKY_KEY_PREFIX = "session-router:sticky:"
 DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
-# INFRA-2199 (Dani, 27-12-2026): con estas plazas locales en uso, un `local-primero-*` nuevo va al respaldo. Se cambia
-# en el panel (`local_primero_plazas`).
-DEFAULT_LOCAL_FIRST_SLOTS = 20
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
 # solo desvía si ya hay 4 esperando.
@@ -451,14 +448,15 @@ def _parse_slots(raw):
         return ()
 
 
-VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "12"))
+VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "16"))
 # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
 # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
 # es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes).
-# llm-ds (los valores de arriba, por env): el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
-# gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 8 =
-# el `--max-num-seqs` del motor (DGX-2293, 16-12: 12; el proxy deja pasar 4 x 4 pods = 16): la válvula desborda
-# antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
+# llm-ds (los valores de arriba, por env): el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor
+# spark-ds41f publica los mismos gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens`
+# en cache_config_info. Tope 16 = el `--max-num-seqs` del motor (INFRA-2294; el proxy deja pasar 8 x 2 copias de
+# casa = 16): la válvula desborda antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de
+# su modelo (RESIDENT_TWINS).
 VALVE_PROFILES = {
     "llm-ds": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
@@ -642,8 +640,6 @@ DEFAULT_CONFIG = {
     "orca_limites": _sanitize_orca_limites(None),
     "priority_by_alias": {},
     "subagentes_familias": {},
-    "modos_local_primero": {},
-    "local_primero_plazas": DEFAULT_LOCAL_FIRST_SLOTS,
     "local_flash_respaldo": None,
     "local_flash_modelo": None,
 }
@@ -1007,7 +1003,6 @@ def _sanitize(raw):
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
-        ("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS, 1, LOCAL_SLOTS_CAP),
         ("kv_budget_pct", DEFAULT_KV_BUDGET_PCT, 1, 100),
         ("bot_budget_pct", DEFAULT_BOT_BUDGET_PCT, 1, 100),
         ("session_idle_s", DEFAULT_SESSION_IDLE_S, 30, 86400),
@@ -1037,10 +1032,6 @@ def _sanitize(raw):
     config["orca_limites"] = _sanitize_orca_limites(raw.get("orca_limites"))
     config["priority_by_alias"] = _sanitize_priority(raw.get("priority_by_alias"))
     familias = raw.get("subagentes_familias") if isinstance(raw.get("subagentes_familias"), dict) else {}
-    config["modos_local_primero"] = {  # C8: el modo de cada cliente, solo si es «local primero»
-        familia: raw[campo]["modo"] for familia, campo in (("claude", "agentes_modelos"), ("chatgpt", "agentes_codex"))
-        if isinstance(raw.get(campo), dict) and str(raw[campo].get("modo")) in LOCAL_FIRST_ALIASES
-    }
     config["subagentes_familias"] = {  # de la tabla del panel solo se usa el `sonnet` de cada familia
         k: v["sonnet"].strip() for k, v in familias.items()
         if isinstance(v, dict) and isinstance(v.get("sonnet"), str) and v["sonnet"].strip()
@@ -1297,7 +1288,24 @@ def _parse_cache_capacity(text):
                 continue
         if tokens > 0 and (best is None or tokens > best):
             best = tokens
-    return best
+    if best is None or _valve_profile["name"] != "llm-ds":
+        return best
+    return best + _nvme_ring_tokens(text)
+
+
+def _nvme_ring_tokens(text):
+    """Tokens que caben además en el anillo NVMe del DeepSeek (INFRA-2344): nvme_num_slots de
+    vllm:kv_offload_config_info × effective_attention_block_size de vllm:cache_config_info (256; block_size es
+    128 en este híbrido y contaría la mitad). Cada rango guarda su trozo de los
+    mismos bloques, así que no se multiplica por rangos. Sin alguna de las dos etiquetas, 0."""
+    slots = re.search(r'^vllm:kv_offload_config_info\{.*\bnvme_num_slots="(\d+)"', text or "", re.M)
+    size = re.search(r'^vllm:cache_config_info\{.*\beffective_attention_block_size="(\d+)"', text or "", re.M)
+    return int(slots.group(1)) * int(size.group(1)) if slots and size else 0
+
+
+# INFRA-2386: el mismo lector de métricas despierta las esperas del pod,
+# incluso si la petición que acabó no contaba para ningún tope de Orca.
+esperas_flash = set()
 
 
 def _note_vllm_sample(waiting, running, now=None):
@@ -1311,6 +1319,8 @@ def _note_vllm_sample(waiting, running, now=None):
             _vllm_queue["since"] = now
     else:
         _vllm_queue["since"] = None
+        for evento in esperas_flash:
+            evento.set()
 
 
 async def _poll_vllm_once(client):
@@ -1320,13 +1330,19 @@ async def _poll_vllm_once(client):
     pool, no sobre un motor. Un URL que falla se salta y no invalida a los
     demás (fail-open como con uno solo). Si no contesta NINGUNO no se anota
     nada: último-bueno, la válvula sigue decidiendo con lo que ya sabía."""
+    perfil = _valve_profile["name"]
     waiting = running = capacity = None
+    completo = True
     for url in VLLM_METRICS_URLS:
         try:
             response = await client.get(url)
             response.raise_for_status()
+            if perfil != _valve_profile["name"]:
+                return  # no publicar la muestra del perfil anterior tras un cambio
             _vllm_up[url] = time.monotonic()
             w, r = _parse_vllm_gauges(response.text)
+            if w is None or r is None:
+                completo = False
             if w is not None:
                 waiting = (waiting or 0.0) + w
                 running = (running or 0.0) + (r or 0.0)
@@ -1340,8 +1356,10 @@ async def _poll_vllm_once(client):
             _warn_throttled(f"vllm_poll:{url}",
                             f"sondeo de la cola de vLLM falló en {url} ({exc.__class__.__name__}); "
                             "se suma sin ese backend")
+    if perfil != _valve_profile["name"]:
+        return
     if waiting is not None:
-        _note_vllm_sample(waiting, running)
+        _note_vllm_sample(waiting, running if completo else None)
     if capacity:
         _kv_capacity["tokens"] = capacity
         _kv_capacity["read_at"] = time.monotonic()
@@ -1629,7 +1647,7 @@ def _pool_slots(now=None):
     return sum(vivos) if vivos else None
 
 
-async def _inflight_resident(tracker):
+async def _inflight_resident(tracker, vistos=None):
     """Peticiones en vuelo al residente (mandato 1): este pod por el tracker
     in-process (exacto) + las OTRAS réplicas por la última lectura del sondeo del
     sidecar :4001 (agregado menos /local, ver _poll_sidecar_forever), deduplicando
@@ -1655,9 +1673,13 @@ async def _inflight_resident(tracker):
         for row in rows:
             if row.get("model") in RESIDENT_FAMILY and row.get("request_id") not in local_ids:
                 remote_n += 1
+                if row.get("request_id"):
+                    local_ids.add(row["request_id"])
     # Sin lectura fresca (sidecar mudo, par caído, recién arrancado): solo lo local,
     # que subestima => admite de más en local, la dirección fail-open. El semaphore
     # 8 por pod sigue topando.
+    if vistos is not None:
+        vistos.update(local_ids)
     return local_n + remote_n
 
 
@@ -1713,9 +1735,7 @@ def _kv_budget_state(config, est, is_bot):
 
 
 def _kv_blocks(config, est, is_bot):
-    """True => una sesión NUEVA no cabe en el residente: nace en Alibaba
-    (precedencia 4b). Nunca expulsa una sesión ya ligada a local: eso es
-    decisión del llamador (solo llama con fresh)."""
+    """No cabe un prefijo nuevo o de retorno; nunca expulsa a una sesión local."""
     state = _kv_budget_state(config, est, is_bot)
     if state is None:
         return False
@@ -1748,6 +1768,21 @@ def _resident_slots(config):
     """Plazas del residente: el techo del panel o la suma de los servidores vivos, el menor."""
     pool = _pool_slots()
     return config["local_slots"] if pool is None else min(config["local_slots"], pool)
+
+
+async def plazas_flash(config, info, tracker):
+    """Huecos REALES (no de cola) y reservas ya observadas, para el Lua de Orca."""
+    vistos = set()
+    inflight = await _inflight_resident(tracker, vistos)
+    q = _vllm_queue
+    if (info["model"] not in RESIDENT_FAMILY or inflight is None or q["waiting"] != 0
+            or q["running"] is None or q["read_at"] is None
+            or time.monotonic() - q["read_at"] > VLLM_STALE_SECONDS
+            or _pool_slots() is None or config["default_plan"] != "local"
+            or config["session_plans"].get(info["sid"]) in PLANES
+            or _kv_blocks(config, info["est"], _is_bot_session(config, info["class"], info["alias"]))):
+        return 0, ()
+    return max(0, _resident_slots(config) - max(inflight, int(q["running"]))), vistos
 
 
 async def _hay_plaza(config, tracker):
@@ -3040,9 +3075,57 @@ async def codex_account_filter(model, deployments, request_kwargs):
     return chosen
 
 
+# Orca solo retoma solo un chat cortado por limite de uso si el 429 dice cuando se libera.
+# Cuando una key se queda sin ninguna cuenta se apunta aqui la primera hora a la que
+# alguna vuelve a tener hueco; la lee el hook de fallo (`usage_limit_reset`).
+SIN_CUPO_TTL_SECONDS = 30
+_sin_cupo = {}
+
+
+def _claude_libre_en(reading, entry, now, model):
+    """(epoch, minutos de ventana) en que la cuenta deja de estar bloqueada, o None si
+    no se sabe. Manda el bloqueo que mas tarde acaba."""
+    reading = reading or {}
+    hasta = []
+    until = reading.get("cooldown_until")
+    if isinstance(until, (int, float)) and until > now:
+        hasta.append((until, 300))
+    ventanas = [("five_hour", "salto_5h", 300), ("seven_day", "salto_7d", 10080)]
+    if "fable" in str(model or "").lower():
+        ventanas.append(("seven_day_fable", "salto_fable", 10080))
+    for w, k, minutos in ventanas:
+        win = reading.get(w) or {}
+        r = win.get("resets_at")
+        if isinstance(r, (int, float)) and r > now and float(win.get("utilization") or 0) >= entry[k] / 100:
+            hasta.append((r, minutos))
+    if reading.get("status") == "rejected" or reading.get("overage_in_use"):
+        reset = reading.get("reset")
+        if not isinstance(reset, (int, float)):
+            reset = float(reading.get("observed_at") or 0) + 600
+        if reset > now:
+            semanal = str(reading.get("representative_claim") or "").startswith("seven_day")
+            hasta.append((reset, 10080 if semanal else 300))
+    return max(hasta) if hasta else None
+
+
+def usage_limit_reset(request_data):
+    """(epoch, minutos de ventana) si la ultima seleccion de cuenta de esta peticion no
+    encontro ninguna libre; None en cualquier otro caso."""
+    model = str(request_data.get("model") or "")
+    if model.startswith("gpt-"):
+        prefix, alias = "codex_account_pin:v1", _key_alias(request_data) or "default"
+    else:
+        prefix, alias = CLAUDE_ACCOUNT_PIN_PREFIX, _claude_policy_alias(request_data)
+    found = _sin_cupo.get((prefix, alias, _affinity_session_id(request_data)))
+    if not found or time.monotonic() - found[0] > SIN_CUPO_TTL_SECONDS or found[1] <= time.time():
+        return None
+    return found[1], found[2]
+
+
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
     sid = _affinity_session_id(request_kwargs)
     key = f"{prefix}:{alias}:{sid}" if sid else None
+    _sin_cupo.pop((prefix, alias, sid), None)
     pinned = None
     if key and client is not None:
         try:
@@ -3061,6 +3144,11 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
         stats["empty"] += 1
         _warn_throttled(f"{prefix}-sin-cupo:{alias}",
                         f"{prefix}: todas las cuentas de {alias!r} han pasado su salto")
+        libres_en = [f for e in order if (f := _claude_libre_en(readings.get(e["id"]), e, now, model))]
+        if libres_en:
+            if len(_sin_cupo) >= 1000:
+                _sin_cupo.clear()
+            _sin_cupo[(prefix, alias, sid)] = (time.monotonic(), *min(libres_en))
         return []
     if pinned is not None:
         stats["moves"] += 1
@@ -3434,180 +3522,65 @@ async def apply_company_policy(data, requested_model):
         return False, None
 
 
-def _local_first_key(data, alias):
-    """Identidad de la conversación: id de sesión y primer turno de usuario. El id solo no vale: un subagente puede
-    compartirlo con su padre, pero no su primer mensaje. El system queda fuera porque puede cambiar a media charla."""
-    items = data.get("messages") or data.get("input")
-    primero = [items] if isinstance(items, str) else []
-    for item in items if isinstance(items, list) else []:
-        role = item.get("role") if isinstance(item, dict) else None
-        if role == "user":
-            turno = _sin_cache_control(item.get("content"))
-            # La misma frase como cadena o como bloque de texto es el mismo turno.
-            primero.append([{"type": "text", "text": turno}] if isinstance(turno, str) else turno)
-        elif role not in ("system", "developer") and primero:
-            break
-    partes = [alias, str(_key_alias(data)), str(_session_id(data)),
-              json.dumps(primero, ensure_ascii=False, sort_keys=True, default=str)[:AFFINITY_CHARS]]
-    return LOCAL_FIRST_KEY_PREFIX + hashlib.sha1("\x1f".join(partes).encode("utf-8", "replace")).hexdigest()[:24]
-
-
-def _es_peticion_secundaria(data):
-    """¿Subagente, workflow o petición auxiliar? Claude Code lo dice en x-claude-code-agent-id / -request-class y
-    Codex en x-openai-subagent (su compactación sigue siendo la conversación principal)."""
-    cabeceras = {}
-    for fuente in (data.get("proxy_server_request"), data, data.get("metadata"), data.get("litellm_metadata")):
-        valor = fuente.get("headers") if isinstance(fuente, dict) else None
-        if isinstance(valor, dict):
-            cabeceras.update({str(k).lower(): v for k, v in valor.items()})
-    return bool(
-        cabeceras.get("x-claude-code-agent-id")
-        or cabeceras.get("x-claude-code-request-class") in ("subagent", "workflow", "auxiliary")
-        or cabeceras.get("x-openai-subagent") not in (None, "", "compact"))
-
-
-def _con_historia(data):
-    """¿La petición trae ya turnos del modelo? (messages de Claude Code, input de Codex)."""
-    items = data.get("messages") or data.get("input")
-    return any(
-        isinstance(i, dict) and (i.get("role") == "assistant" or i.get("type") in ("reasoning", "function_call",
-                                                                                   "custom_tool_call"))
-        for i in (items if isinstance(items, list) else []))
-
-
-async def local_first_mesa(data, pedido):
-    """INFRA-2074 C8: (alias, clave) si la conversación principal de una mesa de Orca, que pide el `sonnet` de Claude o
-    de ChatGPT, entra en «local primero»; None = sigue con lo que pidió. La clave es la sesión (sobrevive a la
-    compactación) y lo decidido al verla por primera vez no cambia: una conversación ya abierta conserva su modelo."""
-    sid = _session_id(data)
-    if not sid or _es_peticion_secundaria(data):
-        return None
-    config = await _config()
-    partes = "\x1f".join(("mesa", pedido, str(_key_alias(data)), sid))
-    clave = LOCAL_FIRST_KEY_PREFIX + hashlib.sha1(partes.encode("utf-8", "replace")).hexdigest()[:24]
-    pin = await _local_first_pin(clave)
-    familia = next((f for f in ("claude", "chatgpt")
-                    if config.get("subagentes_familias", {}).get(f) == pedido), None)
-    if pin and pin != "no":  # el pin manda el destino; el alias dice si cabe el rescate a Claude (INFRA-2286)
-        return config.get("modos_local_primero", {}).get(familia) or f"local-primero-{familia or 'claude'}", clave
-    alias = config.get("modos_local_primero", {}).get(familia)
-    if not pin and alias and not _con_historia(data):
-        return alias, clave
-    if pin or familia:
-        _local_first_guardar(clave, "no")
-    return None
-
-
-async def _local_first_pin(clave):
+async def _flash_pin(clave):
+    """El pin vigente o None. Si Valkey CONTESTA None (caducado o cancelado desde el panel, DGX-2678) ese
+    None manda: no se resucita desde la memoria del pod, o la réplica que lo creó seguiría desviando la
+    sesión después de «Cancelar fallback». La memoria local solo tapa que Valkey no conteste."""
     try:
         client = await _redis()
         if client is not None:
-            pin = await _pin_get(client, clave)
-            if pin:
-                return pin
+            return await _pin_get(client, clave) or None
     except Exception as exc:
-        _warn_throttled("local_first_get", f"local-primero: lectura del pin falló ({exc.__class__.__name__})")
-    return _local_pin(clave, _local_first_pins)
+        _warn_throttled("flash_pin_get", f"local-flash: lectura del pin falló ({exc.__class__.__name__})")
+    return _local_pin(clave, _flash_pins)
 
 
-def _local_first_guardar(clave, destino):
-    _remember_pin(clave, destino, _local_first_pins, LOCAL_FIRST_TTL_SECONDS)
+def _flash_guardar(clave, destino, meta):
+    _remember_pin(clave, destino, _flash_pins, FLASH_PIN_TTL_SECONDS)
 
     async def escribir():
         try:
             client = await _redis()
-            if client is not None:
-                await client.set(clave, destino, ex=LOCAL_FIRST_TTL_SECONDS)
+            if client is None:
+                return
+            ganado = await client.set(clave, destino, ex=FLASH_PIN_TTL_SECONDS, nx=True)
+            # La ficha acompaña al pin que de verdad quedó guardado (si otra réplica ganó el SET NX, el suyo).
+            real = destino if ganado else await client.get(clave)
+            if not real:
+                return
+            datos = dict(meta)
+            datos["destino"] = real
+            crudo = json.dumps(datos, ensure_ascii=False, separators=(",", ":"))
+            mclave = FLASH_META_PREFIX + clave[len(FLASH_PIN_PREFIX):]
+            pttl = await client.pttl(clave)
+            if isinstance(pttl, int) and pttl > 0:
+                await client.set(mclave, crudo, px=pttl, nx=True)
+            else:
+                await client.set(mclave, crudo, ex=FLASH_PIN_TTL_SECONDS, nx=True)
         except Exception as exc:
-            _warn_throttled("local_first_set", f"local-primero: escritura del pin falló ({exc.__class__.__name__})")
+            _warn_throttled("flash_pin_set", f"local-flash: escritura del pin falló ({exc.__class__.__name__})")
 
     _schedule(escribir())
 
 
-LOCAL_FIRST_RESCATE_ALIAS = "local-primero-claude"
-# Lo que el hook ajusta para el modelo local y el rescate debe mandar a Claude como lo pidió el cliente.
-LOCAL_FIRST_RESCATE_CAMPOS = (
-    "messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "min_p", "presence_penalty",
-    "frequency_penalty", "repetition_penalty", "max_tokens", "thinking", "reasoning_effort", "extra_body",
-    "chat_template_kwargs", "stream_options")
-
-
-async def local_first_rescate(data):
-    """INFRA-2286: el fallback a Claude de una petición que va al residente, con la petición aún sin ajustar al local;
-    None si este llamante no puede usar Claude."""
-    config = await _config()
-    modelo = config.get("subagentes_familias", {}).get("claude")
-    if not modelo or not _claude_plan_allowed(config, data):
-        return None
-    rescate = {k: copy.deepcopy(data[k]) for k in LOCAL_FIRST_RESCATE_CAMPOS if k in data}
-    _strip_claude_bad_keys(rescate.get("messages"))
-    rescate.update(model=modelo, turn_off_message_logging=True)
-    # El rescate pasa por el claude_gate de la compañía como cualquier `claude-*` que pida.
-    if _claude_class(data) == COMPANY_CLASS and (
-            _company_claude(config, rescate, modelo) is not None
-            or not rescate["model"].startswith(CLAUDE_PREFIX)):
-        return None
-    return rescate
-
-
-def local_first_abrir(data, rescate):
-    """Cambia el sello de la petición local por su único salto: Claude, si el residente da error o no responde. El
-    Router funde `rescate` sobre la petición; a None lo que solo valía para el residente."""
-    sync_claude_accounts()
-    for campo in LOCAL_FIRST_RESCATE_CAMPOS:
-        if campo in data:
-            rescate.setdefault(campo, None)
-    data.pop("disable_fallbacks", None)
-    data["fallbacks"] = [rescate]
-
-
-async def local_first(data, alias, local_ready, intentar, clave=None):
-    """Adónde va un alias `local-primero-*`: None = residente local; si no, el modelo de respaldo. `intentar` coge la
-    plaza local sin esperar turno, con el umbral que recibe (None = cogida; un dict = lo que la frena)."""
-    config = await _config()
-    familia = LOCAL_FIRST_ALIASES[alias]
-    respaldo = config.get("subagentes_familias", {}).get(familia)
-    sin_respaldo = None
-    if not respaldo:
-        sin_respaldo = "sin_tabla_de_familias"
-    elif familia == "claude" and not _claude_plan_allowed(config, data):
-        sin_respaldo = "sin_cuentas_claude"
-    elif (familia == "alibaba" and _claude_class(data) == COMPANY_CLASS
-          and (config.get("company") or {}).get("alibaba", True) is False):
-        sin_respaldo = "alibaba_apagado"
-    key = clave or _local_first_key(data, alias)
-    pin = await _local_first_pin(key)
-    # El pin guarda "local" o el modelo de respaldo y manda sobre todo lo demás: una conversación empezada no se mueve
-    # aunque este pod aún no tenga la tabla del panel o su respaldo haya dejado de estar disponible.
-    if pin:
-        destino, motivo = pin, "conversacion_empezada"
-    elif sin_respaldo:
-        destino, motivo = "local", sin_respaldo
-    elif not local_ready:
-        destino, motivo = respaldo, "residente_no_ready"
-    else:
-        freno = await intentar(config.get("local_primero_plazas", DEFAULT_LOCAL_FIRST_SLOTS))
-        destino, motivo = (respaldo, "lleno_" + freno["tope"]) if freno else ("local", "hay_plaza")
-    _local_first_guardar(key, destino)
-    log.warning("session_router: local-primero %s conv=%s sid=%s -> %s (razon=%s)", alias, key[-24:],
-                _session_id(data) or "-", destino, motivo)
-    return None if destino == "local" else destino
-
-
 async def _local_flash_destino(data, sid):
     """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
-    La conversación se queda en su primer destino aunque el panel cambie: el historial no salta de proveedor."""
+    La conversación se queda en su primer destino 60 min aunque el panel cambie; luego vuelve a decidir el panel."""
     clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
     config = await _config()
-    destino = await _local_first_pin(clave) if sid else None
-    if not destino:
+    destino = await _flash_pin(clave) if sid else None
+    nuevo = not destino
+    if nuevo:
         familia = config.get("local_flash_respaldo") or "alibaba"
         modelo = config.get("local_flash_modelo")
         if not modelo and familia != "alibaba":
             modelo = config.get("subagentes_familias", {}).get(familia)
         destino = modelo or data["model"]
     if destino.startswith(CLAUDE_PREFIX):
-        if _claude_plan_allowed(config, data):
+        # Las cuentas de Claude solo contestan a Claude Code; a otro cliente le darían 429 (qa, INFRA-2287).
+        headers = (data.get("proxy_server_request") or {}).get("headers") or {}
+        agente = next((str(v) for k, v in headers.items() if k.lower() == "user-agent"), "")
+        if agente.startswith("claude-cli/") and _claude_plan_allowed(config, data):
             _rewrite_to_claude(data, sid, "local_flash_panel", destino)
     elif destino.startswith("gpt-"):
         permitidas = os.environ.get("LITELLM_CHATGPT_ALLOWED_KEYS", "").split(",")
@@ -3615,8 +3588,31 @@ async def _local_flash_destino(data, sid):
             data["model"] = data["metadata"]["_router_resolved_model"] = destino
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
+    if not sid:
+        return None, None, None
+    pin_nuevo = None
+    if nuevo:
+        meta = {
+            "v": 1,
+            "id": uuid.uuid4().hex[:16],
+            "sid": sid,
+            "key_alias": _key_alias(data),
+            "origen": "local-flash",
+            "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
+            "ts": round(time.time(), 3),
+        }
+        pin_nuevo = (clave, data["model"], meta)
+    # clave y destino tambien cuando el pin YA existia: la espera de plaza comprueba
+    # con ellos que el operador no lo cancelo (DGX-2678).
+    return pin_nuevo, clave, destino
+
+
+async def confirmar_respaldo(sid, pin):
     if sid:
-        _local_first_guardar(clave, data["model"])
+        await _sticky_set(sid, "alibaba")
+        _albind_touch(sid)
+    if pin:
+        _flash_guardar(*pin)
 
 
 # CONTRACT: dgx.session-router.local-flash-salto-log.v1
@@ -3629,7 +3625,8 @@ def _log_salto(data, origen, sid):
                 data["metadata"].get("_session_routing_reason"))
 
 
-async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None, origen="fuera"):
+async def apply_session_routing(data, requested_model, tracker=None, resident_ready=True, pedido=None,
+                                origen="fuera", admitir=None, solo_local=False):
     """Punto de entrada único (lo llama litellm_strip_params.async_pre_call_hook
     tras la red final de visión y antes del sampling por familia).
 
@@ -3647,16 +3644,56 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         "class": None, "exempt": None, "est": None, "kv": None,
         "decision": "fail-open", "active": False,
     }
+    # _rewrite solo cambia la raíz y metadata. El candidato no toca los mensajes,
+    # el muestreo ni las cabeceras del original si termina ganando el residente.
+    competir = pedido == "local-flash" and admitir is not None and info["model"] in RESIDENT_TWINS
+    candidato = dict(data) if competir else data
+    if competir and isinstance(data.get("metadata"), dict):
+        candidato["metadata"] = dict(data["metadata"])
+    info["competir"] = competir
+    info["solo_local"] = solo_local
     try:
-        rewrote = await _apply(data, requested_model, tracker, bool(resident_ready), info)
+        rewrote = await _apply(candidato, requested_model, tracker, bool(resident_ready), info)
     except Exception as exc:
         log.warning("session_router: fallo inesperado (%s); fail-open", exc)
         return False
     if rewrote and pedido == "local-flash":
-        try:
-            await _local_flash_destino(data, info["sid"])
-        except Exception as exc:
-            log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, data.get("model"))
+        if solo_local and not info.get("automatico"):
+            return False  # cambió el plan: el hook rechaza la reentrada sin reserva
+        pin = None
+        pin_clave = pin_destino = None
+        if not solo_local:
+            try:
+                pin, pin_clave, pin_destino = await _local_flash_destino(candidato, info["sid"])
+            except Exception as exc:
+                log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
+        if info.get("automatico"):
+            # Espera de plaza de un pin ya guardado: la admision comprueba que sigue
+            # vigente para soltarla si el operador pulsa Cancelar fallback (DGX-2678).
+            if pin_clave and pin_destino and not pin and candidato.get("model") == pin_destino:
+                info["flash_pin"] = (pin_clave, pin_destino)
+            # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
+            local = await admitir(candidato, info)
+            sid = info["sid"]
+            if local:
+                if sid and info["sticky"]:
+                    await _sticky_set(sid, "local")
+                    _albind_clear(sid)
+                    if info["est"] is not None:
+                        _sessions_write(sid, info["est"])
+                log.warning("session_router: retorno_local_plaza modelo=%s motivo=%s", info["model"], info["decision"])
+                return False
+            # No sellar afinidad remota si el selector devuelve cero deployments.
+            # Un SET en segundo plano de ese intento podría pisar el retorno.
+            if "turno" in info:
+                info["turno"]["pendiente"] = (sid if info["sticky"] else None, pin)
+            else:
+                await confirmar_respaldo(sid if info["sticky"] else None, pin)
+        elif pin:
+            _flash_guardar(*pin)
+        if candidato is not data:
+            data.clear()
+            data.update(candidato)
         _log_salto(data, origen, info["sid"])
     # Una línea por petición cuando el routing de sesión está en juego
     # (defecto 2 del QA live: default_plan=alibaba no reescribía y NO dejaba
@@ -3786,6 +3823,13 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             else "plan_explicito_alibaba_modelo_no_residente")
         return False
 
+    # Las órdenes del operador y las rutas selladas nunca compiten. Tras un
+    # 429 de selección, tampoco repetir la válvula ni volver a probar la nube.
+    automatico = info["competir"] and config["default_plan"] == "local"
+    info.update(automatico=automatico, sticky=config["sticky"], alias=key_alias)
+    if automatico and info["solo_local"]:
+        info["decision"] = "sin_destinos"
+        return True
     if not config["sticky"] and not config["instant_reject"] and not company_overflow:
         info["decision"] = "flags_apagados"
         return False
@@ -3802,7 +3846,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
     # Exento (26-09-2026): un binding a Alibaba que NO viene de una orden del
     # operador (default_plan=alibaba) se suelta al residente si está Ready. Sin
     # esto la exención no liberaría a las sesiones ya capturadas por la válvula.
-    if (exempt and not fresh and plan == "alibaba" and resident_ready
+    if (not automatico and exempt and not fresh and plan == "alibaba" and resident_ready
             and config["default_plan"] != "alibaba"):
         # (el binding a local lo escribe el final del camino local, abajo)
         log.warning("session_router: sesion exenta sid=%s class=%s soltada de alibaba -> residente",
@@ -3821,6 +3865,10 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         return True
 
     if plan == "alibaba":
+        if automatico:
+            info["decision"] = "sticky_alibaba"
+            _rewrite(data, sid, "sticky_alibaba")
+            return True
         if not _overflow_ok_info(info):
             # Alibaba en cooldown o desconocido: degradar. Si el binding era
             # sticky y el residente admite, se re-vincula (hueco).
@@ -3870,7 +3918,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         # Alibaba solo si está utilizable; si no, degrada (la admisión de
         # strip_params decidirá con su propio criterio).
         if _overflow_ok_info(info):
-            if config["sticky"] and sid:
+            if not automatico and config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
             if model in RESIDENT_TWINS:
@@ -3920,7 +3968,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         lleno = inflight is not None and inflight >= slots + queue_slots
         cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
         if (lleno or cola) and _overflow_ok_info(info):
-            if config["sticky"] and sid:
+            if not automatico and config["sticky"] and sid:
                 await _sticky_set(sid, "alibaba")
                 _albind_touch(sid)
             razon = "company_overflow" if company else "instant_reject"
@@ -3949,8 +3997,9 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
             limit, capacity, total = state
             info["kv"] = f"{int(total)}/{int(limit)}"
             if est + total > limit and _overflow_ok_info(info):
-                await _sticky_set(sid, "alibaba")
-                _albind_touch(sid)
+                if not automatico:
+                    await _sticky_set(sid, "alibaba")
+                    _albind_touch(sid)
                 info["decision"] = "kv_budget_alibaba"
                 _rewrite(data, sid, "kv_budget")
                 data["metadata"]["_session_routing_trigger"] = "presupuesto"

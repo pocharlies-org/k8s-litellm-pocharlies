@@ -46,9 +46,10 @@ def test_apagado_quita_solo_los_destinos_alibaba():
 def test_las_aristas_de_mac_casa_sobreviven_y_las_del_residente_no():
     estampado = {g: ts for edge in _sin_alibaba()(_router_fallbacks()) for g, ts in edge.items()}
 
-    for puerta in ("stt", "stt-turbo", "whisper-1", "stt-vivo", "stt-parakeet"):
+    for puerta in ("stt", "stt-turbo", "whisper-1"):
         assert estampado[puerta] == ["stt-turbo-mac"], puerta
-    assert estampado["bge-m3"] == estampado["bge-m3-embedding"] == ["bge-m3-mac"]
+    # 30-12: hs-embed-1 sin respaldo; el de mac-casa es BGE y sus vectores no son comparables.
+    assert not {"hs-embed-1", "bge-m3", "bge-m3-embedding"} & set(estampado)
     assert estampado["bge-reranker"] == estampado["bge-reranker-v2-m3"] == ["bge-reranker-mac"]
     assert "qwen38-flash-next" not in estampado
     assert "correo-clasificador" not in estampado

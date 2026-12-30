@@ -156,18 +156,13 @@ def test_proxy_fallbacks_never_leave_local_models():
     PERMITIDAS = {
         "correo-clasificador-ds": ["alibaba-ds41f1214"],
         "correo-clasificador-exl3": ["alibaba-ds41f1214"],
-        "bge-m3": ["bge-m3-mac"],
-        "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],
         "bge-reranker-v2-m3": ["bge-reranker-mac"],
-        # DGX-2023: las dos puertas STT (`stt`, `stt-vivo`) y sus alias caen al Whisper
-        # de mac-casa (hardware propio; para `stt-vivo` es un último recurso, no un
-        # gemelo). Misma clase de arista que las de INFRA-1243.
+        # `stt` y sus alias caen al Whisper de mac-casa (hardware propio). Misma clase de
+        # arista que las de INFRA-1243.
         "stt": ["stt-turbo-mac"],
         "stt-turbo": ["stt-turbo-mac"],
         "whisper-1": ["stt-turbo-mac"],
-        "stt-vivo": ["stt-turbo-mac"],
-        "stt-parakeet": ["stt-turbo-mac"],
         # INFRA-2040 (25-12-2026, Dani): ningun Qwen4 tiene arista; o contesta su motor o da error.
     }
     assert graph == PERMITIDAS, (
@@ -272,6 +267,7 @@ def test_el_puente_de_renombrado_no_apunta_a_la_nada():
     config = yaml.safe_load(cm["data"]["config.yaml"])
 
     puente = (config.get("router_settings") or {}).get("model_group_alias") or {}
+    puente = {k: v["model"] if isinstance(v, dict) else v for k, v in puente.items()}
     publicados = {m["model_name"] for m in config["model_list"]}
 
     viejos = {k for k in puente if k.startswith("alibaba-")}

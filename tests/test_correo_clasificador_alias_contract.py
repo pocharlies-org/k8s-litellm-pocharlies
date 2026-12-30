@@ -79,8 +79,8 @@ def test_timeout_corto_y_sin_reintento_del_mismo_deployment():
 
 
 def test_el_sello_censurado_no_se_pierde():
-    """Viene de la ancla. Sin `refusal:0` el residente (lambda global 1.0) contesta ABLADO."""
-    assert _alias()["litellm_params"]["extra_body"]["cache_salt"] == "refusal:0"
+    """Viene de la ancla. INFRA-2294 (28-12, Dani): el residente sella `refusal:1` explícito."""
+    assert _alias()["litellm_params"]["extra_body"]["cache_salt"] == "refusal:1"
 
 
 def test_no_aparca_nunca_y_solo_anuncia_none():

@@ -13,7 +13,7 @@
 | `plan-gateway` (Deployment propio, 2 réplicas, mismo digest que el proxy) | `k8s/manifest.yaml` (`plan-gateway-config` → `plan_gateway.py`) | ídem imagen | ArgoCD app `litellm`, mismo path |
 | Celda OVH (INFRA-1746, sin proxy desde INFRA-2046): `plan-gateway-ovh`, `litellm-valkey-ovh` (la Valkey que usa todo LiteLLM; `topology In [ovh, remote]` + `workload=cpu`, una réplica en atlantic y otra en sauvage) y `squid-ovh` (salida a Internet: padre `casa-egress` = IP de casa; si cae, directa por atlantic; una réplica en atlantic y `squid-ovh-respaldo` fuera, que encadena casa → atlantic → directa, INFRA-1939) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa | ídem |
 | Reserva y conmutación (INFRA-2046): `litellm-reserva` (espejo de casa más la salida por `squid-ovh`, en `ks5-cp-1/2/3`) y `litellm-failover` (nginx con `backup`, patrón de `llm/bge-failover`) | `k8s/manifest.yaml` (bloque final) | misma imagen y mismo ConfigMap que casa; nginx por digest | ídem |
-| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo el job `gate-imagen` |
+| Canario de `gate-imagen` (INFRA-1783): `litellm-canary` (1 réplica, Recreate, sin `litellm-proxy` → sin tráfico real; base `litellm_canary`) | plantilla `k8s-canary/canary.yaml`; lo renderiza `gate/render_canary.py` | la imagen y el `litellm-config` del PR que se prueba, o los de `main` a demanda | ArgoCD app `litellm-canary` (k8s-gitops) desde la rama `gate/canary`, que escribe solo la CI (job `gate-imagen` y `gate-canary.yml`) |
 
 **Activo y reserva** (INFRA-2046). Los Services `litellm` y sus alias apuntan a `litellm-failover` (nginx, DaemonSet en
 `ubuntu` y los tres masters, `PreferSameNode`). Primario: `litellm-casa` (2 copias en `ubuntu`). `backup`:
@@ -29,31 +29,20 @@ copia nueva espera Pending a que la vieja termine de drenar. Cuesta: casa con 1 
 | CronJob `chatgpt-token-keeper` (`python:3.12-slim`, stdlib) + semilla `litellm-chatgpt-oauth` | `k8s/chatgpt-token-keeper.yaml` | tag | ídem |
 | Scrape de métricas | `k8s/vmservicescrape.yaml` | — | ídem |
 
-Los clientes del router (Claude CLI del x86, Hermes, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
+Los clientes del router (Claude CLI del x86, OpenClaw, document-intake, auto-reply…) usan `https://litellm…`/`litellm.litellm.svc:4000`.
 
 **Bots de Orca** (DGX-2093): cada bot pide con su key (alias = nombre del bot) y los casos y agentes sueltos con
 `orca-atlantic`. Las políticas por alias de los bots (prioridad, puerta uncensored, `claude_accounts` en dgx-infra)
 copian las de `orca-atlantic`; alta y siembra en `doc/claves-bots-orca.md`, contrato `dgx.litellm.virtual-key.orca-bots.v1`.
 
-**Local primero** (INFRA-2074): `local-primero-claude|chatgpt|alibaba`. La conversación nueva va al residente si
-`orca_limits` coge plaza sin esperar (cuenta en `proveedores.local` también si no es de Orca) con menos de
-`local_primero_plazas` en uso (panel, 1-64, 20 si falta; INFRA-2199; `proveedores.local` sigue mandando si es menor); si no, al `sonnet` de su
-familia en `subagentes_familias` del panel. Pidiendo el alias, se fija por id de sesión + primer turno de usuario (un
-subagente decide solo; las mesas de C8, por id de sesión) en `session-router:localprimero:*` (7 días); en local va
-sellada (ni fallback ni desborde, salvo el rescate de abajo). Sin tabla del panel o sin cuentas de Claude, se queda en local. Con el modo del panel
-en `local-primero-*`, también entra la conversación principal nueva de una mesa que pida el `sonnet` de Claude o de
-ChatGPT (C8; subagentes y conversaciones abiertas, no).
-Si el residente da error o no responde, `local-primero-claude` (INFRA-2286) reenvía la misma petición al `sonnet` de
-Claude con el `fallbacks` por petición del Router, sin los ajustes del local; la conversación sigue fijada en local y
-el turno siguiente vuelve a probarlo. Las keys de `NO_FALLBACK_KEY_ALIASES`, los llamantes sin cuentas de Claude y
-`local-primero-chatgpt|alibaba` siguen sellados.
+**«Local primero», retirado** (INFRA-2298): el hook renombra `local-primero-*` a `local-flash` para los chats ya abiertos; no se publica.
 
 **Topes de concurrencia de Orca** (SC-7587): `orca_limits.py` (inline en `litellm-config`, lo importa el hook) hace
 cumplir `orca_limites` del panel (`por_mesa`, `orca_total`, `modelos_pago`, `modelos`, `proveedores` y
 `alibaba_descuento`, que de 14:00 a 24:00 UTC sustituye al de Alibaba, DGX-2443; campo aditivo de
 `dgx.model-routing.config.v2`). Es de Orca la petición con la key de una mesa (`LITELLM_ORCA_MESA_KEYS`) o con la
 cabecera `x-orca-mesa` (`dgx.orca.mesa-header.v1`); sin las dos, la key `orca-atlantic` es un chat de Dani o un subagente
-suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. Excepción: `local-primero-*` servido en local cuenta en local (INFRA-2074). El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
+suyo y solo cuenta en el tope de Alibaba (INFRA-1907); el resto, ni cuenta ni espera. El bot `jarvis` (voz) no hace cola en ninguno y su key va con prioridad -30, como `nova` (DGX-2518).
 Concesiones caducables en
 `litellm-valkey` (Lua atómico, renovación por pod, 60 s sin renovar = hueco libre); lleno = espera turno despertada por
 pub/sub, a los 240 s 429. Se suelta en éxito, fin de stream y fallo. Si Valkey no contesta, la petición sigue en cola y
@@ -105,9 +94,9 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): ocho entradas `claude-*` (`model_info.id` `claude-acct-<id>`), una por cuenta
-(info se retiró el 06-12-2026 con DGX-2087: su organización rechaza OAuth), con
-su setup-token de `litellm-claude-cuentas` (ExternalSecret de los items `claude-cuenta-<id>` de `k8s-pocharlies`, por id; SC-2745). Las virtual keys
+**Claude por suscripción** (DGX-1099): las cuentas preexistentes del manifiesto se identifican como `claude-acct-<id>`
+y reciben sus credenciales del ExternalSecret `litellm-claude-cuentas` (SC-2745). Este es el inventario estático que
+consume el router, no la vía de alta. Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
 (`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
@@ -121,9 +110,10 @@ sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compa�
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
 despachado por `Agent` pide el `model:` de git).
 
-Además, las cuentas dadas de alta por API (contrato `dgx.litellm.claude-cuentas-secret.v1`): el Secret opcional
-`claude-cuentas` (una clave `<id>.json`) va montado como directorio en `litellm`, `litellm-reserva` y el canary, y
-`session_router` las da de alta, rota y da de baja en el Router sin reiniciar. Un id del manifiesto no se pisa.
+Para añadir una cuenta o refrescar su cuota, sigue la [guía canónica del panel Control Nexus](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api).
+LiteLLM consume el Secret opcional `claude-cuentas` (contrato `dgx.litellm.claude-cuentas-secret.v1`, una clave
+`<id>.json` por cuenta), montado como directorio en producción, reserva y canary. `session_router` aplica los cambios
+sin reiniciar; una entrada dinámica no sustituye un id del manifiesto.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
@@ -145,7 +135,7 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 - **Depende de** — `k8s-ai-pocharlies` (modelos vLLM locales en `llm`, pools `tooling`…), Alibaba (dos cuentas del Token Plan, afinidad por
   sesión), OpenRouter y otros proveedores de pago, Postgres compartido, `gpu-arbiter-state` (admisión por compute mode),
   1Password/ExternalSecrets. Langfuse (trazas): **apagado** desde el 27-12-2026 (INFRA-2235, ver §8).
-- **Dependen de él** — todo el estate: sesiones de la compañía (router local de Claude), Hermes, document-intake, auto-reply,
+- **Dependen de él** — todo el estate: sesiones de la compañía (router local de Claude), document-intake, auto-reply,
   dashboards. **`CONTRACTS.yaml`** publica ~23 contratos (`dgx.claude.class-header.v1`, `dgx.session-router.*`,
   `dgx.model-routing.config.v1/v2`, `dgx.litellm.active-requests.v1`, `dgx.hermes.profile-header.v1`, `dgx.litellm.virtual-key.*`,
   `litellm.reasoning-effort.v1`…): nunca renombrar, solo `.vN+1` con `Contract-Change:`.
@@ -171,21 +161,46 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 | concepto | pieza canónica | ruta | quién la usa |
 |---|---|---|---|
 | Lista de modelos | bloque `model_name:` | `k8s/manifest.yaml` (**citar, no copiar**) | todo el estate |
-| Contratos del router | registry | `CONTRACTS.yaml` | session-router, Hermes, dashboard |
+| Contratos del router | registry | `CONTRACTS.yaml` | session-router, dashboard |
 | Afinidad Alibaba por cuenta | `tests/integration/alibaba_account_affinity_router.py` | ídem | CI |
 | **Selector de cuenta Alibaba** (UNA fórmula; la época de ventana = TTL del pin entra en el hash, DGX-639) | `session_router.preferred_account` + el seam `draw_account(accounts)`/`warm_config()` | `dev/session_router.py` = embed de `litellm-config` (`tests/test_session_router_dev_copy_contract.py` los iguala; manda el manifiesto) | chat sin sid (`alibaba_account_filter`) y `plan-gateway`: nadie define otra fórmula (`tests/test_plan_gateway_contract.py`, test AST) |
 | Gateway de media del plan | `plan_gateway.py` | `k8s/manifest.yaml`, ConfigMap `plan-gateway-config` (inline, sin copia en `dev/`) | Studio, omnivoice |
 | Compatibilidad Anthropic | `doc/anthropic-compat.md` | ídem | Claude CLI |
 | Cuota de la cuenta ChatGPT (última lectura de las cabeceras `x-codex-*`, DGX-1078) | `chatgpt_quota.py` (callback CustomLogger) + clave Valkey `chatgpt:quota` en `litellm-valkey`, TTL 8 d (`dgx.litellm.chatgpt-quota.v1`) | `k8s/manifest.yaml`, ConfigMap `litellm-config` (inline, sin copia en `dev/`) | dashboard de dgx-infra (`/api/chatgpt/quota`, `codex_quota` de `/api/activity`, /cuentas) |
-| Puertas al proxy por lane (alias del Service `litellm`, mismo selector y puerto; Hermes pinta una fila por host) | Services `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` (DGX-1053, `dgx.litellm.service-alias.chatgpt.v1`) | `k8s/manifest.yaml` | Hermes (`extraProviders`) |
+| Puertas al proxy por lane (alias del Service `litellm`, mismo selector y puerto) | Services `litellm-openrouter`, `litellm-alibaba` y `litellm-chatgpt` (DGX-1053, `dgx.litellm.service-alias.chatgpt.v1`) | `k8s/manifest.yaml` | Hermes (`extraProviders`) |
 
 ## 5. Cómo se construye aquí
 
 **Destino del desborde de `local-flash`** (INFRA-2287): cuándo desborda no cambia; el panel elige a qué proveedor
 (`local_flash_respaldo` = `claude`, `chatgpt`, `alibaba`) y modelo (`local_flash_modelo`). Sin elección, sin cuentas de
-Claude o sin permiso de ChatGPT para la key, va al gemelo de Alibaba. La conversación no cambia de destino a mitad, las
+Claude, sin ser Claude Code (para `claude`) o sin permiso de ChatGPT para la key, va al gemelo de Alibaba. La conversación conserva su primer destino 60 min
+sin renovarse (INFRA-2345); después decide de nuevo el panel. Las
 keys selladas y `-uncensored` no salen, y con Alibaba caída (cooldown) tampoco salta a otro proveedor. Cada salto deja
 la línea `local-flash-salto` (DGX-2628).
+DGX-2678: al crear el pin `session-router:flashdest2:<hash>` se escribe la ficha `session-router:flashdest2meta:<hash>`
+(sid, key_alias, origen, razon, nonce `id`, ts, destino; mismo TTL), y `_flash_pin` ya no resucita un None de Valkey desde
+la memoria del pod (`_flash_pins`), para que «Cancelar fallback» del panel surta efecto en todas las réplicas. La fila en
+vuelo de `active_request_tracking` gana `session_id` (kwarg de `request_tracker.start`).
+
+**Retorno automático de `local-flash`** (INFRA-2386): antes de adaptar el cuerpo, cada desvío automático prueba primero
+el residente, sin mínimo de tiempo ni máximo de tokens para volver. Si espera un tope de Orca, el mismo turno escucha
+`orca-limites:libre` y las muestras existentes de vLLM. Solo vuelve con perfil listo, presupuesto KV, cola vacía y plaza
+según motor y tracker. La reserva `orca-limites:retornos` comparte Lua y caducidad con los topes del destino y descuenta
+los ids ya visibles. Al volver se conserva el pin de proveedor para desbordes futuros, no el vínculo al plan de pago.
+Si la selección real de LiteLLM da 429 sin elegir deployment, el endpoint autenticado admite una única reentrada con el
+cuerpo original, solo local, dentro del mismo plazo de 240 s. No se repiten llamadas enviadas, streams ni rechazos de
+contenido. Los planes explícitos, rutas selladas y peticiones directas no participan.
+Al agotarse la espera sin plaza local ni de respaldo, el 429 `local_flash_sin_plaza` lleva `Retry-After: 15` con la
+misma constante que el 429 de cola de `max_parallel_requests` (INFRA-2432), para que Codex reintente; ningún otro 429
+recibe esa cabecera.
+**El 429 sin cuenta libre dice cuándo se libera**: si ninguna cuenta de Claude o de Codex de la key tiene hueco, el
+mensaje lleva «earliest reset at <ISO Z>» con la frase de cupo agotado que Orca reconoce, para que retome el chat solo;
+en `gpt-*`, además, `type: usage_limit_reached` y cabeceras `x-codex-primary-*`. El enrutado no cambia, y los 429 de
+concurrencia no llevan hora porque no tienen reinicio.
+**Cancelar fallback mientras hay una espera de plaza** (DGX-2678): el panel borra el pin y publica en
+`orca-limites:libre`; `adquirir_flash` comprueba `_flash_pin` del pin que estaba siguiendo y, si ya no vale, suelta el
+respaldo: la misma petición entra al residente si tiene plaza y, si no, responde 429 al momento sin reservar ni enviar
+al destino cancelado. Las respuestas ya enviadas no se tocan.
 
 Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*_contract.py` + entrada en
 `CONTRACTS.yaml` si cambia superficie. Un cambio de ConfigMap **debe** rodar el pod (`test_configmap_revision_bump_contract.py`,
@@ -197,8 +212,10 @@ réplicas según el perfil de cómputo: un servicio sin endpoints significa «no
 sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
 va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-ds41f1214`). `qwen38-flash-next` ya no existe en LiteLLM (INFRA-2075). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
-visible para que el cliente reintente. La válvula admite `SESSION_ROUTER_QUEUE_SLOTS` (4) peticiones en cola por encima
-de `local_slots` antes de desbordar, también las conversaciones empezadas, y una sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
+visible para que el cliente reintente. `litellm` y `litellm-reserva` admiten 8 peticiones en cola por encima de
+`local_slots` (`SESSION_ROUTER_QUEUE_SLOTS`, INFRA-2294). Con 16 plazas se desvía al llegar a 24 en vuelo o si
+la cola lleva 20 s sin vaciarse y hay al menos 8 esperando. También afecta a conversaciones empezadas, y una
+sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo
 destino (DGX-2277, DGX-2301), y como vLLM no sirve `/v1/responses/input_tokens` (405), el fork cuenta los
 residentes del ns `llm` con su estimado local. Contrato `dgx.litellm.local-model-alias.v1`.
@@ -236,9 +253,11 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
 
 ## 7. CI/CD y despliegue
 
-- `ci.yml` (`arc-k8s`): `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
+- `ci.yml`: `reusable-ci.yml@main` + job «LiteLLM contracts» (exige runner x86_64) + job «Alibaba account affinity
   (integration)» + job **`gate-imagen`** (INFRA-1783, abajo); `duplicados.yml`, `pr-review.yml`, `release.yml` (dispatch, `reusable-manifest-release.yml@main`).
-- De `ci.yml`: En el tronco no se cancela la ejecución en marcha; queda como mucho una pendiente, que la fusión siguiente sustituye (sale `cancelled`). La tanda de un fallo es `git log <sha del push anterior cuya ejecución de ese workflow acabó en success o failure>..<sha que falla>` (INFRA-2082).
+- Runners (INFRA-2089, repo público): «LiteLLM contracts», `standard` y `duplicados` en `ubuntu-latest`, sin red de
+  casa; el resto (integración de Alibaba, `gate-imagen`, avisos, `pr-review`, `release`, `gate-canary`) en ARC.
+- De `ci.yml`: Al fusionar no se prueba (INFRA-2316): la suite entera corre cada noche (la lanza `nocturnos.timer` del x86 por `workflow_dispatch`, con el run titulado `nocturno`) y a mano.
 - Despliegue: merge a `main` → ArgoCD. **Validación en producción**: pedir una completion a un modelo residente por HTTPS con una
   key real (`http://` da 301 y una key mala da 401 que parece error de routing) y revisar `/active_requests`. Synced ≠ funcionando.
   Pendiente de ejecutar.
@@ -256,14 +275,21 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
     PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
     `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
     corre y sale roja.
-  - **`gate/canary` solo la escribe el job** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
-    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato.
+  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
+    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato. Un cambio de `main` sin cambio
+    de imagen (una cuenta retirada, INFRA-2222) no la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte
+    el grupo `gate-imagen-canario`: no lanzarlo con puertas en cola (GitHub cancela la pendiente).
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.
 
 ## 8. Decisiones y trampas
 
+- `2026-12-29` · INFRA-2143: **`turn_off_message_logging` puesto en el cuerpo desde un `pre_call_hook` no redacta**:
+  el proxy crea el objeto de logging antes del hook. Hay que ponerlo también en
+  `data["litellm_logging_obj"].standard_callback_dynamic_params` (`_redact_key_logging`, keys de `REDACTED_KEY_ALIASES`).
+  El sello de `claude-*` (`stamp_claude_request`) solo pone el del cuerpo: hoy no redacta, sin efecto mientras Langfuse
+  siga apagado.
 - `2026-12-27` · INFRA-2235 (orden de Dani): **Langfuse apagado.** El proxy (casa, reserva y canario) no lleva el
   callback `langfuse_otel` ni las variables `LANGFUSE_*`; no se guardan trazas y las anteriores se borraron sin
   recuperación. Solo se enciende para depurar algo y se vuelve a apagar: pasos exactos en `ARCHITECTURE.md` §9 de
