@@ -1736,6 +1736,9 @@ contracts:
       (Cancelar fallback comprueba pin y ficha antes de borrar; una fila vieja no cancela un pin nuevo).
       Un pin sin ficha (anterior) sigue valiendo y el panel lo ensena sin sesion. Borrar el pin en Valkey surte
       efecto en todas las replicas: `_flash_pin` ya no resucita un None de Valkey desde la memoria del pod.
+      Cancelar un pin publica en `orca-limites:libre` (canal que ya usa orca_limits) y una espera de plaza
+      de `local-flash` que seguia ese pin comprueba `_flash_pin`: si ya no vale, suelta el respaldo
+      (atendiendo al residente si tiene plaza) o responde 429 al momento en vez de enviar alli.
 
   - id: dgx.litellm.key-fallbacks.hindsight.v1
     # kind 'allowlist': la key `hindsight` es la unica sellada cuyo `gpt-6-luna` cae

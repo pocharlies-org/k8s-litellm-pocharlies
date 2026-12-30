@@ -3551,7 +3551,10 @@ async def _local_flash_destino(data, sid):
             data["model"] = data["metadata"]["_router_resolved_model"] = destino
     else:
         data["model"] = data["metadata"]["_router_resolved_model"] = destino
-    if sid and nuevo:
+    if not sid:
+        return None, None, None
+    pin_nuevo = None
+    if nuevo:
         meta = {
             "v": 1,
             "id": uuid.uuid4().hex[:16],
@@ -3561,7 +3564,10 @@ async def _local_flash_destino(data, sid):
             "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
             "ts": round(time.time(), 3),
         }
-        return clave, data["model"], meta
+        pin_nuevo = (clave, data["model"], meta)
+    # clave y destino tambien cuando el pin YA existia: la espera de plaza comprueba
+    # con ellos que el operador no lo cancelo (DGX-2678).
+    return pin_nuevo, clave, destino
 
 
 async def confirmar_respaldo(sid, pin):
@@ -3618,12 +3624,17 @@ async def apply_session_routing(data, requested_model, tracker=None, resident_re
         if solo_local and not info.get("automatico"):
             return False  # cambió el plan: el hook rechaza la reentrada sin reserva
         pin = None
+        pin_clave = pin_destino = None
         if not solo_local:
             try:
-                pin = await _local_flash_destino(candidato, info["sid"])
+                pin, pin_clave, pin_destino = await _local_flash_destino(candidato, info["sid"])
             except Exception as exc:
                 log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
         if info.get("automatico"):
+            # Espera de plaza de un pin ya guardado: la admision comprueba que sigue
+            # vigente para soltarla si el operador pulsa Cancelar fallback (DGX-2678).
+            if pin_clave and pin_destino and not pin and candidato.get("model") == pin_destino:
+                info["flash_pin"] = (pin_clave, pin_destino)
             # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
             local = await admitir(candidato, info)
             sid = info["sid"]
