@@ -183,8 +183,6 @@ def test_proxy_fallbacks_never_leave_local_models():
         "correo-clasificador": ["alibaba-q38-flash"],
         "correo-clasificador-ds": ["alibaba-ds41f1214"],
         "correo-clasificador-exl3": ["alibaba-ds41f1214"],
-        "bge-m3": ["bge-m3-mac"],
-        "bge-m3-embedding": ["bge-m3-mac"],
         "bge-reranker": ["bge-reranker-mac"],
         "bge-reranker-v2-m3": ["bge-reranker-mac"],
         # `stt` y sus alias caen al Whisper de mac-casa (hardware propio). Misma clase de

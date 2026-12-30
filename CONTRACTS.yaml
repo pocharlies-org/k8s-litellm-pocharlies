@@ -720,6 +720,7 @@ contracts:
       muestra, 3,5 como antes. Ningun campo ni umbral cambia: sin .vN+1.
       SC-4304 (07-11): las entradas de rerank (bge-reranker, bge-reranker-v2-m3) cambian su api_base a bge-reranker-failover (GPU con relevo CPU); la forma de la config no cambia.
       30-12 (Dani): las entradas de rerank apuntan a hs-rerank-1 (hindsight-rerank.hindsight:8000) y nace el alias hs-rerank-1; bge-reranker y bge-reranker-v2-m3 siguen publicados y siguen dando el logit.
+      30-12 (Dani): BGE se borra. bge-m3 y bge-m3-embedding siguen publicados pero sirven hs-embed-1 (384 d en vez de 1024, 32 textos por peticion) y nace el alias hs-embed-1; fuera bge-m3-mac y sus dos aristas. Unico consumidor en 14 dias: skills-mcp, que recalcula solo.
       INFRA-1243 (09-11): entradas nuevas bge-m3-mac, bge-reranker-mac y stt-turbo-mac (respaldo en mac-casa) y seis aristas de router_settings.fallbacks hacia ellas desde bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo y whisper-1; ningun alias existente cambia de nombre ni de forma.
       INFRA-1425 (17-11): los 24 deployments alibaba-* bajan su timeout de 600 s a 60 s (stall medidos en token-plan.ap-southeast-1 colgaban al cliente hasta 10 min; sanos se miden 1.2-1.8 s); ningun alias ni forma cambian.
       INFRA-1243 (09-11, segunda PR): num_retries 0 en los seis primarios con arista a mac-casa (bge-m3, bge-m3-embedding, bge-reranker, bge-reranker-v2-m3, stt-turbo, whisper-1); la forma de la config no cambia.
