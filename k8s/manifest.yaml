@@ -14331,7 +14331,10 @@ data:
                 data["model"] = data["metadata"]["_router_resolved_model"] = destino
         else:
             data["model"] = data["metadata"]["_router_resolved_model"] = destino
-        if sid and nuevo:
+        if not sid:
+            return None, None, None
+        pin_nuevo = None
+        if nuevo:
             meta = {
                 "v": 1,
                 "id": uuid.uuid4().hex[:16],
@@ -14341,7 +14344,10 @@ data:
                 "razon": (data.get("metadata") or {}).get("_session_routing_reason"),
                 "ts": round(time.time(), 3),
             }
-            return clave, data["model"], meta
+            pin_nuevo = (clave, data["model"], meta)
+        # clave y destino tambien cuando el pin YA existia: la espera de plaza comprueba
+        # con ellos que el operador no lo cancelo (DGX-2678).
+        return pin_nuevo, clave, destino
 
 
     async def confirmar_respaldo(sid, pin):
@@ -14398,12 +14404,17 @@ data:
             if solo_local and not info.get("automatico"):
                 return False  # cambió el plan: el hook rechaza la reentrada sin reserva
             pin = None
+            pin_clave = pin_destino = None
             if not solo_local:
                 try:
-                    pin = await _local_flash_destino(candidato, info["sid"])
+                    pin, pin_clave, pin_destino = await _local_flash_destino(candidato, info["sid"])
                 except Exception as exc:
                     log.warning("session_router: destino de local-flash falló (%s); sigue en %r", exc, candidato.get("model"))
             if info.get("automatico"):
+                # Espera de plaza de un pin ya guardado: la admision comprueba que sigue
+                # vigente para soltarla si el operador pulsa Cancelar fallback (DGX-2678).
+                if pin_clave and pin_destino and not pin and candidato.get("model") == pin_destino:
+                    info["flash_pin"] = (pin_clave, pin_destino)
                 # Fuera del fail-open de _apply: ni un 429 ni la cancelación son admisiones.
                 local = await admitir(candidato, info)
                 sid = info["sid"]
@@ -17364,6 +17375,8 @@ data:
         mesa = mesa_de(data, key_alias)
         local = info["model"]
         remoto = None if info["solo_local"] else data["model"]
+        pin = info.get("flash_pin")  # (clave, destino) de un pin guardado que seguimos
+        cancelado = False
         session_router._ensure_vllm_poller()  # también al entrar sin residente listo ni sticky
         evento = asyncio.Event()
         session_router.esperas_flash.add(evento)
@@ -17382,6 +17395,19 @@ data:
                         if modelo is None:
                             continue
                         es_local = modelo == local
+                        if not es_local and pin and not cancelado:
+                            # Cancelar fallback (DGX-2678) borra el pin en Valkey y publica en
+                            # el canal: si el destino ya no es el del pin, se suelta la espera.
+                            try:
+                                vigente = await session_router._flash_pin(pin[0]) == pin[1]
+                            except Exception:
+                                vigente = True  # fail-open: no soltar por un fallo de lectura
+                            if not vigente:
+                                cancelado = True
+                                remoto = None
+                                log.warning("orca: fallback cancelado; suelto la espera (request=%s modelo=%s)",
+                                            request_id, pin[1])
+                                continue
                         vistos = ()
                         if es_local:
                             if not disponible:
@@ -17413,6 +17439,8 @@ data:
                         ms = resultado[3]
                         caduca = ms if caduca is None else min(ms, caduca)
                         dims = []
+                    if cancelado and remoto is None:
+                        raise TimeoutError  # el respaldo se canceló y el residente no admite ahora
                     if not _listo().is_set():
                         await _asegurar_suscriptor()
                         if _listo().is_set():
@@ -17785,7 +17813,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-b2b89294789e
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18840,7 +18868,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-b2b89294789e
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19158,7 +19186,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-b2b89294789e
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19751,7 +19779,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-6f249f85c287
+        config.k8s.e-dani.com/revision: config-b2b89294789e
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

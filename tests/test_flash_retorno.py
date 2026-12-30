@@ -36,14 +36,22 @@ def _replica(box, **topes):
     return p
 
 
-async def _admitir(p, rid, modelo=ALI, solo=False, plazo=2, alias="orca-atlantic", mesa="it"):
+async def _admitir(p, rid, modelo=ALI, solo=False, plazo=2, alias="orca-atlantic", mesa="it", pin=None):
     async def listo(model):
         assert model == LOCAL
         return p.ready
     info = dict(model=LOCAL, sid="sid", est=150000, alias=alias, solo_local=solo, **{"class": ""})
+    if pin is not None:
+        info["flash_pin"] = pin
     return await p.adquirir_flash(_req(mesa, modelo), alias, rid, info,
                                    SimpleNamespace(snapshot=p.rows.copy), listo,
                                    asyncio.get_running_loop().time() + plazo)
+
+
+def _leer_pin(pines):
+    async def leer(clave):
+        return pines.get(clave)
+    return leer
 
 
 @pytest.mark.parametrize("respaldo", [CLAUDE, ALI])
@@ -70,6 +78,75 @@ def test_espera_mismo_turno_resuelve_una_vez(respaldo, gana_local):
         assert [k for k in claves if ":proveedor:" in k] == ["orca-limites:proveedor:" + b.proveedor_de(modelo)]
         b.liberar("yo")
         a.liberar("otro")
+        await _soltar_pendientes()
+        assert not any(box[0].z.values()) and not b.session_router.esperas_flash
+    asyncio.run(run())
+
+
+def test_cancelar_fallback_suelta_la_espera_sin_ir_al_respaldo_cancelado():
+    """DGX-2678: Cancelar fallback borra el pin y despierta la espera; una petición que
+    ya esperaba plaza en el respaldo no se envía a ese destino al liberarse."""
+    async def run():
+        box = _valkey()
+        a, b = _replica(box), _replica(box)
+        assert await a.adquirir(_req("cto", CLAUDE), "orca-atlantic", "acompletion", "ajeno") is None
+        b.session_router._note_vllm_sample(1, 15)
+        pines = {"clave-pin": CLAUDE}
+        b.session_router._flash_pin = _leer_pin(pines)
+        espera = asyncio.create_task(_admitir(b, "yo", CLAUDE, pin=("clave-pin", CLAUDE)))
+        await asyncio.wait_for(b._listo().wait(), 1)
+        assert not espera.done()
+        pines.pop("clave-pin")  # el panel borra el pin en Valkey
+        b._despertar()          # y el PUBLISH de orca-limites:libre despierta las esperas
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(espera, 1)
+        assert "yo" not in b._vivas
+        assert not any("yo" in z for z in box[0].z.values())  # no se reservó el respaldo
+        a.liberar("ajeno")
+        await _soltar_pendientes()
+        assert not any(box[0].z.values()) and not b.session_router.esperas_flash
+    asyncio.run(run())
+
+
+def test_cancelar_fallback_con_plaza_local_sirve_la_misma_peticion():
+    """Si al cancelar hay plaza local, la petición que esperaba no se pierde: se sirve en el residente."""
+    async def run():
+        box = _valkey()
+        a, b = _replica(box), _replica(box)
+        assert await a.adquirir(_req("cto", CLAUDE), "orca-atlantic", "acompletion", "ajeno") is None
+        b.session_router._note_vllm_sample(1, 15)
+        pines = {"clave-pin": CLAUDE}
+        b.session_router._flash_pin = _leer_pin(pines)
+        espera = asyncio.create_task(_admitir(b, "yo", CLAUDE, pin=("clave-pin", CLAUDE)))
+        await asyncio.wait_for(b._listo().wait(), 1)
+        pines.pop("clave-pin")
+        b.session_router._note_vllm_sample(0, 15)  # se abre una plaza local: también despierta
+        assert await asyncio.wait_for(espera, 1) is True
+        claves = b._vivas["yo"]["claves"]
+        assert b.PLAZAS_FLASH in claves and "orca-limites:proveedor:local" in claves
+        b.liberar("yo")
+        a.liberar("ajeno")
+        await _soltar_pendientes()
+        assert not any(box[0].z.values()) and not b.session_router.esperas_flash
+    asyncio.run(run())
+
+
+def test_pin_vigente_sigue_admitiendo_al_respaldo():
+    """Sin cancelar, el pin sigue valiendo: cuando se libera el respaldo, entra allí como siempre."""
+    async def run():
+        box = _valkey()
+        a, b = _replica(box), _replica(box)
+        assert await a.adquirir(_req("cto", CLAUDE), "orca-atlantic", "acompletion", "ajeno") is None
+        b.session_router._note_vllm_sample(1, 15)
+        pines = {"clave-pin": CLAUDE}
+        b.session_router._flash_pin = _leer_pin(pines)
+        espera = asyncio.create_task(_admitir(b, "yo", CLAUDE, pin=("clave-pin", CLAUDE)))
+        await asyncio.wait_for(b._listo().wait(), 1)
+        assert not espera.done()
+        a.liberar("ajeno")
+        assert await asyncio.wait_for(espera, 1) is False
+        assert "orca-limites:proveedor:claude" in b._vivas["yo"]["claves"]
+        b.liberar("yo")
         await _soltar_pendientes()
         assert not any(box[0].z.values()) and not b.session_router.esperas_flash
     asyncio.run(run())
