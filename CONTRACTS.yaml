@@ -629,6 +629,12 @@ contracts:
       (it replaces the DGX-2158 / OWU-165 chain above): with Splash stopped or the
       Mac asleep the request fails visibly and no other model answers. No alias,
       key or field changed.
+      2026-12-31 (Dani): `qwen4-35b` and `qwen4-35b-uncensored` each have two deployments and LiteLLM picks: `order: 1`
+      Splash on the MacBook (ids `qwen4-35b-macbook`, `qwen4-35b-uncensored-macbook`, backend `mac-casa`), which only
+      holds the abliterated weights and answers BOTH names with them, and `order: 2` the dgx3 Infernix (ids
+      `qwen4-35b-tp1`, `qwen4-35b-uncensored-tp1`, seals `refusal:0` / `refusal:1.5`), used only when the Mac fails.
+      Both down: visible error, no other model answers. A consumer must not assume one deployment per alias.
+      Additive: no alias, key or field changed.
       Sin .vN+1: no hay cambio incompatible. Productor: dgx-infra (P6d).
       2026-10-14 (DGX-897, Dani): local_slots pasa a ser TECHO global. El umbral
       de la valvula en vuelo es el menor entre local_slots y la suma del tope de
@@ -687,6 +693,8 @@ contracts:
       que no cabe en las claves [a-z0-9._-]: un tope `qwen4-35b-a3b` ya solo cubre
       `qwen4-35b-uncensored`, y su proveedor no resuelve (no cuenta en
       `proveedores.local`).
+      2026-12-31 (Dani): el primer destino de `qwen4-35b-uncensored` es tambien ese Splash, asi que un tope
+      `qwen4-35b-a3b` ya no cubre ninguno de los dos nombres.
       2026-12-22 (DGX-2443, Dani): campo ADITIVO orca_limites.alibaba_descuento
       = n: sustituye a proveedores.alibaba de 14:00 a 24:00 UTC, las horas de
       descuento del Token Plan; lo decide orca_limits con la hora de cada
@@ -1331,6 +1339,8 @@ contracts:
       2026-12-25 (INFRA-2030): `qwen4-35b` moves to Splash on Dani's MacBook and
       carries no seal any more (a client `cache_salt` on it no longer abliterates
       or restores anything); `qwen4-35b-uncensored` is unchanged.
+      2026-12-31 (Dani): both names go first to Splash on the MacBook (abliterated weights, seal ignored) and, if
+      it fails, to the dgx3 Infernix with `refusal:0` / `refusal:1.5`. So `qwen4-35b` is only censored on dgx3.
   - id: dgx.hermes.profile-header.v1
     # Mismo kind que dgx.claude.class-header.v1: cabecera entre procesos.
     kind: schema

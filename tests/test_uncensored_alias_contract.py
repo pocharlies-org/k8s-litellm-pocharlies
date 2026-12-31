@@ -50,7 +50,7 @@ MODEL_SCOPED_LAMBDA = {
 WANT_FN = {"_component_is_ready", "_ready_tooling_modes",
            "_select_ready_tooling_mode", "_tooling_mode_for_model",
            "_compute_mode_allows_local", "_tooling_uncensored_target",
-           "_deployment_cache_salt", "_preserve_uncensored_seal"}
+           "_deployment_cache_salt", "_deployment_no_prompt_cache", "_preserve_uncensored_seal"}
 WANT_CONST = {"TOOLING_UNCENSORED_MODE_TARGETS", "TOOLING_UNCENSORED_ALIASES",
               "ABLITERATED_HEALTH_URLS",
               "CAPABILITY_CHAINS", "TOOLING_FALLBACKS",
@@ -436,6 +436,17 @@ def test_an_explicit_client_salt_WINS_over_the_deployment(sealed):
             "extra_body": {"cache_salt": "refusal:2.0"}}
     sealed._preserve_uncensored_seal(data)
     assert data["extra_body"]["cache_salt"] == "refusal:2.0"
+
+
+@pytest.mark.parametrize("extra_body, salt", [
+    ({"chat_template_kwargs": {}}, "refusal:1.0"), ({"cache_salt": "refusal:2.0"}, "refusal:2.0")])
+def test_an_extra_body_does_not_reopen_the_shared_prefix_cache(sealed, monkeypatch, extra_body, salt):
+    """Los dos nombres de Qwen4 comparten el Infernix de dgx3 y su cache de prefijos no distingue sellos."""
+    monkeypatch.setattr(sealed, "_deployment_no_prompt_cache", lambda alias: True)
+    data = {"model": "qwen4-35b-uncensored", "extra_body": extra_body}
+    sealed._preserve_uncensored_seal(data)
+    assert data["extra_body"]["cache_prompt"] is False
+    assert data["extra_body"]["cache_salt"] == salt
 
 
 def test_a_censored_alias_never_gains_a_seal(sealed):

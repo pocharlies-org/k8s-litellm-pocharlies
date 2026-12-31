@@ -64,6 +64,7 @@ CENSURABLES = ("qwen38-flash-next", "tooling")
 WANT_FN = {"_apply_uncensored_fallback_policy"}
 WANT_CONST = {
     "UNCENSORED_GATED_ALIASES",
+    "UNCENSORED_ORDERED_ALIASES",
     "TOOLING_UNCENSORED_ALIASES",
     "TOOLING_UNCENSORED_MODE_TARGETS",
 }
@@ -152,7 +153,7 @@ def test_cada_nombre_abliterado_va_en_el_gate(hook):
         assert name in hook.UNCENSORED_GATED_ALIASES, name
 
 
-@pytest.mark.parametrize("name", UNCENSORED_NAMES)
+@pytest.mark.parametrize("name", [n for n in UNCENSORED_NAMES if n != "qwen4-35b-uncensored"])
 def test_pedir_abliterado_estampa_disable_fallbacks(hook, name):
     """Tanto por el nombre PEDIDO (nombre directo) como por el RESUELTO.
 
@@ -222,16 +223,35 @@ def test_el_stamp_esta_almbrado_en_el_hook(hook):
 
 # ── DGX-2319: ningun abliterado usa fallback ─────────────────────────────────
 
-def test_qwen4_abliterado_queda_sellado_sin_fallbacks(hook):
-    data = {"model": "qwen4-35b-uncensored", "fallbacks": ["alibaba-q38-flash"]}
-    assert hook._apply_uncensored_fallback_policy(
-        data, "qwen4-35b-uncensored", "qwen4-35b-uncensored"
-    ) is True
-    assert data["disable_fallbacks"] is True
-    # El body del cliente no puede colar una lista de fallbacks.
-    assert data["fallbacks"] == ["alibaba-q38-flash"]
+LISTAS = ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
+
+
+def test_qwen4_abliterado_solo_salta_entre_sus_dos_destinos(hook, config):
+    """`disable_fallbacks` corta tambien el salto del Mac a dgx3 (order 1 -> 2). En su lugar van las listas vacias,
+    que pisan las del cliente y las de `router_settings`: ningun otro modelo contesta."""
+    alias = "qwen4-35b-uncensored"
+    data = {"model": alias, "disable_fallbacks": False, **{k: ["alibaba-q38-flash"] for k in LISTAS}}
+    assert hook._apply_uncensored_fallback_policy(data, alias, alias) is True
+    assert [data[k] for k in LISTAS] == [[], [], []]
+    # El sello de la key (aurora, synapse), que se pone antes, no se levanta.
+    sellada = {"model": alias, "disable_fallbacks": True}
+    hook._apply_uncensored_fallback_policy(sellada, alias, alias)
+    assert sellada["disable_fallbacks"] is True
+
+
+def test_solo_entran_los_abliterados_con_varios_destinos_y_todos_sin_censura(hook, config):
+    for alias in hook.UNCENSORED_ORDERED_ALIASES:
+        params = [m["litellm_params"] for m in config["model_list"] if m["model_name"] == alias]
+        assert [p["order"] for p in params] == [1, 2], alias
+        for p in params:
+            assert "abliterated" in p["model"] or float(p["extra_body"]["cache_salt"].split(":")[1]) > 0, p
+
+
+def test_el_abliterado_de_un_solo_destino_conserva_disable_fallbacks(hook):
     gemelo = {"model": "deepseek-v41-flash-uncensored"}
-    assert hook._apply_uncensored_fallback_policy(
-        gemelo, "deepseek-v41-flash-uncensored"
-    ) is True
+    assert hook._apply_uncensored_fallback_policy(gemelo, "deepseek-v41-flash-uncensored") is True
     assert gemelo["disable_fallbacks"] is True
+    # Llegar por el alias de capacidad manda: ese camino no tiene dos destinos.
+    mixto = {"model": "qwen4-35b-uncensored"}
+    hook._apply_uncensored_fallback_policy(mixto, "tooling-uncensored", "qwen4-35b-uncensored")
+    assert mixto["disable_fallbacks"] is True

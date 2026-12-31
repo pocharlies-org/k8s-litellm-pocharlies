@@ -603,16 +603,18 @@ data:
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 100
-    # INFRA-2030 (25-12-2026, Dani): `qwen4-35b` pasa al Splash del MacBook de Dani (mac-casa, puerto 8704). IP
-    # literal: Splash comprueba la cabecera Host. Es el modelo estandar, sin sello de ablacion; la abliterada de
-    # debajo sigue en el Infernix de dgx3 y ya no comparten servidor. Sin fallback (INFRA-2040): con el Mac dormido
-    # o Splash parado da error; `connect_timeout_seconds` corta la conexion a los 5 s y no hay reintentos. No es
-    # gemelo de nadie: no cae a Alibaba.
+    # Qwen4: dos nombres y dos destinos cada uno, y el reparto es de LiteLLM (Dani, 31-12-2026).
+    #   order 1, el Splash del MacBook (mac-casa, 8704; IP literal: Splash comprueba la cabecera Host): solo tiene
+    #   los pesos sin censura y contesta con ellos a LOS DOS nombres, tambien a `qwen4-35b`.
+    #   order 2, el Infernix de dgx3: cada nombre con su sello, `refusal:0` (con censura) o `refusal:1.5` (sin ella).
+    # El Router solo pasa al order 2 si el Mac falla (`connect_timeout_seconds` corta la conexion a los 5 s y no hay
+    # reintentos). Con los dos caidos da error visible: ningun otro modelo contesta (INFRA-2040, DGX-2319).
     - model_name: qwen4-35b
       litellm_params:
         model: openai/pocharlies/Qwen4-35B-A3B-NVFP4-MLX
         api_base: http://100.82.219.103:8704/v1
         api_key: not-used
+        order: 1
         timeout: 600
         num_retries: 0
         max_retries: 0
@@ -639,21 +641,81 @@ data:
         # Sin sondeo de fondo: cada sondeo es inferencia real en el portatil.
         disable_background_health_check: true
         <<: *resident_never_cools
-    # La ruta abliterada de dgx3: con `cache_salt: "refusal:<L>"` el motor corta la direccion de rechazo en attn_out y
+    # El sello de dgx3: con `cache_salt: "refusal:<L>"` el motor corta la direccion de rechazo en attn_out y
     # mlp_out de las 40 capas con esa fuerza, solo para esta peticion.
     # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
     # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
-    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): este alias paga el prefijo en cada
-    # peticion.
+    # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): estos alias pagan el prefijo en cada
+    # peticion. El hook lo repone si la peticion trae su `extra_body` (`_preserve_uncensored_seal`).
     # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
     # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
-    # DGX-2319: sin fallback; con el motor caido da error visible (el sello nunca sale de casa).
+    # DGX-2319: sin fallback a otro modelo; el salto del Mac a dgx3 es entre destinos del mismo alias
+    # (`UNCENSORED_ORDERED_ALIASES`).
+    - model_name: qwen4-35b
+      litellm_params:
+        model: openai/qwen4-35b-a3b
+        api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
+        api_key: not-used
+        order: 2
+        timeout: 600
+        num_retries: 0
+        max_retries: 0
+        max_parallel_requests: 8
+        extra_body: { cache_salt: "refusal:0", cache_prompt: false }
+      model_info:
+        name: Qwen 4 35B
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 70
+        id: qwen4-35b-tp1
+        mode: chat
+        backend: dgx3
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [none, low, high, xhigh]
+        reasoning_effort_levels: [none, low, high, xhigh]
+        disable_background_health_check: true
+        <<: *resident_never_cools
+    - model_name: qwen4-35b-uncensored
+      litellm_params:
+        model: openai/pocharlies/Qwen4-35B-A3B-abliterated-Q4_K_M
+        api_base: http://100.82.219.103:8704/v1
+        api_key: not-used
+        order: 1
+        timeout: 600
+        num_retries: 0
+        max_retries: 0
+        max_parallel_requests: 4
+      model_info:
+        name: Qwen 4 35B · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 80
+        id: qwen4-35b-uncensored-macbook
+        mode: chat
+        backend: mac-casa
+        max_input_tokens: 262144
+        max_output_tokens: 16384
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [none, low, medium, xhigh]
+        reasoning_effort_levels: [none, low, medium, xhigh]
+        connect_timeout_seconds: 5
+        disable_background_health_check: true
+        <<: *resident_never_cools
     - model_name: qwen4-35b-uncensored
       litellm_params:
         model: openai/qwen4-35b-a3b
         api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
         api_key: not-used
+        order: 2
         timeout: 600
+        num_retries: 0
+        max_retries: 0
         max_parallel_requests: 8
         # 1.5: el barrido de DGX-2101 (qwen38 1.5, 2 y 3; la mas baja que cumple): 9,6 % de rechazo en danosas y 1,0 %
         # en inocuas, decode -1,2 % en ingles y +0,2 % en castellano, calidad a 1,25 puntos o menos.
@@ -3790,8 +3852,8 @@ data:
       # 13-10-2026 (DGX-874): las aristas del clasificador de correo (`timeout: 6`, `num_retries: 0`):
       # Synapse corta a los 30 s. La key `synapse` las deja pasar (KEY_DIRECT_FALLBACK_MODELS).
       #
-      # INFRA-2040 (25-12-2026, Dani): FUERA la arista de `qwen4-35b` (OWU-165). O contesta el Splash del MacBook o
-      # la peticion da error visible: ningun otro modelo contesta en su lugar.
+      # INFRA-2040 (25-12-2026, Dani): FUERA la arista de `qwen4-35b` (OWU-165). O contesta Qwen4 (el Splash del
+      # MacBook o, si falla, dgx3) o la peticion da error visible: ningun otro modelo contesta en su lugar.
       # 17-12-2026 (DGX-2319, Dani): FUERA la arista `qwen4-35b-uncensored -> qwen38-flash-next-uncensored`.
       # Ninguna variante abliterada usa fallback: su motor caido da un error visible y el sello nunca sale de casa.
       #
@@ -4289,6 +4351,10 @@ data:
         TOOLING_UNCENSORED_MODE_TARGETS.values()
     ) | frozenset({"qwen4-35b-uncensored", "glimmer-1.5MBPRO-uncensored"})
 
+    # Abliterados con dos destinos propios (`order` 1 y 2, los dos sin censura). `disable_fallbacks` tambien les
+    # quitaria el salto entre destinos: el Router lanza el error antes de mirar el `order` siguiente.
+    UNCENSORED_ORDERED_ALIASES = frozenset({"qwen4-35b-uncensored"})
+
     def _uncensored_access_denied(requested, key_label):
         """(bool, detalle) si esta key NO puede pedir la ruta abliterada."""
         if requested not in UNCENSORED_GATED_ALIASES:
@@ -4402,8 +4468,16 @@ data:
         que `_apply_key_fallback_policy` (aurora/synapse), que el Router consume
         en `async_function_with_fallbacks_common_utils` -> `if disable_fallbacks
         is True: raise e`, antes de mirar el mapa.
+
+        UNCENSORED_ORDERED_ALIASES: el mismo sello con las listas de respaldo vacias, que pisan las del cliente y
+        las de `router_settings`. Asi el Router puede ir al otro destino del MISMO alias y a ningun otro modelo.
         """
-        if any(name in UNCENSORED_GATED_ALIASES for name in names if name):
+        sellados = {name for name in names if name in UNCENSORED_GATED_ALIASES}
+        if sellados and sellados <= UNCENSORED_ORDERED_ALIASES:
+            for lista in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+                data[lista] = []
+            return True
+        if sellados:
             data["disable_fallbacks"] = True
             return True
         return data.get("disable_fallbacks") is True
@@ -5011,6 +5085,7 @@ data:
         # `abliterated_health_url_missing` y el 503 persiste AUNQUE el backend
         # este sano: es el descuido que este bloque existe para cazar.
         "qwen4-35b-uncensored": [
+            "http://100.82.219.103:8704/health",
             "http://qwen4-35b-a3b.llm.svc.cluster.local:8000/health",
         ],
         # DGX-2254: el TP=3 de DeepSeek (perfil llm-ds); su /health lo da el rank0, que es el que sirve.
@@ -8062,6 +8137,17 @@ data:
         except Exception as e:  # nunca romper una peticion por esto
             log.debug("_apply_thinking_tier error: %s", e)
 
+    def _deployment_no_prompt_cache(alias):
+        """True si alguna deployment de `alias` declara `cache_prompt: false` (Infernix de dgx3)."""
+        try:
+            from litellm.proxy.proxy_server import llm_router
+            deps = (llm_router.get_model_list(model_name=alias) or ()) if llm_router is not None else ()
+            return any(((dep.get("litellm_params") or {}).get("extra_body") or {}).get("cache_prompt") is False
+                       for dep in deps)
+        except Exception as e:
+            log.debug("_deployment_no_prompt_cache(%s): %s", alias, e)
+            return False
+
     def _deployment_cache_salt(alias):
         """`cache_salt` que la deployment declara para `alias`, o None.
 
@@ -8109,12 +8195,20 @@ data:
         NO PISA UN SELLO EXPLICITO. Si la peticion ya trae su propio `cache_salt`
         manda ese: es como el playground barre lambdas sobre el alias base, y
         quitarselo seria cambiarle el lambda a quien lo pidio a mano.
+
+        `cache_prompt: false` se repone igual, con sello explicito o sin el: los dos nombres de Qwen4 comparten el
+        Infernix de dgx3, cuya cache de prefijos no distingue sellos.
         """
         try:
             body = data.get("extra_body")
-            if not isinstance(body, dict) or body.get("cache_salt"):
+            if not isinstance(body, dict):
                 return
-            salt = _deployment_cache_salt((data.get("model") or "").strip())
+            alias = (data.get("model") or "").strip()
+            if _deployment_no_prompt_cache(alias):
+                body["cache_prompt"] = False
+            if body.get("cache_salt"):
+                return
+            salt = _deployment_cache_salt(alias)
             if not salt:
                 return
             body["cache_salt"] = salt
@@ -17058,7 +17152,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
+        config.k8s.e-dani.com/revision: config-19a2f5d03d81
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18102,7 +18196,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
+        config.k8s.e-dani.com/revision: config-19a2f5d03d81
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18420,7 +18514,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
+        config.k8s.e-dani.com/revision: config-19a2f5d03d81
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19013,7 +19107,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
+        config.k8s.e-dani.com/revision: config-19a2f5d03d81
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
