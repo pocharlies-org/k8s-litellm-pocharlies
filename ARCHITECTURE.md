@@ -128,8 +128,8 @@ vía `session_router`) y de los Secrets `litellm-alibaba`/`litellm-alibaba-2` (l
 `dgx.alibaba.plan-gateway.v1`. El chat sigue yendo por el proxy :4000, nunca por el gateway.
 
 **`alibaba-qwen4-35b-a3b` y `alibaba-happywan`** (INFRA-2208) van por el proxy :4000. El primero es chat
-(`openai/qwen4-35b-a3b`, cuentas 1 y 2; no sale en `GET /models` del plan y contesta); no es `qwen4-35b`, que es solo del
-MacBook y no tiene fallback. El segundo es vídeo con el proveedor nativo `dashscope` de LiteLLM, **solo cuenta 1** (el
+(`openai/qwen4-35b-a3b`, cuentas 1 y 2; no sale en `GET /models` del plan y contesta); no es `qwen4-35b`, que es local
+(MacBook y dgx3) y no tiene fallback. El segundo es vídeo con el proveedor nativo `dashscope` de LiteLLM, **solo cuenta 1** (el
 sondeo resuelve al grupo y la tarea es de una cuenta): `POST /v1/videos` (`model`, `prompt`, `seconds`;
 `reference_task_type` y `media` en `extra_body`), `GET /v1/videos/{id}` y `/content`. Por ese alias sale siempre 1080P y
 no admite `resolution`, vídeo de entrada (edit, extend) ni duración -1: para eso, `plan-gateway` con `model: happywan`.
@@ -148,8 +148,10 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 
 **MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
 `glimmer-1.5MBPRO` (y su variante sin censura `glimmer-1.5MBPRO-uncensored`, 31-12-2026) en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
-`connect_timeout_seconds` de su `model_info` sin recortar la lectura. `qwen4-35b` es su Qwen4 en el Splash del 8704
-(INFRA-2030): mismo corte, sin fallback: con el Mac dormido da error (INFRA-2040).
+`connect_timeout_seconds` de su `model_info` sin recortar la lectura. Su Qwen4, en el Splash del 8704
+(INFRA-2030), es el primer destino (`order: 1`) de `qwen4-35b` y de `qwen4-35b-uncensored`: solo tiene los pesos sin censura y
+contesta con ellos a los dos nombres (Dani, 31-12-2026). Si falla, el Router va al Infernix de dgx3 (`order: 2`), que distingue
+por el sello (`refusal:0` / `refusal:1.5`). Con los dos caídos da error: ningún otro modelo contesta (INFRA-2040).
 
 ## 3. Stack
 
@@ -235,7 +237,7 @@ esa petición como `format: text` sin mirar el nombre ni la sintaxis (DGX-2318, 
 vLLM las devuelve como `custom_tool_call`. Además, vLLM copia tal cual las partes `input_text` de un
 `custom_tool_call_output` y el modelo no ve la salida: en esos deployments, la que llega como lista va como
 `function_call_output` (INFRA-2160). Las herramientas `function` no se tocan. El desborde a Alibaba
-y el resto de residentes que admiten gramática (Infernix `qwen4-35b-uncensored`, Splash `qwen4-35b`) conservan la petición original; el
+y el resto de residentes que admiten gramática (Splash e Infernix, con `qwen4-35b` y `qwen4-35b-uncensored`) conservan la petición original; el
 catálogo sigue anunciando la herramienta nativa, y las herramientas custom sin gramática no cambian.
 
 **Semántica del tope `max_parallel_requests` (SC-2917 + DGX-2381):** el excedente sobre el tope

@@ -69,7 +69,7 @@ def test_el_uncensored_es_el_gemelo_del_glimmer():
 def test_uncensored_entra_en_la_puerta_de_keys_y_sin_fallback():
     mod = hook_gate(
         {"_uncensored_access_denied", "_apply_uncensored_fallback_policy"},
-        {"UNCENSORED_GATED_ALIASES", "TOOLING_UNCENSORED_ALIASES",
+        {"UNCENSORED_GATED_ALIASES", "UNCENSORED_ORDERED_ALIASES", "TOOLING_UNCENSORED_ALIASES",
          "TOOLING_UNCENSORED_MODE_TARGETS", "UNCENSORED_ALLOWED_KEY_ALIASES"},
         {},
     )

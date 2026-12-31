@@ -30,6 +30,7 @@ def deployment_hook():
                   and node.name == "async_pre_call_deployment_hook")
     from contextvars import ContextVar
     namespace = {"_bound_connect_timeout": lambda kwargs: kwargs.get("bounded", False),
+                 "_prefix_cache_off": lambda kwargs: False,
                  "_turno_flash": ContextVar("turno_flash", default=None)}
     helper = next(node for node in tree.body
                   if isinstance(node, ast.FunctionDef) and node.name == "_custom_para_vllm")
