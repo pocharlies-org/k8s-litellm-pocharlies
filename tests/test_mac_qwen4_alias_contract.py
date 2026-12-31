@@ -53,13 +53,14 @@ def test_despues_dgx3_con_el_sello_de_cada_nombre(alias):
     assert params["extra_body"] == {"cache_salt": sello, "cache_prompt": False}
     assert info["id"] == id_dgx3
     assert info["backend"] == "dgx3"
+    assert info["prefix_cache"] is False
 
 
 @pytest.mark.parametrize("alias", ALIAS)
 def test_los_dos_destinos_anuncian_lo_mismo(alias):
     """El menu, la vision y los limites no pueden depender de quien conteste."""
     mac, dgx3 = (d["model_info"] for d in _destinos(alias))
-    propios = {"id", "backend", "connect_timeout_seconds"}
+    propios = {"id", "backend", "connect_timeout_seconds", "prefix_cache"}
     assert {k: v for k, v in mac.items() if k not in propios} == {k: v for k, v in dgx3.items() if k not in propios}
     assert mac["supported_reasoning_efforts"] == ALIAS[alias][4]
     assert mac["disable_background_health_check"] is True

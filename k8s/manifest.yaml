@@ -646,7 +646,8 @@ data:
     # `cache_prompt: false`: la cache de prefijos de Infernix indexa por tokens, no por `cache_salt`, asi que sin esto
     # una peticion abliterada reutilizaria (y dejaria) bloques de KV calculados con otra fuerza. Con false ni lee ni
     # escribe esa cache (CacheParticipation::Disabled en generation_service.cpp): estos alias pagan el prefijo en cada
-    # peticion. El hook lo repone si la peticion trae su `extra_body` (`_preserve_uncensored_seal`).
+    # peticion. Un `extra_body` de la peticion sustituye al de aqui: `prefix_cache: false` hace que el hook lo reponga,
+    # solo en este destino (`_prefix_cache_off`).
     # Gate: entra en UNCENSORED_GATED_ALIASES (puerta de keys) y en ABLITERATED_HEALTH_URLS (sin esa entrada el gate
     # responde 503 con `abliterated_health_url_missing` aunque el motor este sano).
     # DGX-2319: sin fallback a otro modelo; el salto del Mac a dgx3 es entre destinos del mismo alias
@@ -670,6 +671,7 @@ data:
         id: qwen4-35b-tp1
         mode: chat
         backend: dgx3
+        prefix_cache: false
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
@@ -728,6 +730,7 @@ data:
         id: qwen4-35b-uncensored-tp1
         mode: chat
         backend: dgx3
+        prefix_cache: false
         max_input_tokens: 262144
         max_output_tokens: 16384
         supports_function_calling: true
@@ -7927,6 +7930,16 @@ data:
         except Exception as e:  # nunca romper una peticion por esto
             log.debug("_apply_family_sampling error: %s", e)
 
+    def _prefix_cache_off(kwargs):
+        """Un destino con `prefix_cache: false` en su model_info recibe siempre `cache_prompt: false`: su cache de
+        prefijos no distingue sellos y los dos nombres de Qwen4 la comparten. Va por destino y no por alias para no
+        quitarle la cache al Splash del MacBook. True si cambio algo."""
+        info = kwargs.get("model_info")
+        if not isinstance(info, dict) or info.get("prefix_cache") is not False:
+            return False
+        kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), "cache_prompt": False}
+        return True
+
     def _bound_connect_timeout(kwargs):
         """INFRA-1991: un destino que puede estar apagado (`connect_timeout_seconds` en su model_info)
         corta la CONEXION pronto sin recortar la lectura de un prompt largo. Un `timeout` numerico vale
@@ -8137,17 +8150,6 @@ data:
         except Exception as e:  # nunca romper una peticion por esto
             log.debug("_apply_thinking_tier error: %s", e)
 
-    def _deployment_no_prompt_cache(alias):
-        """True si alguna deployment de `alias` declara `cache_prompt: false` (Infernix de dgx3)."""
-        try:
-            from litellm.proxy.proxy_server import llm_router
-            deps = (llm_router.get_model_list(model_name=alias) or ()) if llm_router is not None else ()
-            return any(((dep.get("litellm_params") or {}).get("extra_body") or {}).get("cache_prompt") is False
-                       for dep in deps)
-        except Exception as e:
-            log.debug("_deployment_no_prompt_cache(%s): %s", alias, e)
-            return False
-
     def _deployment_cache_salt(alias):
         """`cache_salt` que la deployment declara para `alias`, o None.
 
@@ -8195,20 +8197,12 @@ data:
         NO PISA UN SELLO EXPLICITO. Si la peticion ya trae su propio `cache_salt`
         manda ese: es como el playground barre lambdas sobre el alias base, y
         quitarselo seria cambiarle el lambda a quien lo pidio a mano.
-
-        `cache_prompt: false` se repone igual, con sello explicito o sin el: los dos nombres de Qwen4 comparten el
-        Infernix de dgx3, cuya cache de prefijos no distingue sellos.
         """
         try:
             body = data.get("extra_body")
-            if not isinstance(body, dict):
+            if not isinstance(body, dict) or body.get("cache_salt"):
                 return
-            alias = (data.get("model") or "").strip()
-            if _deployment_no_prompt_cache(alias):
-                body["cache_prompt"] = False
-            if body.get("cache_salt"):
-                return
-            salt = _deployment_cache_salt(alias)
+            salt = _deployment_cache_salt((data.get("model") or "").strip())
             if not salt:
                 return
             body["cache_salt"] = salt
@@ -9087,6 +9081,7 @@ data:
                 if pendiente:
                     await session_router.confirmar_respaldo(*pendiente)
             bounded = _bound_connect_timeout(kwargs)
+            bounded = _prefix_cache_off(kwargs) or bounded
             if call_type == "aresponses":
                 # DGX-2318: vLLM 0.35 (residentes del ns llm; protocol.py `check_custom_tool_format`)
                 # rechaza `type: custom` con `format: grammar` ("only free-form text custom tools are
@@ -17152,7 +17147,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-19a2f5d03d81
+        config.k8s.e-dani.com/revision: config-1f84dba627fe
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18196,7 +18191,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-19a2f5d03d81
+        config.k8s.e-dani.com/revision: config-1f84dba627fe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18514,7 +18509,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-19a2f5d03d81
+        config.k8s.e-dani.com/revision: config-1f84dba627fe
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19107,7 +19102,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-19a2f5d03d81
+        config.k8s.e-dani.com/revision: config-1f84dba627fe
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

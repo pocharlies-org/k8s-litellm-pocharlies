@@ -38,15 +38,15 @@ def _configmap():
 CONFIG = yaml.safe_load(_configmap()["config.yaml"])
 
 
-def _politica_del_hook():
-    quiero = {"_apply_uncensored_fallback_policy", "UNCENSORED_GATED_ALIASES", "UNCENSORED_ORDERED_ALIASES",
+def _hook():
+    quiero = {"_apply_uncensored_fallback_policy", "_prefix_cache_off", "UNCENSORED_GATED_ALIASES", "UNCENSORED_ORDERED_ALIASES",
               "TOOLING_UNCENSORED_ALIASES", "TOOLING_UNCENSORED_MODE_TARGETS"}
     nodos = [n for n in ast.parse(_configmap()["litellm_strip_params.py"]).body
              if getattr(n, "name", None) in quiero
              or isinstance(n, ast.Assign) and any(getattr(t, "id", None) in quiero for t in n.targets)]
     ns = {}
     exec(compile(ast.Module(body=nodos, type_ignores=[]), "<hook>", "exec"), ns)  # noqa: S102
-    return ns["_apply_uncensored_fallback_policy"]
+    return ns["_apply_uncensored_fallback_policy"], ns["_prefix_cache_off"]
 
 
 class Motor:
@@ -76,13 +76,13 @@ class Motor:
 
 
 class Destinos(CustomLogger):
-    def __init__(self):
+    def __init__(self, prefix_cache_off):
         super().__init__()
-        self.vistos = []
+        self.vistos, self.prefix_cache_off = [], prefix_cache_off
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
         self.vistos.append((kwargs.get("metadata") or {}).get("model_group"))
-        return None
+        return kwargs if self.prefix_cache_off(kwargs) else None
 
 
 def _router(mac, dgx3):
@@ -114,7 +114,8 @@ async def _pide(router, politica, alias, **cliente):
 
 
 async def main():
-    destinos, politica = Destinos(), _politica_del_hook()
+    politica, prefix_cache_off = _hook()
+    destinos = Destinos(prefix_cache_off)
     litellm.callbacks = [destinos]
     mac, dgx3 = await Motor("mac").arranca(), await Motor("dgx3").arranca()
 
@@ -123,6 +124,7 @@ async def main():
         for alias in QWEN4:
             for _ in range(5):
                 assert await _pide(router, politica, alias) == "mac", alias
+            assert "cache_prompt" not in mac.cuerpos[-1], mac.cuerpos[-1]  # el Mac conserva su cache de prefijos
             assert ("abliterated" in mac.cuerpos[-1]["model"]) is alias.endswith("-uncensored"), mac.cuerpos[-1]
     assert not dgx3.cuerpos
     print("criterio 1: con el Mac en pie contesta el Mac a los dos nombres")
@@ -132,6 +134,11 @@ async def main():
         for _ in range(5):  # el fallo del Mac no lo aparta ni aparta a dgx3
             assert await _pide(router, politica, alias) == "dgx3", alias
         assert (dgx3.cuerpos[-1]["cache_salt"], dgx3.cuerpos[-1]["cache_prompt"]) == (sello, False), dgx3.cuerpos[-1]
+        # Un `extra_body` de la peticion (el hook siempre pone uno) sustituye al del destino: `cache_prompt` vuelve.
+        propio = {"extra_body": {"cache_salt": sello, "chat_template_kwargs": {"enable_thinking": False}}}
+        assert await _pide(router, politica, alias, **propio) == "dgx3", alias
+        assert dgx3.cuerpos[-1]["cache_prompt"] is False, dgx3.cuerpos[-1]
+        assert dgx3.cuerpos[-1]["chat_template_kwargs"] == {"enable_thinking": False}, dgx3.cuerpos[-1]
     print("criterio 2: con el Mac caido contesta dgx3 con el sello de cada nombre")
 
     router = _router(CAIDO, CAIDO)
