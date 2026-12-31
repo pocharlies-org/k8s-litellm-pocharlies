@@ -2678,6 +2678,9 @@ contracts:
     note: >-
       ADD 2026-12-24 (INFRA-1991, Dani): Muse Glimmer en el Splash del MacBook de Dani. Sin fallback
       ni sondeo de fondo; el nombre lo escriben los clientes en sus listas cerradas.
+      ADD 2026-12-31 (Dani, encargo OpenChat / Open WebUI): el par `glimmer-1.5MBPRO-uncensored`
+      apunta al mismo Splash (modelo `mlx-community/Muse-Glimmer-1.5-30B-Uncensored-MLX-4bit`,
+      mismos parametros, `ui_order` 120) y entra en UNCENSORED_GATED_ALIASES.
   - id: dgx.litellm.model-alias.anthropic-haiku-5-5.v1
     kind: schema
     value: anthropic-haiku-5-5

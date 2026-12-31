@@ -221,6 +221,11 @@ data:
     # Splash parado el error es visible y nunca contesta otro modelo. `connect_timeout_seconds` (lo aplica
     # el hook del deployment) corta la conexion a los 5 s sin recortar el turno largo de 600 s.
     # CONTRACT: dgx.litellm.model-alias.mac-splash.v1
+    # 31-12-2026: medido en vivo contra el Splash, `glimmer-1.5MBPRO` responde con
+    # "model": "mlx-community/Muse-Glimmer-1.5-30B-Uncensored-MLX-4bit" y su entrada
+    # `meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K` en GET /v1/models lleva `root`
+    # al mismo Uncensored MLX-4bit. La entrada se queda como esta: el que decide los
+    # pesos que carga es el Splash.
     - model_name: glimmer-1.5MBPRO
       litellm_params:
         model: openai/meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K
@@ -235,6 +240,41 @@ data:
         ui_group: Local · gratis
         ui_group_order: 10
         ui_order: 110
+        mode: chat
+        max_input_tokens: 1048576
+        max_output_tokens: 32768
+        supports_function_calling: true
+        supports_vision: true
+        supports_reasoning: true
+        supported_reasoning_efforts: [low, medium, high, xhigh]
+        reasoning_effort_levels: [low, medium, high, xhigh]
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        connect_timeout_seconds: 5
+        disable_background_health_check: true
+    # 31-12-2026 (Dani, encargo OpenChat / Open WebUI): el selector «Elegir modelo» de
+    # OpenChat pide los seis locales, este incluido. Variante uncensored del MISMO Splash
+    # (mismo api_base 100.82.219.103:8703, IP literal, sin clave de origen): los mismos
+    # parametros que `glimmer-1.5MBPRO` — sin fallback, sin sondeo de fondo,
+    # `connect_timeout_seconds` 5 y `resident_never_cools`, con `ui_order` 120 para que
+    # salga justo detras. El id que se pide es el que publica GET /v1/models del Splash.
+    # Entra en UNCENSORED_GATED_ALIASES (puerta de keys y sin fallback; OpenChat va con
+    # la key `open-webui-v3`, que esta en la lista permitida).
+    # CONTRACT: dgx.litellm.model-alias.mac-splash.v1
+    - model_name: glimmer-1.5MBPRO-uncensored
+      litellm_params:
+        model: openai/mlx-community/Muse-Glimmer-1.5-30B-Uncensored-MLX-4bit
+        api_base: http://100.82.219.103:8703/v1
+        api_key: not-used
+        timeout: 600
+        num_retries: 0
+        max_retries: 0
+      model_info:
+        <<: *resident_never_cools
+        name: Muse Glimmer 1.5 30B · sin censura
+        ui_group: Local · gratis
+        ui_group_order: 10
+        ui_order: 120
         mode: chat
         max_input_tokens: 1048576
         max_output_tokens: 32768
@@ -4238,9 +4278,13 @@ data:
     # (lineas ~3869 y ~8540), y meter un nombre de modelo ahi cambiaria ese comportamiento por rebote. Lo que
     # importa es la consecuencia: si un alias abliterado no esta en este conjunto, la puerta de keys NO corre
     # y la ablacion queda abierta a cualquier key.
+    # 31-12-2026 (Dani, encargo OpenChat / Open WebUI): `glimmer-1.5MBPRO-uncensored`, la variante
+    # sin censura del Splash de Glimmer, entra igual que `qwen4-35b-uncensored` y NO en
+    # TOOLING_UNCENSORED_ALIASES. La key de OpenChat (`open-webui-v3`) ya esta en
+    # UNCENSORED_ALLOWED_KEY_ALIASES, asi que el selector la puede pedir.
     UNCENSORED_GATED_ALIASES = TOOLING_UNCENSORED_ALIASES | frozenset(
         TOOLING_UNCENSORED_MODE_TARGETS.values()
-    ) | frozenset({"qwen4-35b-uncensored"})
+    ) | frozenset({"qwen4-35b-uncensored", "glimmer-1.5MBPRO-uncensored"})
 
     def _uncensored_access_denied(requested, key_label):
         """(bool, detalle) si esta key NO puede pedir la ruta abliterada."""
@@ -17069,7 +17113,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
+        config.k8s.e-dani.com/revision: config-ec8813fb8149
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18117,7 +18161,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
+        config.k8s.e-dani.com/revision: config-ec8813fb8149
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18435,7 +18479,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
+        config.k8s.e-dani.com/revision: config-ec8813fb8149
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19028,7 +19072,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
+        config.k8s.e-dani.com/revision: config-ec8813fb8149
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
