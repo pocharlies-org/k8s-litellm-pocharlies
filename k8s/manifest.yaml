@@ -17983,8 +17983,10 @@ data:
 # DGX-1099: un setup-token de Claude (1 año, scope user:inference) por cuenta: items
 # `claude-cuenta-<id>` del vault k8s-pocharlies (campo `token`), por id, forma Connect.
 # Son credenciales de maquina con un solo consumidor en el cluster; security los movio
-# de llavero aqui (SC-2745) y es quien los escribe. Una cuenta nueva = su item en
-# k8s-pocharlies + una linea aqui + su entrada claude-acct-<id> en el model_list.
+# de llavero aqui (SC-2745) y es quien los escribe. `key` es el identificador del item,
+# no su nombre. Esta linea es solo una parte del alta; el procedimiento entero, en
+# «Añadir una cuenta de Claude» de dgx-infra:
+# https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:

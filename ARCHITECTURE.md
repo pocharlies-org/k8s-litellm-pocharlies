@@ -94,9 +94,9 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): las cuentas preexistentes del manifiesto se identifican como `claude-acct-<id>`
-y reciben sus credenciales del ExternalSecret `litellm-claude-cuentas` (SC-2745). Este es el inventario estático que
-consume el router, no la vía de alta. Las virtual keys
+**Claude por suscripción** (DGX-1099): cada cuenta es una entrada `claude-acct-<id>` de `k8s/manifest.yaml`
+y recibe su credencial del ExternalSecret `litellm-claude-cuentas` (SC-2745). Es la única lista de cuentas que lee el
+router: el alta pasa por aquí, y la cuenta no se usa hasta activarla en el panel. Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
 (`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
@@ -116,7 +116,8 @@ por Alibaba desactivado se levanta solo para este salto local. Las sesiones de l
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
 despachado por `Agent` pide el `model:` de git).
 
-Para añadir una cuenta o refrescar su cuota, sigue la [guía canónica del panel Control Nexus](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api).
+Para añadir o quitar una cuenta, o ver su cuota, sigue «[Añadir una cuenta de Claude](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api)» (`dgx-infra`): aquí no se repiten los pasos.
+
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
 (`PLAN_GATEWAY_TOKEN_<NOMBRE>`): **Studio** (dgx-infra, `control-nexus`) y **omnivoice** (k8s-ai, ns `llm`); galan no lo
