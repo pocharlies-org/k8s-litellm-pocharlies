@@ -740,6 +740,29 @@ contracts:
       INFRA-1243 (09-11, 2): alibaba.router_fallback=false ya no estampa fallbacks:[] sino router_settings.fallbacks sin los destinos alibaba-* (_fallbacks_sin_alibaba): corta qwen38-flash-next/correo-clasificador -> alibaba-q38-flash y deja las aristas *-mac. Mismo campo y mismos valores: sin .vN+1. Pinned by tests/test_router_fallback_switch_contract.py.
       DGX-2205 (12-12-2026, Dani): fuera la arista `qwen38-flash-next -> alibaba-q38-flash` del mapa (Alibaba corta a 60 s de silencio y el residente sube a 600 s: el rebote mataba el turno largo). El interruptor `alibaba.router_fallback` no cambia de campo ni de valores; lo que apaga es lo que queda (correo-clasificador -> alibaba-q38-flash). Sin .vN+1.
       DGX-2713 (30-12-2026, Dani): fuera `stt-vivo` y `stt-parakeet`; un solo papel STT, `stt` (Whisper), y sus alias `stt-turbo` y `whisper-1`. El unico audio en streaming, el micro de Jarvis, va directo a Nemotron y no pasa por LiteLLM.
+  - id: dgx.litellm.claude-local-fallback.v1
+    kind: schema
+    value: local-flash
+    anchor: 'CLAUDE_LOCAL_FALLBACK = "local-flash"'
+    role: publisher
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      INFRA-2360 (2026-12-31, Dani, INFRA-2129 4511). Cuando ninguna cuenta
+      Claude tiene hueco (claude_account_filter devuelve []), un `claude-*`
+      cae POR PETICION a `local-flash` (alias local -> residente
+      deepseek-v41-flash), en vez de responder 429 «No deployments available
+      for selected model». El hook `_claude_local_fallback` estampa
+      data["fallbacks"] = ["local-flash"] para claude-* sin sello propio; no
+      hay arista claude-* en router_settings.fallbacks y la cadena no incluye
+      Alibaba, OpenRouter ni otro proveedor de pago. Con cuota disponible el
+      Router contesta con Claude y no usa el respaldo. Las keys de
+      NO_FALLBACK_KEY_ALIASES y un disable_fallbacks del cliente siguen
+      sellados; el sello de compania (Alibaba desactivado) se levanta solo
+      para este salto, que va al residente. Pinned by
+      tests/test_claude_local_fallback_contract.py y
+      tests/integration/claude_local_fallback.py.
   - id: dgx.litellm.claude-quota.v1
     kind: schema
     value: claude:quota:<account-id>

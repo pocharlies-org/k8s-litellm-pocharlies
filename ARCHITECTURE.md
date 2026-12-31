@@ -103,8 +103,14 @@ nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con
 se queda en su cuenta hasta que esa cuenta pasa su salto (o da 429 o créditos), y entonces salta; sin política, ninguna. `claude_quota.py` guarda la cuota de cada respuesta en
 `claude:quota:<id>`. Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
 solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin fallbacks y
-sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compañía (`x-claude-class: company`) usan la lista
+`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin arista en
+`router_settings.fallbacks` y sin mensajes en Langfuse (`turn_off_message_logging`). Desde INFRA-2360
+(Dani, 31-12-2026), si ninguna cuenta tiene hueco el hook `litellm_strip_params` estampa por petición
+`fallbacks: ["local-flash"]` (alias local al residente `deepseek-v41-flash`, sin proveedor de pago en la
+cadena; contrato `dgx.litellm.claude-local-fallback.v1`) y el turno lo contesta el residente; con cuota
+disponible el Router sigue contestando con Claude y no usa el respaldo. Las keys de
+`NO_FALLBACK_KEY_ALIASES` y un `disable_fallbacks` del cliente conservan su sello; el sello de compañía
+por Alibaba desactivado se levanta solo para este salto local. Las sesiones de la compañía (`x-claude-class: company`) usan la lista
 `claude_accounts["compania"]` sea cual sea su key, y `apply_company_policy` les aplica el interruptor «Claude» y
 `company.claude_gate` (rewrite al residente con tope, o 403), lo que antes hacía el claude-router del x86. Con «Claude»
 apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
