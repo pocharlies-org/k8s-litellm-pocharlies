@@ -98,23 +98,25 @@ Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `
 y recibe su credencial del ExternalSecret `litellm-claude-cuentas` (SC-2745). Es la única lista de cuentas que lee el
 router: el alta pasa por aquí, y la cuenta no se usa hasta activarla en el panel. Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
-nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con la política por key que publica el panel
-(`claude_accounts` de `/api/model-routing/config`): la primera de su lista por debajo de su salto; una conversación empezada
-se queda en su cuenta hasta que esa cuenta pasa su salto (o da 429 o créditos), y entonces salta; sin política, ninguna. `claude_quota.py` guarda la cuota de cada respuesta en
-`claude:quota:<id>`. Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
-solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin arista en
-`router_settings.fallbacks` y sin mensajes en Langfuse (`turn_off_message_logging`). Desde INFRA-2360
-(Dani, 31-12-2026), si ninguna cuenta tiene hueco el hook `litellm_strip_params` estampa por petición
-`fallbacks: ["local-flash"]` (alias local al residente `deepseek-v41-flash`, sin proveedor de pago en la
-cadena; contrato `dgx.litellm.claude-local-fallback.v1`) y el turno lo contesta el residente; con cuota
-disponible el Router sigue contestando con Claude y no usa el respaldo. Las keys de
-`NO_FALLBACK_KEY_ALIASES` y un `disable_fallbacks` del cliente conservan su sello; el sello de compañía
-por Alibaba desactivado se levanta solo para este salto local. Las sesiones de la compañía (`x-claude-class: company`) usan la lista
-`claude_accounts["compania"]` sea cual sea su key, y `apply_company_policy` les aplica el interruptor «Claude» y
-`company.claude_gate` (rewrite al residente con tope, o 403), lo que antes hacía el claude-router del x86. Con «Claude»
-apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o block, 403 (SC-2667: un rol del plugin
-despachado por `Agent` pide el `model:` de git).
+nombre de Anthropic. El panel publica una lista por key en `claude_accounts` de `/api/model-routing/config`
+(Orca y sus bots heredan Atlantic mediante alias); las identidades de servicio de correo y Nova conservan su cuenta
+fija. `session_router.claude_account_filter` intersecta la lista del alias autenticado con los deployments disponibles
+y sin lista no elige cuenta. Una conversación conserva su pin mientras sea elegible; para una nueva o al cambiar, gana
+el mayor margen semanal por hora hasta el reinicio, y el orden desempata. La clase de tráfico no cambia la lista ni
+sustituye el modelo Claude: el proxy ignora la lista histórica `compania` y los antiguos interruptores de Claude, y la
+clase sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
+
+`claude_quota.py` guarda la cuota de cada respuesta en `claude:quota:<id>`. Un 429 con modelo identificado crea
+`claude:park:<id>:<modelo>` con el plazo de `Retry-After` en segundos (60 por defecto); no inhabilita otros modelos.
+Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos solo va a las
+cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
+`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin arista en `router_settings.fallbacks` y sin
+mensajes en Langfuse (`turn_off_message_logging`). Desde INFRA-2360 (Dani, 31-12-2026), si ninguna cuenta tiene hueco el
+hook `litellm_strip_params` estampa por petición `fallbacks: ["local-flash"]` (alias local al residente
+`deepseek-v41-flash`, sin proveedor de pago en la cadena; contrato `dgx.litellm.claude-local-fallback.v1`) y el turno lo
+contesta el residente; con cuota disponible el Router sigue contestando con Claude. Las keys de
+`NO_FALLBACK_KEY_ALIASES` y un `disable_fallbacks` del cliente conservan su sello; el sello de compañía por Alibaba
+desactivado se levanta solo para este salto local.
 
 Para añadir o quitar una cuenta, o ver su cuota, sigue «[Añadir una cuenta de Claude](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api)» (`dgx-infra`): aquí no se repiten los pasos.
 
