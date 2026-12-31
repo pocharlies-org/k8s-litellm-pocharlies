@@ -74,19 +74,20 @@ async def main(path):
         enviados.append((kwargs.get("model"), (kwargs.get("metadata") or {}).get("model_group")))
         return await previo(kwargs, call_type)
 
-    # Sin dashboard, arbitro ni proveedores: solo la Valkey del harness.
+    # Aislamiento del harness: sin dashboard, arbitro ni proveedores; solo la Valkey aislada.
     hook._compute_mode_state = perfil
     hook._refusal_lambda_for_async = sin_dial
     sr._config = config
     sr._sticky_get = sticky
-    sr._claude_plan_allowed = lambda config, data: True
-    sr._ensure_vllm_poller = sr._ensure_sessions_poller = sr._ensure_sidecar_poller = lambda: None
+    sr._claude_plan_allowed = lambda _cfg, _data: True
+    sr._ensure_vllm_poller = sr._ensure_sessions_poller = lambda: None
+    sr._ensure_sidecar_poller = lambda: None
     sr.use_valve_profile(estado)
     cb.async_filter_deployments = filtrar
     cb.async_pre_call_deployment_hook = registrar
-    limites.ESPERA_MAX_S = 5
     litellm.callbacks = [cb]
     await setup_proxy_callbacks(proxy_server.app, [cb])
+    limites.ESPERA_MAX_S = 5
 
     def _mock(group, model, content, model_id):
         return {"model_name": group, "model_info": {"id": model_id},

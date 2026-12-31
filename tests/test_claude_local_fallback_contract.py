@@ -6,16 +6,14 @@ POR PETICION (`data["fallbacks"] = ["local-flash"]`), no una arista de
 `router_settings.fallbacks`; el destino es un alias local con `model_group_alias` al
 residente y sin salida a Alibaba/OpenRouter/otro proveedor de pago.
 """
-import ast
-import copy
-import types
+import ast, copy, types
 from pathlib import Path
 
-import pytest
-import yaml
+import pytest, yaml
 
 
-MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
+RAIZ = Path(__file__).resolve().parents[1]
+MANIFEST = RAIZ / "k8s" / "manifest.yaml"
 DOCS = [d for d in yaml.safe_load_all(MANIFEST.read_text()) if d]
 CM = next(d for d in DOCS if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "litellm-config")
 CFG = yaml.safe_load(CM["data"]["config.yaml"])
@@ -37,24 +35,28 @@ def _hook_source():
     return CM["data"]["litellm_strip_params.py"]
 
 
+def _cargar_hook():
+    """Extrae del hook embebido solo las funciones y constantes de este contrato."""
+    arbol = ast.parse(_hook_source())
+    nodos = []
+    for n in arbol.body:
+        if isinstance(n, ast.FunctionDef) and n.name in WANT_FN:
+            nodos.append(n)
+        elif isinstance(n, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id in WANT_CONST for t in n.targets
+        ):
+            nodos.append(n)
+    faltan = WANT_FN - {n.name for n in nodos if isinstance(n, ast.FunctionDef)}
+    assert not faltan, f"el hook ya no define: {sorted(faltan)}"
+    modulo = types.ModuleType("respaldo_local_claude")
+    modulo.copy = copy
+    exec(compile(ast.Module(body=nodos, type_ignores=[]), "<hook>", "exec"), modulo.__dict__)
+    return modulo
+
+
 @pytest.fixture(scope="module")
 def hook():
-    tree = ast.parse(_hook_source())
-    keep = [
-        node
-        for node in tree.body
-        if (isinstance(node, ast.FunctionDef) and node.name in WANT_FN)
-        or (
-            isinstance(node, ast.Assign)
-            and any(getattr(target, "id", "") in WANT_CONST for target in node.targets)
-        )
-    ]
-    missing = WANT_FN - {node.name for node in keep if isinstance(node, ast.FunctionDef)}
-    assert not missing, f"el hook ya no define: {sorted(missing)}"
-    module = types.ModuleType("claude_local_fallback")
-    module.copy = copy
-    exec(compile(ast.Module(body=keep, type_ignores=[]), "<hook>", "exec"), module.__dict__)
-    return module
+    return _cargar_hook()
 
 
 def _key(alias):
