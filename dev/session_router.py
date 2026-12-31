@@ -50,8 +50,7 @@
 #   3. plan EXPLÍCITO del panel (session_plans[sid]): local -> residente y
 #      ENCOLA si está lleno, NUNCA rechazo instantáneo (es decisión del
 #      usuario); alibaba -> alibaba; claude -> claude-* con su beta y su tope
-#      (DGX-1099) si quien pide tiene cuentas en claude_accounts (la compañía, además,
-#      con company.claude encendido); si no, residente.
+#      solo si la key tiene cuentas en claude_accounts; si no, residente.
 #   4. sticky (solo sesiones de plan default): binding en Valkey; destino solo
 #      si está sano (residente: compute-mode listo y, con la válvula activa,
 #      hueco < local_slots; alibaba: sin cooldown); si hay hueco se re-vincula.
@@ -370,18 +369,7 @@ COMPANY_CLASS = "company"
 # (b) si pide un `alibaba-*` explícito se rechaza con 403. Solo la compañía: el resto de
 # consumidores conserva su fallback.
 ALIBABA_PREFIX = "alibaba-"
-DEFAULT_COMPANY = {"claude": True, "alibaba": True}
-# DGX-1099 (opción B, 19-10): las reglas de Claude de la compañía que aplicaba el
-# claude-router del x86 viven aquí, en apply_company_policy, sobre peticiones `claude-*`
-# de clase company:
-#   company.claude = false -> 403 (y un plan claude no la saca del residente);
-#   company.claude_gate    -> fuera de `allow`: rewrite a `target` con tope de max_tokens,
-#                             o block (403); ausente o basura = off;
-#   cuentas                -> la lista claude_accounts["compania"] del panel, sea cual
-#                             sea la key (sustituye al reparto CLAUDE_CONFIG_DIR del x86).
-CLAUDE_GATE_MODES = ("off", "rewrite", "block")
-CLAUDE_GATE_OFF = {"mode": "off", "allow": [], "target": "", "max_tokens": 0}
-COMPANY_CLAUDE_ALIAS = "compania"
+DEFAULT_COMPANY = {"alibaba": True}
 
 # Interruptores «Fallbacks a Alibaba» (25-09-2026, Dani: poder dejar de usar Alibaba sin
 # PR). Los guarda el panel /inferencia (tarjeta ALIBABA · TOKEN PLAN) en el campo ADITIVO
@@ -527,25 +515,6 @@ def _sanitize_exempt(raw):
     return out
 
 
-def _sanitize_claude_gate(raw):
-    """company.claude_gate del panel -> {mode, allow, target, max_tokens}. Un target que
-    sea Claude o vacío no es destino: off (el router del x86 tampoco inventaba ruta)."""
-    if not isinstance(raw, dict) or raw.get("mode") not in CLAUDE_GATE_MODES:
-        return dict(CLAUDE_GATE_OFF)
-    target = raw.get("target") if isinstance(raw.get("target"), str) else ""
-    target = target.strip()
-    if raw["mode"] == "rewrite" and (not target or target.startswith(CLAUDE_PREFIX)):
-        return dict(CLAUDE_GATE_OFF)
-    allow = raw.get("allow") if isinstance(raw.get("allow"), list) else []
-    cap = raw.get("max_tokens")
-    return {
-        "mode": raw["mode"],
-        "allow": [str(x).strip() for x in allow if isinstance(x, str) and x.strip()],
-        "target": target,
-        "max_tokens": cap if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0 else 0,
-    }
-
-
 # SC-7587 (08-12-2026, Dani): topes de concurrencia de Orca, campo ADITIVO `orca_limites` de
 # dgx.model-routing.config.v2 = {por_mesa, orca_total, modelos_pago: {model_name: n},
 # modelos: {modelo_final: n}, proveedores: {proveedor: n}}. Enteros >= 0
@@ -590,18 +559,8 @@ def _key_alias(data):
     return None
 
 
-def _claude_policy_alias(data):
-    """De qué lista de claude_accounts sale la cuenta: la de la compañía para su clase,
-    la de la key para el resto."""
-    return COMPANY_CLAUDE_ALIAS if _claude_class(data) == COMPANY_CLASS else _key_alias(data)
-
-
 def _claude_plan_allowed(config, data):
-    """Un plan claude desvía si quien pide tiene cuentas y, siendo la compañía, su
-    interruptor «Claude» está encendido."""
-    if _claude_class(data) == COMPANY_CLASS and not (config.get("company") or {}).get("claude", True):
-        return False
-    return bool((config.get("claude_accounts") or {}).get(_claude_policy_alias(data)))
+    return bool((config.get("claude_accounts") or {}).get(_key_alias(data)))
 
 
 def _overflow_exempt(config, claude_class, key_alias):
@@ -994,7 +953,6 @@ def _sanitize(raw):
     # Solo un false bool apaga un interruptor de la compañía: ausente, null o basura = hoy.
     company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
     config["company"] = {k: company.get(k) is not False for k in DEFAULT_COMPANY}
-    config["company"]["claude_gate"] = _sanitize_claude_gate(company.get("claude_gate"))
     alibaba = raw.get("alibaba") if isinstance(raw.get("alibaba"), dict) else {}
     config["alibaba"] = {k: alibaba.get(k) is not False for k in DEFAULT_ALIBABA}
     config["overflow_exempt"] = _sanitize_exempt(raw.get("overflow_exempt"))
@@ -2434,8 +2392,7 @@ async def alibaba_account_filter(model, healthy_deployments, request_kwargs):
 
 # ── Cuentas de Claude por virtual key (DGX-1099, 18-10-2026) ─────────────────
 #
-# Claude Code y Paseo llaman a LiteLLM con la key de su MAQUINA (claude-x86 en
-# el x86, claude-mac, claude-cloudblue) y LiteLLM pone el setup-token de la
+# El alias autenticado elige la lista; LiteLLM pone el setup-token de la
 # cuenta. Hay UNA entrada `claude-*` por cuenta (model_info.id `claude-acct-<id>`,
 # api_key = su setup-token sk-ant-oat, que litellm manda como Bearer + beta oauth).
 # Que cuentas puede usar cada key, en que orden y con que salto lo decide Dani en
@@ -2508,14 +2465,14 @@ def _claude_is_mythos(model):
 # CONTRACT: dgx.litellm.claude-quota.v1
 # (ancla: claude:quota:) JSON de claude_quota_from_headers por cuenta, Valkey del router.
 CLAUDE_QUOTA_PREFIX = "claude:quota"
-# DGX-1649 (16-11-2026): los `claude-acct-*` sirven el grupo comodin `claude-*`, y
-# litellm mete esos deployments en `provider_default_deployment_ids`, donde el
-# cooldown del Router NO corre nunca (medido en vivo: 429s y `Cooldown
-# Deployments=[]` con `cooldown_time`/`allowed_fails` en el `model_info`). Un 429
-# sin cabeceras `anthropic-ratelimit-unified-*` lo aparca el callback
-# `claude_quota.py` escribiendo `cooldown_until` en la lectura de la cuenta (llega
-# con ventanas a medias y aun asi rechaza, asi que aparca todo 429).
+# Un 429 puntual no invalida otros modelos de la misma suscripción.
 CLAUDE_PARK_SECONDS = 60
+
+
+def claude_park_key(account, model):
+    return f"claude:park:{account}:{str(model).removeprefix('anthropic/').lower()}"
+
+
 # CONTRACT: dgx.session-router.claude-account-pin.v1
 # (ancla: claude_account_pin:v1:) valor = id de cuenta, Valkey del session router.
 CLAUDE_ACCOUNT_PIN_PREFIX = "claude_account_pin:v1"
@@ -2582,6 +2539,8 @@ def _sanitize_claude_accounts(raw):
     out = {}
     for alias, entries in raw.items():
         if not isinstance(alias, str) or not alias.strip() or not isinstance(entries, list):
+            continue
+        if alias.strip().lower() == "compania":  # panel anterior durante el despliegue
             continue
         clean, seen = [], set()
         for e in entries:
@@ -2650,7 +2609,7 @@ def claude_quota_from_headers(headers, now=None):
 
 def _claude_rejected(reading, now):
     """Rechazada (429 de suscripcion) o tirando de creditos, y su reset aun no llego.
-    Un `cooldown_until` (429 reciente, DGX-1649) la aparca aunque la lectura no lo diga."""
+    También respeta cooldown_until de Codex y de las lecturas anteriores al cambio."""
     if not reading:
         return False
     until = reading.get("cooldown_until")
@@ -2680,7 +2639,7 @@ def _claude_margen_por_hora(reading, entry, now):
 def _claude_over_salto(reading, entry, now, model=None):
     """La cuenta pasa de alguno de sus saltos (ventanas aun vigentes) o esta rechazada.
     Con un modelo Fable cuenta tambien su ventana propia contra `salto_fable` (DGX-1535)."""
-    if _claude_rejected(reading, now):
+    if (reading or {}).get("parked") or _claude_rejected(reading, now):
         return True
     if not reading:
         return False
@@ -2754,19 +2713,29 @@ async def _quota_mget(client, keys, stats):
         raise
 
 
-async def _claude_readings(client, ids):
+async def _claude_readings(client, ids, model):
     if client is None or not ids:
         return {}
+    keys = [f"{CLAUDE_QUOTA_PREFIX}:{i}" for i in ids] + [claude_park_key(i, model) for i in ids]
     try:
-        raw = await _quota_mget(client, [f"{CLAUDE_QUOTA_PREFIX}:{i}" for i in ids], CLAUDE_ACCOUNT_STATS)
+        raw = await _quota_mget(client, keys, CLAUDE_ACCOUNT_STATS)
     except Exception:
         return {}
     out = {}
-    for i, v in zip(ids, raw or ()):
+    for i, v, park in zip(ids, raw[:len(ids)], raw[len(ids):]):
         try:
-            out[i] = json.loads(v) if v else None
+            reading = json.loads(v) if v else None
         except ValueError:
-            out[i] = None
+            reading = None
+        if not isinstance(reading, dict):
+            reading = {}
+        if park:
+            reading["parked"] = True  # El TTL manda incluso con el marcador antiguo "1".
+            try:
+                reading["park_until"] = float(park)
+            except (TypeError, ValueError):
+                pass
+        out[i] = reading
     return out
 
 
@@ -2774,8 +2743,8 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     """Deja la cuenta de Claude que toca a esta key y esta conversacion (o ninguna).
 
     Lo llama el Router en cada eleccion, reintentos incluidos (un 429 aparta la
-    cuenta por cooldown y el reintento cae aqui con la siguiente). Grupos que no
-    son `claude-*`, o sin ids `claude-acct-*`, pasan intactos.
+    cuenta para ese modelo y el reintento cae aqui con la siguiente). Los grupos
+    sin suscripciones pasan intactos. Una entrada ajena no abre la lista entera.
 
     Un modelo Mythos (DGX-1713) solo puede ir a las cuentas de la lista de la key que
     tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS), y eso se aplica ANTES del pin, de los saltos y
@@ -2785,11 +2754,12 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     by_account = {}
     for dep in healthy_deployments:
         acct = _claude_deployment_account(dep)
-        if acct is None:
-            return healthy_deployments
-        by_account.setdefault(acct, dep)
+        if acct is not None:
+            by_account.setdefault(acct, dep)
+    if not by_account:
+        return healthy_deployments
     request_kwargs = request_kwargs or {}
-    alias = _claude_policy_alias(request_kwargs)
+    alias = _key_alias(request_kwargs)
     policies = (await _config()).get("claude_accounts") or {}
     if alias not in policies and time.monotonic() - _claude_refresh_at[0] >= 1.0:
         # Config fria (pod recien arrancado) o key nueva en el panel: un refresco
@@ -2829,7 +2799,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     except Exception:
         CLAUDE_ACCOUNT_STATS["redis_errors"] += 1
     now = time.time()
-    readings = await _claude_readings(client, [e["id"] for e in order])
+    readings = await _claude_readings(client, [e["id"] for e in order], model)
     return await _select_subscription(model, request_kwargs, alias, by_account, order, client,
                                       readings, now, CLAUDE_ACCOUNT_PIN_PREFIX, CLAUDE_ACCOUNT_STATS)
 
@@ -2995,9 +2965,9 @@ def _claude_libre_en(reading, entry, now, model):
     no se sabe. Manda el bloqueo que mas tarde acaba."""
     reading = reading or {}
     hasta = []
-    until = reading.get("cooldown_until")
-    if isinstance(until, (int, float)) and until > now:
-        hasta.append((until, 300))
+    for until in (reading.get("cooldown_until"), reading.get("park_until")):
+        if isinstance(until, (int, float)) and until > now:
+            hasta.append((until, 300))
     ventanas = [("five_hour", "salto_5h", 300), ("seven_day", "salto_7d", 10080)]
     if "fable" in str(model or "").lower():
         ventanas.append(("seven_day_fable", "salto_fable", 10080))
@@ -3016,6 +2986,13 @@ def _claude_libre_en(reading, entry, now, model):
     return max(hasta) if hasta else None
 
 
+def _reset_key(prefix, alias, sid, model):
+    # El pin se comparte, pero un 429 de Claude solo aparca ese modelo.
+    if prefix == CLAUDE_ACCOUNT_PIN_PREFIX:
+        return prefix, alias, sid, str(model).removeprefix("anthropic/").lower()
+    return prefix, alias, sid
+
+
 def usage_limit_reset(request_data):
     """(epoch, minutos de ventana) si la ultima seleccion de cuenta de esta peticion no
     encontro ninguna libre; None en cualquier otro caso."""
@@ -3023,8 +3000,8 @@ def usage_limit_reset(request_data):
     if model.startswith("gpt-"):
         prefix, alias = "codex_account_pin:v1", _key_alias(request_data) or "default"
     else:
-        prefix, alias = CLAUDE_ACCOUNT_PIN_PREFIX, _claude_policy_alias(request_data)
-    found = _sin_cupo.get((prefix, alias, _affinity_session_id(request_data)))
+        prefix, alias = CLAUDE_ACCOUNT_PIN_PREFIX, _key_alias(request_data)
+    found = _sin_cupo.get(_reset_key(prefix, alias, _affinity_session_id(request_data), model))
     if not found or time.monotonic() - found[0] > SIN_CUPO_TTL_SECONDS or found[1] <= time.time():
         return None
     return found[1], found[2]
@@ -3033,7 +3010,8 @@ def usage_limit_reset(request_data):
 async def _select_subscription(model, request_kwargs, alias, by_account, order, client, readings, now, prefix, stats):
     sid = _affinity_session_id(request_kwargs)
     key = f"{prefix}:{alias}:{sid}" if sid else None
-    _sin_cupo.pop((prefix, alias, sid), None)
+    reset_key = _reset_key(prefix, alias, sid, model)
+    _sin_cupo.pop(reset_key, None)
     pinned = None
     if key and client is not None:
         try:
@@ -3051,12 +3029,12 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
     if choice is None:
         stats["empty"] += 1
         _warn_throttled(f"{prefix}-sin-cupo:{alias}",
-                        f"{prefix}: todas las cuentas de {alias!r} han pasado su salto")
+                        f"{prefix}: sin cuenta apta para {model} en {alias!r} (cuota, rechazo o espera)")
         libres_en = [f for e in order if (f := _claude_libre_en(readings.get(e["id"]), e, now, model))]
         if libres_en:
             if len(_sin_cupo) >= 1000:
                 _sin_cupo.clear()
-            _sin_cupo[(prefix, alias, sid)] = (time.monotonic(), *min(libres_en))
+            _sin_cupo[reset_key] = (time.monotonic(), *min(libres_en))
         return []
     if pinned is not None:
         stats["moves"] += 1
@@ -3358,53 +3336,12 @@ async def alibaba_switches():
         return dict(DEFAULT_ALIBABA)
 
 
-def _company_claude(config, data, requested_model):
-    """Interruptor «Claude» y claude_gate de la compañía sobre un `claude-*`. Devuelve el
-    detalle de un 403 o None (con rewrite, data ya apunta al target).
-    Con Claude apagado y el gate en rewrite, también al target (SC-2667, decisión de Dani): un rol despachado
-    por `Agent` pide el `model:` de git del plugin y no hay lanzamiento que lo cambie."""
-    model = str(requested_model or data.get("model") or "")
-    if not model.startswith(CLAUDE_PREFIX):
-        return None
-    company = config.get("company") or {}
-    gate = company.get("claude_gate") or CLAUDE_GATE_OFF
-    apagado = company.get("claude", True) is False
-    if apagado and gate["mode"] != "rewrite":
-        log.warning("session_router: company pidio %r con Claude desactivado -> 403", model)
-        return {"error": "company_claude_disabled", "model": model,
-                "hint": ("La compañía tiene Claude desactivado en dgx.e-dani.com/"
-                         "claude-sessions#settings: usa el LLM local.")}
-    if not apagado and (gate["mode"] == "off" or model in gate["allow"]):
-        return None
-    if gate["mode"] == "block":
-        log.warning("session_router: claude_gate=block, company pidio %r -> 403", model)
-        return {"error": "company_claude_gate", "model": model, "allow": gate["allow"],
-                "hint": "Cámbiala en dgx.e-dani.com/claude-sessions#settings."}
-    data["model"] = gate["target"]
-    if gate["max_tokens"] and isinstance(data.get("max_tokens"), int) \
-            and data["max_tokens"] > gate["max_tokens"]:
-        data["max_tokens"] = gate["max_tokens"]
-    log.warning("session_router: claude_gate %r -> %r (company)", model, gate["target"])
-    return None
-
-
 async def apply_company_policy(data, requested_model):
-    """Reglas de la compañía. Lo llama litellm_strip_params en su async_pre_call_hook justo
-    después de la política de fallbacks por key, ANTES de resolver alias y de
-    apply_session_routing.
-
-    Devuelve (denegada, detalle). Sin clase company: (False, None) sin tocar nada. Primero
-    Claude (_company_claude: 403, o rewrite del gate). Después el interruptor «Fallback
-    Alibaba»: con Alibaba desactivado, un `alibaba-*` pedido o resuelto -> (True, detalle
-    para un 403); cualquier otro -> sella `disable_fallbacks` y (False, None).
-    Fail-open: cualquier fallo o config fría = (False, None) = comportamiento anterior."""
+    """Solo restringe el respaldo de Alibaba; la clase no elige modelo ni cuenta Claude."""
     try:
         if _claude_class(data) != COMPANY_CLASS:
             return False, None
         config = await _config()
-        denied = _company_claude(config, data, requested_model)
-        if denied is not None:
-            return True, denied
         # SC-2504 (Dani, 16-10): el interruptor es para el trabajo de la compañía (historias, épicas, Requests); el
         # supervisor —el CTO de Hermes— y el rol IT (SC-6212) conservan siempre su respaldo de Alibaba.
         if _hermes_profile(data) in ALIBABA_SIEMPRE or _company_rol(data) in COMPANY_ROL_SIEMPRE:

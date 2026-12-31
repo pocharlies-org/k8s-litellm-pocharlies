@@ -4,12 +4,13 @@ Claude CLI: la frase de cupo agotado con «earliest reset at <ISO Z>». Codex: t
 `usage_limit_reached` y cabeceras `x-codex-*`.
 """
 import ast
+import asyncio
 import json
 import re
 import time
 from types import SimpleNamespace
 
-from test_claude_account_filter import DOCS, FakeValkey, _kw, _pick, _pod, _quota
+from test_claude_account_filter import DOCS, FakeValkey, _claude_quota_module, _kw, _pick, _pick_model, _pod, _quota
 
 CM = next(d for d in DOCS if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "litellm-config")
 # Las dos expresiones con las que Orca reconoce el limite y su hora.
@@ -57,9 +58,26 @@ def test_el_429_de_claude_lleva_la_primera_hora_libre():
     assert not hasattr(error, "headers")
 
 
+def test_espera_de_opus_conserva_la_hora_sin_afectar_a_sonnet_ni_a_otra_key():
+    valkey = FakeValkey()
+    router = _pod(valkey)
+    callback = _claude_quota_module(valkey).proxy_handler_instance
+    for account, seconds in (("info", 60), ("correo", 120)):
+        kwargs = {"model": "claude-opus-5-5", "exception": SimpleNamespace(status_code=429),
+                  "litellm_params": {"model_info": {"id": f"claude-acct-{account}"}},
+                  "response_headers": {"Retry-After": str(seconds)}}
+        asyncio.run(callback.async_log_failure_event(kwargs, None, 0, 0))
+    assert _pick(router) == []
+    assert router.usage_limit_reset(_data(alias="claude-cloudblue")) is None
+    assert router.usage_limit_reset(_data("claude-sonnet-5-6")) is None
+    assert _pick_model(router, "claude-sonnet-5-6", "s1") == ["info"]
+    expected = float(valkey.data[router.claude_park_key("info", "claude-opus-5-5")])
+    assert router.usage_limit_reset(_data()) == (expected, 300)
+
+
 def test_el_429_de_codex_lleva_tipo_y_cabeceras():
     router, _ = _exhausted()
-    router._sin_cupo[("codex_account_pin:v1", "claude-atlantic-compania", "s1")] = (
+    router._sin_cupo[("codex_account_pin:v1", "claude-atlantic", "s1")] = (
         time.monotonic(), time.time() + 600, 10080)
     error = _error()
     assert _apply(router)(error, _data("gpt-6.3-astra"))

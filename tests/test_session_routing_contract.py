@@ -1288,26 +1288,10 @@ def _policy(mod, cfg, data, requested="tooling"):
     return asyncio.run(mod.apply_company_policy(data, requested))
 
 
-def _sin_gate(mod, raw):
-    """company saneado sin claude_gate (DGX-1099), que se prueba en test_claude_account_filter."""
-    out = dict(mod._sanitize(raw)["company"])
-    assert out.pop("claude_gate") == mod.CLAUDE_GATE_OFF
-    return out
-
-
-def test_company_sanitize_solo_un_false_bool_apaga(router_mod):
-    assert _sin_gate(router_mod, {}) == {
-        "claude": True, "alibaba": True}
-    assert _sin_gate(router_mod, {"company": {"alibaba": "false", "claude": 0}}) == {
-        "claude": True, "alibaba": True}
-    assert _sin_gate(router_mod, {"company": {"alibaba": False}}) == {
-        "claude": True, "alibaba": False}
-    assert _sin_gate(router_mod, {"company": ["basura"]}) == {
-        "claude": True, "alibaba": True}
-    assert _sin_gate(router_mod, {"company": {"bots_alibaba": True}}) == {
-        "claude": True, "alibaba": True}
-    assert router_mod.DEFAULT_CONFIG["company"] == {
-        "claude": True, "alibaba": True}
+def test_company_solo_conserva_el_interruptor_de_alibaba(router_mod):
+    for raw in ({}, {"company": {"alibaba": "false", "claude": False}}, {"company": ["basura"]}):
+        assert router_mod._sanitize(raw)["company"] == {"alibaba": True}
+    assert router_mod._sanitize({"company": {"alibaba": False}})["company"] == {"alibaba": False}
 
 
 def test_company_con_alibaba_permitido_no_toca_nada(router_mod):
