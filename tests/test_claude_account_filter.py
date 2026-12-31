@@ -19,7 +19,7 @@ MANIFEST = Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 DOCS = [d for d in yaml.safe_load_all(MANIFEST.read_text()) if d]
 CM = next(d for d in DOCS if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "litellm-config")
 POLICY = {
-    "claude-atlantic-compania": [{"id": "info", "salto_7d": 90, "salto_5h": 90},
+    "claude-atlantic": [{"id": "info", "salto_7d": 90, "salto_5h": 90},
                      {"id": "correo", "salto_7d": 90, "salto_5h": 90}],
     "claude-cloudblue": [{"id": "flash", "salto_7d": 90, "salto_5h": 90}],
 }
@@ -28,6 +28,7 @@ POLICY = {
 class FakeValkey:
     def __init__(self):
         self.data = {}
+        self.ttls = {}
         self.down = False
 
     def _check(self):
@@ -46,6 +47,7 @@ class FakeValkey:
         self._check()
         if nx and key in self.data:
             return None
+        self.ttls[key] = ex
         self.data[key] = value
         return True
 
@@ -74,7 +76,7 @@ def _deps(accounts=ACCOUNTS):
              "litellm_params": {"model": "anthropic/claude-*"}} for a in accounts]
 
 
-def _kw(alias="claude-atlantic-compania", sid="s1"):
+def _kw(alias="claude-atlantic", sid="s1"):
     md = {"user_api_key_alias": alias}
     if sid:
         md["session_id"] = sid
@@ -116,7 +118,7 @@ def test_conversacion_empezada_se_queda_por_debajo_de_su_salto():
 def test_conversacion_empezada_salta_al_pasar_el_salto_de_su_cuenta():
     """Dani, 19-10: una abierta salta en el % de SU cuenta (90 o 50), no solo al 429."""
     v = FakeValkey()
-    mod = _pod(v, policy={"claude-atlantic-compania": [{"id": "info", "salto_7d": 50, "salto_5h": 50},
+    mod = _pod(v, policy={"claude-atlantic": [{"id": "info", "salto_7d": 50, "salto_5h": 50},
                                            {"id": "correo", "salto_7d": 90, "salto_5h": 90}]})
     _quota(v, "correo", u7=0.89)  # INFRA-1204: sin lecturas correo (salto 90) tendria mas margen que info (50)
     assert _pick(mod, sid="s1") == ["info"]
@@ -124,7 +126,7 @@ def test_conversacion_empezada_salta_al_pasar_el_salto_de_su_cuenta():
     assert _pick(mod, sid="s1") == ["info"]
     _quota(v, "info", u7=0.5)
     assert _pick(mod, sid="s1") == ["correo"]
-    assert v.data["claude_account_pin:v1:claude-atlantic-compania:s1"] == "correo"
+    assert v.data["claude_account_pin:v1:claude-atlantic:s1"] == "correo"
 
 
 def test_conversacion_empezada_muda_si_su_cuenta_esta_rechazada():
@@ -133,7 +135,7 @@ def test_conversacion_empezada_muda_si_su_cuenta_esta_rechazada():
     assert _pick(mod, sid="s1") == ["info"]
     _quota(v, "info", u5=1.0, status="rejected")
     assert _pick(mod, sid="s1") == ["correo"]
-    assert v.data["claude_account_pin:v1:claude-atlantic-compania:s1"] == "correo"
+    assert v.data["claude_account_pin:v1:claude-atlantic:s1"] == "correo"
 
 
 def test_creditos_cuentan_como_agotada():
@@ -220,6 +222,13 @@ def test_key_sin_politica_si_cuenta_empty():
     assert mod.CLAUDE_ACCOUNT_STATS["empty"] == antes + 1
 
 
+def test_un_deployment_ajeno_no_abre_la_lista_de_suscripciones():
+    mod = _pod(FakeValkey())
+    deps = [{"model_info": {"id": "ajeno"}}, *_deps()]
+    assert _pick(mod, deps=deps) == ["info"]
+    assert _pick(mod, deps=deps, alias="sin-lista") == []
+
+
 def test_otros_grupos_pasan_intactos():
     mod = _pod(FakeValkey())
     deps = [{"model_info": {"id": "alibaba-q38-max-k1"}}]
@@ -258,40 +267,49 @@ def test_el_callback_guarda_la_cuota_de_un_stream_de_messages():
     assert reading["five_hour"]["utilization"] == 0.4
 
 
-def test_un_429_aparca_la_cuenta_y_el_filtro_la_salta():
-    """DGX-1649: el Router no aparca los deployments del comodin `claude-*`; la marca la
-    pone el callback, tambien cuando el 429 trae ventanas con margen (status allowed_warning)."""
-    valkey = FakeValkey()
-    mod = _pod(valkey)
-    _quota(valkey, "info", u5=0.1)
-    _quota(valkey, "correo", u5=0.5)  # sin el aparcado, info gana por margen
-    cq = _claude_quota_module(valkey)
-    # el 429 real: cabeceras unificadas con 16 % usado y aun asi rechaza
-    httpx_response = types.SimpleNamespace(headers={
-        "anthropic-ratelimit-unified-5h-utilization": "0.16",
-        "anthropic-ratelimit-unified-status": "allowed_warning"})
+def test_429_de_opus_no_bloquea_sonnet_ni_pisa_cuotas():
+    v = FakeValkey()
+    mod = _pod(v)
+    cq = _claude_quota_module(v)
+    _quota(v, "info", u5=0.1)
+    assert _pick(mod) == ["info"]
     kwargs = {"litellm_params": {"model_info": {"id": "claude-acct-info"}},
-              "httpx_response": httpx_response,
+              "model": "anthropic/claude-opus-5-5", "response_headers": {"Retry-After": "12"},
               "exception": types.SimpleNamespace(status_code=429)}
     asyncio.run(cq.proxy_handler_instance.async_log_failure_event(kwargs, None, 0, 0))
-    reading = json.loads(valkey.data["claude:quota:info"])
-    assert reading["cooldown_until"] > time.time()
-    assert reading["five_hour"]["utilization"] == 0.16  # la ventana nueva del panel
-    assert _pick(mod, sid="s1") == ["correo"]
-    # sin cabeceras: se aparca igual y se conservan las ventanas que ya habia
-    kwargs = {"litellm_params": {"model_info": {"id": "claude-acct-correo"}},
-              "exception": types.SimpleNamespace(status_code=429)}
+    park = mod.claude_park_key("info", "claude-opus-5-5")
+    assert v.ttls[park] == 12
+    assert _pick(mod) == ["correo"]
+    assert _pick_model(mod, "claude-sonnet-5-6", "s2") == ["info"]
+    assert json.loads(v.data["claude:quota:info"])["five_hour"]["utilization"] == 0.1
+    del v.data[park]
+    assert _pick(mod, sid="s3") == ["info"]
+    kwargs["response_headers"] = {"anthropic-ratelimit-unified-5h-utilization": "0.16"}
     asyncio.run(cq.proxy_handler_instance.async_log_failure_event(kwargs, None, 0, 0))
-    reading = json.loads(valkey.data["claude:quota:correo"])
-    assert reading["five_hour"]["utilization"] == 0.5
-    assert reading["cooldown_until"] > time.time()
-    # cumplido el minuto, info vuelve al sorteo
-    for acct in ("info", "correo"):
-        lectura = json.loads(valkey.data[f"claude:quota:{acct}"])
-        lectura.pop("cooldown_until")
-        valkey.data[f"claude:quota:{acct}"] = json.dumps(lectura)
-    entrada = {"id": "info", "salto_7d": 90.0, "salto_5h": 90.0}
-    assert not mod._claude_over_salto(json.loads(valkey.data["claude:quota:info"]), entrada, time.time())
+    assert v.ttls[park] == 60
+    assert json.loads(v.data["claude:quota:info"])["seven_day"]["utilization"] == 0.1
+    assert json.loads(v.data["claude:quota:info"])["five_hour"]["utilization"] == 0.16
+    assert _pick_model(mod, "claude-sonnet-5-6", "s4") == ["info"]
+    _quota(v, "info", status="rejected")
+    assert _pick_model(mod, "claude-sonnet-5-6", "s4") == ["correo"]
+
+
+def test_429_messages_usa_el_grupo_concreto_y_sin_modelo_no_aparca():
+    v = FakeValkey()
+    cq = _claude_quota_module(v)
+    kw = {"standard_logging_object": {"model_id": "claude-acct-info", "model_group": "claude-*"},
+          "model": "claude-acct-info", "exception": types.SimpleNamespace(status_code=429),
+          "httpx_response": types.SimpleNamespace(headers={"retry-after": "17"})}
+    asyncio.run(cq.proxy_handler_instance.async_log_failure_event(kw, None, 0, 0))
+    assert not v.data
+    for n, location in enumerate((kw, kw.setdefault("litellm_params", {}))):
+        for field in ("metadata", "litellm_metadata"):
+            model = f"claude-sonnet-5-{n}"
+            location[field] = {"model_group": model}
+            asyncio.run(cq.proxy_handler_instance.async_log_failure_event(kw, None, 0, 0))
+            assert v.ttls.pop(f"claude:park:info:{model}") == 17
+            del location[field]
+    assert "claude:quota:info" not in v.data
 
 
 def _claude_quota_module(valkey):
@@ -320,9 +338,9 @@ def _claude_quota_module(valkey):
 def test_politica_basura_se_descarta():
     mod = _pod(FakeValkey())
     clean = mod._sanitize_claude_accounts({
-        "Claude-Atlantic-Compania": [{"id": "info", "salto_7d": 150}, {"id": "info"}, {"id": "../x"}, "x"],
+        "Claude-Atlantic": [{"id": "info", "salto_7d": 150}, {"id": "info"}, {"id": "../x"}, "x"],
         "otra": "no-lista"})
-    assert clean == {"claude-atlantic-compania": [{"id": "info", "salto_7d": 90.0, "salto_5h": 90.0,
+    assert clean == {"claude-atlantic": [{"id": "info", "salto_7d": 90.0, "salto_5h": 90.0,
                                       "salto_fable": 100.0}]}
 
 
@@ -353,76 +371,21 @@ def test_historial_mixto_sin_campos_que_anthropic_rechaza():
     assert otro["messages"] == [{"provider_specific_fields": 1}]
 
 
-# ── Reglas de Claude de la compañía (DGX-1099 opción B: antes en el claude-router del x86) ──
-
-GATE = {"mode": "rewrite", "allow": ["claude-opus-5-5"], "target": "qwen38-flash-next", "max_tokens": 32000}
-
-
-def _company_pod(claude=True, gate=GATE, policy=None):
+def test_company_no_sustituye_la_key_ni_reescribe_el_modelo():
     mod = _pod(FakeValkey())
-    raw = {"company": {"claude": claude, "claude_gate": gate},
-           "claude_accounts": policy if policy is not None else {"compania": [{"id": "edani"}]}}
-    mod._config_cache["config"] = mod._sanitize(raw)
-    return mod
-
-
-def _company_data(model, max_tokens=64000):
-    return {"model": model, "max_tokens": max_tokens,
-            "litellm_metadata": {"headers": {"X-Claude-Class": "company"},
-                                 "user_api_key_alias": "claude-atlantic-compania"}}
-
-
-def test_compania_con_claude_apagado_va_al_target_del_gate_o_recibe_403():
-    # SC-2667: con rewrite, incluso lo permitido va al target (un rol del plugin pide su model: de git).
-    mod = _company_pod(claude=False)
-    data = _company_data("claude-opus-5-5")
-    assert asyncio.run(mod.apply_company_policy(data, "claude-opus-5-5")) == (False, None)
-    assert data["model"] == "qwen38-flash-next" and data["max_tokens"] == 32000
-    for modo in ("off", "block"):
-        mod = _company_pod(claude=False, gate={**GATE, "mode": modo})
-        denied, detail = asyncio.run(mod.apply_company_policy(_company_data("claude-opus-5-5"), "claude-opus-5-5"))
-        assert denied and detail["error"] == "company_claude_disabled", modo
-
-
-def test_gate_rewrite_lleva_al_target_con_tope_y_deja_pasar_lo_permitido():
-    mod = _company_pod()
-    data = _company_data("claude-sonnet-5-5")
-    assert asyncio.run(mod.apply_company_policy(data, "claude-sonnet-5-5")) == (False, None)
-    assert data["model"] == "qwen38-flash-next" and data["max_tokens"] == 32000
-    ok = _company_data("claude-opus-5-5")
-    asyncio.run(mod.apply_company_policy(ok, "claude-opus-5-5"))
-    assert ok["model"] == "claude-opus-5-5" and ok["max_tokens"] == 64000
-
-
-def test_gate_block_es_403_y_sin_clase_no_se_toca():
-    mod = _company_pod(gate={**GATE, "mode": "block"})
-    denied, detail = asyncio.run(mod.apply_company_policy(_company_data("claude-haiku-5-5"), "claude-haiku-5-5"))
-    assert denied and detail["error"] == "company_claude_gate"
-    dani = {"model": "claude-haiku-5-5", "litellm_metadata": {"user_api_key_alias": "claude-atlantic-compania"}}
-    assert asyncio.run(mod.apply_company_policy(dani, "claude-haiku-5-5")) == (False, None)
-    assert dani["model"] == "claude-haiku-5-5"
-
-
-def test_gate_con_target_claude_o_basura_queda_apagado():
-    mod = _pod(FakeValkey())
-    assert mod._sanitize_claude_gate({**GATE, "target": "claude-opus-5"})["mode"] == "off"
-    assert mod._sanitize_claude_gate({"mode": "raro"})["mode"] == "off"
-    assert mod._sanitize_claude_gate(None)["mode"] == "off"
-
-
-def test_la_compania_elige_cuenta_de_su_lista_y_no_de_la_key():
-    mod = _company_pod(policy={"compania": [{"id": "edani"}], "claude-atlantic-compania": [{"id": "info"}]})
-    kw = _company_data("claude-opus-5-5")
-    kw["litellm_metadata"]["session_id"] = "s-comp"
-    out = asyncio.run(mod.claude_account_filter("claude-opus-5-5", _deps(), kw))
-    assert [d["model_info"]["id"] for d in out] == ["claude-acct-edani"]
-
-
-def test_plan_claude_de_la_compania_respeta_el_interruptor():
-    on, off = _company_pod(), _company_pod(claude=False)
-    data = _company_data("qwen38-flash-next")
-    assert on._claude_plan_allowed(on._config_cache["config"], data)
-    assert not off._claude_plan_allowed(off._config_cache["config"], data)
+    cfg = mod._sanitize({"company": {"claude": False, "claude_gate": {"mode": "rewrite", "target": "local"}},
+                         "claude_accounts": {**POLICY, "compania": [{"id": "edani"}]}})
+    mod._config_cache["config"] = cfg
+    assert "compania" not in cfg["claude_accounts"]
+    for alias, expected in (("claude-atlantic", ["info"]), ("claude-cloudblue", ["flash"]), ("sin-lista", [])):
+        data = _kw(alias)
+        data["metadata"]["headers"] = {"x-claude-class": "company"}
+        data["model"] = "claude-sonnet-5-6"
+        assert asyncio.run(mod.apply_company_policy(data, data["model"])) == (False, None)
+        assert data["model"] == "claude-sonnet-5-6"
+        assert mod._claude_plan_allowed(cfg, data) == bool(expected)
+        deps = asyncio.run(mod.claude_account_filter(data["model"], _deps(), data))
+        assert deps == _deps(expected)
 
 
 def _quota7(v, acct, u7, reset_h):
@@ -451,7 +414,7 @@ def test_la_lista_sigue_mandando_que_cuentas_y_su_salto():
     _quota7(v, "correo", 0.41, 138)
     _quota7(v, "edani", 0.32, 12)
     _quota7(v, "flash", 0.0, 1)  # la de mas margen, pero fuera de la lista de la key
-    mod = _pod(v, policy={"claude-atlantic-compania": [{"id": "correo", "salto_7d": 100, "salto_5h": 100},
+    mod = _pod(v, policy={"claude-atlantic": [{"id": "correo", "salto_7d": 100, "salto_5h": 100},
                                          {"id": "edani", "salto_7d": 30, "salto_5h": 100}]})
     assert _pick(mod, sid="nueva") == ["correo"]  # edani paso su salto (30)
 
@@ -549,11 +512,11 @@ def _quota_fable(v, acct, uf, reset_in=86400):
         "overage_in_use": False})
 
 
-FABLE_POLICY = {"claude-atlantic-compania": [{"id": "info", "salto_7d": 90, "salto_5h": 90, "salto_fable": 50},
+FABLE_POLICY = {"claude-atlantic": [{"id": "info", "salto_7d": 90, "salto_5h": 90, "salto_fable": 50},
                                {"id": "correo", "salto_7d": 90, "salto_5h": 90, "salto_fable": 50}]}
 
 
-def _pick_model(mod, model, sid, deps=None, alias="claude-atlantic-compania"):
+def _pick_model(mod, model, sid, deps=None, alias="claude-atlantic"):
     out = asyncio.run(mod.claude_account_filter(model, deps or _deps(), _kw(alias=alias, sid=sid)))
     return [d["model_info"]["id"].removeprefix("claude-acct-") for d in out]
 
@@ -581,11 +544,11 @@ def test_fable_con_ventana_reiniciada_o_sin_salto_propio_no_salta():
 
 def test_salto_fable_ausente_o_basura_es_100():
     mod = _pod(FakeValkey())
-    clean = mod._sanitize_claude_accounts({"claude-atlantic-compania": [
+    clean = mod._sanitize_claude_accounts({"claude-atlantic": [
         {"id": "a"}, {"id": "b", "salto_fable": "x"}, {"id": "c", "salto_fable": 140},
         {"id": "d", "salto_fable": True}, {"id": "e", "salto_fable": float("nan")},
         {"id": "f", "salto_fable": 40}]})
-    assert [e["salto_fable"] for e in clean["claude-atlantic-compania"]] == [100.0] * 5 + [40.0]
+    assert [e["salto_fable"] for e in clean["claude-atlantic"]] == [100.0] * 5 + [40.0]
 
 
 # ── DGX-1713: un modelo Mythos solo va a las cuentas que lo tienen ───────────────
@@ -597,9 +560,9 @@ def test_salto_fable_ausente_o_basura_es_100():
 MYTHOS_ENV = "work-personal,works-shared,flash,max,sergio"
 TODAS = ("info", "correo", "edani", "flash", "works-shared", "work-personal", "max", "sergio")
 MYTHOS = "claude-mythos-5-2"
-MYTHOS_POLICY = {"claude-atlantic-compania": [{"id": a, "salto_7d": 90, "salto_5h": 90, "salto_fable": 50}
+MYTHOS_POLICY = {"claude-atlantic": [{"id": a, "salto_7d": 90, "salto_5h": 90, "salto_fable": 50}
                                  for a in ("info", "correo", "sergio")],
-                 "claude-atlantic": [{"id": a, "salto_7d": 90, "salto_5h": 90}
+                 "claude-cloudblue": [{"id": a, "salto_7d": 90, "salto_5h": 90}
                                       for a in ("info", "correo", "edani", "flash", "works-shared", "max", "sergio")]}
 
 
@@ -615,14 +578,14 @@ def test_mythos_con_politica_info_correo_sergio_solo_va_a_sergio(monkeypatch):
     v = FakeValkey()
     mod = _mythos_pod(monkeypatch, v)
     assert _pick_model(mod, MYTHOS, "m1", deps=_deps(TODAS)) == ["sergio"]
-    assert v.data["claude_account_pin:v1:claude-atlantic-compania:m1"] == "sergio"
+    assert v.data["claude_account_pin:v1:claude-atlantic:m1"] == "sergio"
     # Opus, con la misma politica y la env puesta, sigue la regla de siempre: la primera de la lista.
     assert _pick_model(mod, "claude-opus-5-5", "o1", deps=_deps(TODAS)) == ["info"]
 
 
 def test_mythos_nunca_sale_de_la_lista_de_la_key(monkeypatch):
-    # flash tiene Mythos pero no esta en la politica de claude-atlantic-compania: no se usa.
-    mod = _mythos_pod(monkeypatch, FakeValkey(), policy={"claude-atlantic-compania": MYTHOS_POLICY["claude-atlantic-compania"][:2]})
+    # flash tiene Mythos pero no esta en la politica de claude-atlantic: no se usa.
+    mod = _mythos_pod(monkeypatch, FakeValkey(), policy={"claude-atlantic": MYTHOS_POLICY["claude-atlantic"][:2]})
     assert _pick_model(mod, MYTHOS, "m1", deps=_deps(TODAS)) == []
 
 
@@ -636,18 +599,18 @@ def test_mythos_entre_las_elegibles_manda_el_orden_el_salto_y_el_margen(monkeypa
     v = FakeValkey()
     mod = _mythos_pod(monkeypatch, v)
     deps = _deps(TODAS)
-    # sin lecturas: empate -> orden de la politica de claude-atlantic (flash antes que works-shared, max, sergio)
-    assert _pick_model(mod, MYTHOS, "m1", deps=deps, alias="claude-atlantic") == ["flash"]
+    # sin lecturas: empate -> orden de la politica de claude-cloudblue (flash antes que works-shared, max, sergio)
+    assert _pick_model(mod, MYTHOS, "m1", deps=deps, alias="claude-cloudblue") == ["flash"]
     _quota(v, "flash", u7=0.95)                      # pasada de su salto de 90
-    assert _pick_model(mod, MYTHOS, "m2", deps=deps, alias="claude-atlantic") == ["works-shared"]
+    assert _pick_model(mod, MYTHOS, "m2", deps=deps, alias="claude-cloudblue") == ["works-shared"]
     _quota(v, "max", u7=0.0)                         # mas margen por hora que works-shared (10 %)
     _quota(v, "works-shared", u7=0.5)
-    assert _pick_model(mod, MYTHOS, "m3", deps=deps, alias="claude-atlantic") == ["max"]
+    assert _pick_model(mod, MYTHOS, "m3", deps=deps, alias="claude-cloudblue") == ["max"]
     _quota(v, "max", u5=1.0, status="rejected")      # rechazada: parada como siempre
     _quota(v, "sergio", u7=0.95)
-    assert _pick_model(mod, MYTHOS, "m4", deps=deps, alias="claude-atlantic") == ["works-shared"]
+    assert _pick_model(mod, MYTHOS, "m4", deps=deps, alias="claude-cloudblue") == ["works-shared"]
     _quota(v, "works-shared", u7=0.95)
-    assert _pick_model(mod, MYTHOS, "m5", deps=deps, alias="claude-atlantic") == []   # todas pasadas de salto
+    assert _pick_model(mod, MYTHOS, "m5", deps=deps, alias="claude-cloudblue") == []   # todas pasadas de salto
 
 
 def test_mythos_con_pin_en_cuenta_sin_mythos_se_reelige_y_el_pin_muda(monkeypatch):
@@ -655,9 +618,9 @@ def test_mythos_con_pin_en_cuenta_sin_mythos_se_reelige_y_el_pin_muda(monkeypatc
     mod = _mythos_pod(monkeypatch, v)
     deps = _deps(TODAS)
     assert _pick_model(mod, "claude-opus-5-5", "p1", deps=deps) == ["info"]
-    assert v.data["claude_account_pin:v1:claude-atlantic-compania:p1"] == "info"
+    assert v.data["claude_account_pin:v1:claude-atlantic:p1"] == "info"
     assert _pick_model(mod, MYTHOS, "p1", deps=deps) == ["sergio"]            # info no vale para Mythos
-    assert v.data["claude_account_pin:v1:claude-atlantic-compania:p1"] == "sergio"
+    assert v.data["claude_account_pin:v1:claude-atlantic:p1"] == "sergio"
     assert mod.CLAUDE_ACCOUNT_STATS["moves"] == 1
     assert _pick_model(mod, MYTHOS, "p1", deps=deps) == ["sergio"]            # ahora acierta el pin
     assert mod.CLAUDE_ACCOUNT_STATS["hits"] == 1
@@ -666,7 +629,7 @@ def test_mythos_con_pin_en_cuenta_sin_mythos_se_reelige_y_el_pin_muda(monkeypatc
 
 def test_mythos_con_pin_en_cuenta_con_mythos_se_queda_hasta_su_salto(monkeypatch):
     v = FakeValkey()
-    mod = _mythos_pod(monkeypatch, v, policy={"claude-atlantic-compania": [
+    mod = _mythos_pod(monkeypatch, v, policy={"claude-atlantic": [
         {"id": a, "salto_7d": 90, "salto_5h": 90} for a in ("info", "sergio", "flash")]})
     deps = _deps(TODAS)
     assert _pick_model(mod, MYTHOS, "q1", deps=deps) == ["sergio"]
@@ -683,7 +646,7 @@ def test_mythos_sin_la_env_no_tiene_cuenta_y_opus_no_se_entera(monkeypatch, capl
     with caplog.at_level(logging.WARNING, logger="session_router"):
         assert _pick_model(mod, MYTHOS, "e1", deps=deps) == []
     assert "LITELLM_CLAUDE_MYTHOS_ACCOUNTS" in caplog.text and "falla cerrado" in caplog.text
-    assert "claude_account_pin:v1:claude-atlantic-compania:e1" not in v.data
+    assert "claude_account_pin:v1:claude-atlantic:e1" not in v.data
     assert _pick_model(mod, "claude-opus-5-5", "e2", deps=deps) == ["info"]
     assert _pick_model(mod, "claude-fable-5", "e3", deps=deps) == ["info"]
 

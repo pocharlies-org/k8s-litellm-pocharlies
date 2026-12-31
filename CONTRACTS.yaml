@@ -591,7 +591,7 @@ contracts:
       tests/test_bot_keys_default_contract.py.
       2026-10-07 (SC-2082 P6c, BURST Alibaba): campo ADITIVO
       company.bots_alibaba (bool; ausente, null o basura = false; solo un true
-      bool lo enciende, polaridad contraria a company.claude/alibaba). Con el
+      bool lo enciende, polaridad contraria a company.alibaba). Con el
       true, session_router manda al gemelo de Alibaba las peticiones de la key
       `hermes-batch` con clase `company` al modelo residente, por peticion y
       sin ligadura sticky (decision `burst_alibaba`, o
@@ -704,15 +704,9 @@ contracts:
       (claude-opus-5) con la beta context-1m y max_tokens topado a 64000, lo
       que antes hacia el claude-router del x86; sin cuentas, sigue en el
       residente como antes. Mismo campo y mismos valores: sin .vN+1.
-      2026-10-19 (DGX-1099, opcion B): este hook pasa a CONSUMIR company.claude
-      y company.claude_gate ({mode off|rewrite|block, allow, target,
-      max_tokens}, mismo esquema que ya leia el claude-router del x86) sobre
-      peticiones claude-* con x-claude-class: company: claude=false -> 403
-      (y un plan claude no la saca del residente); gate fuera de allow ->
-      rewrite a target con tope, o 403; gate ausente, basura o con target
-      claude-* = off. Ademas la clave reservada claude_accounts["compania"] es
-      la lista de cuentas de esa clase, sea cual sea su key. Campos ya
-      publicados: sin .vN+1.
+      2026-12-30: la lista de suscripciones depende solo del alias autenticado.
+      La clase company no sustituye el alias ni el modelo Claude. El hook ignora
+      la antigua lista compania y los campos de control de Claude del panel anterior.
       2026-10-19 (DGX-1099, DB caida): el alias con el que se busca la key en
       claude_accounts sale de la cache de keys de LiteLLM
       (general_settings.user_api_key_cache_ttl, 3600 s) aunque postgres no
@@ -720,12 +714,6 @@ contracts:
       politica, y claude-* daba «No deployments». Una key no vista en la ultima
       hora sigue sin cuentas. Mismos campos: sin .vN+1. Pinned by
       tests/test_db_down_keeps_key_alias_contract.py.
-      2026-10-19 (SC-2667, Dani): con company.claude=false y claude_gate en
-      rewrite, un claude-* de clase company va al target con tope (incluso
-      lo que esta en allow) en vez de 403; con el gate en off o block sigue
-      el 403. Los roles del plugin harness despachados por Agent piden el
-      model: de git y ningun lanzamiento lo cambia. Mismos campos: sin .vN+1.
-      Pinned by tests/test_claude_account_filter.py.
       2026-10-20 (SC-2804): la estimacion de prompt de la valvula
       (_estimate_prompt_tokens) divide ya por la proporcion aprendida DEL
       ALIAS (tracker.cpc_for) en vez del EMA global; sin tracker o alias sin
@@ -785,12 +773,10 @@ contracts:
       (hoy Fable; cabeceras anthropic-ratelimit-unified-7d_oi-*), null si nunca
       llego; una respuesta sin 7d_oi conserva la guardada hasta su reset. La
       compara el filtro con salto_fable de claude_accounts solo para modelos
-      Fable. DGX-1649 (2026-11-16, aditivo): un 429 de la cuenta la aparca aunque
-      traiga cabeceras (medido el 16-11: 16-90 % de la ventana de 5 h y status
-      allowed_warning, y Anthropic rechaza igual; el Router no aparca los
-      deployments del comodin `claude-*`): se conservan las ventanas y se pone
-      cooldown_until = ahora + 60 s (session_router.CLAUDE_PARK_SECONDS), que es
-      lo unico que mira el filtro. Campo nuevo opcional, resto igual: sin .vN+1.
+      Fable. Un 429 con modelo concreto escribe claude:park:<id>:<modelo> con
+      TTL de Retry-After (segundos positivos; en ausencia de valor valido, 60).
+      Sin cabeceras no modifica la cuota. Una ventana ausente se conserva hasta
+      su reset. La espera no es un rechazo de toda la suscripcion.
       Lectores: session_router.claude_account_filter
       (salto) y dgx-infra services/dashboard (barras de cuota), solo GET.
       Pinned by tests/test_claude_account_filter.py.
@@ -880,17 +866,8 @@ contracts:
       que se escribe al reclamar o mudar es, de las cuentas de la lista por
       debajo de su salto, la de mas margen por hora hasta su reinicio de 7 d
       (empate: orden de la lista); forma y TTL de la clave sin cambios.
-      DGX-1649 (2026-11-16): el 429 de Anthropic llega SIN cabeceras
-      `anthropic-ratelimit-unified-*`, asi que la cuenta no se puede marcar
-      leyendo. El cooldown del Router NO la aparca: los 8 `claude-acct-*`
-      sirven el grupo comodin `claude-*` y litellm los mete en
-      `provider_default_deployment_ids`, donde no corre nunca (medido en vivo
-      con `cooldown_time`/`allowed_fails` en el `model_info`:
-      `Cooldown Deployments=[]` en cada 429). La marca la pone el callback
-      `claude_quota.py` escribiendo `cooldown_until` (ver
-      dgx.litellm.claude-quota.v1); con la cuenta aparcada el filtro muda el
-      pin a otra, igual que si hubiera pasado su salto. Valor, forma y TTL de
-      la clave: sin cambios.
+      El callback aparca solo el par cuenta/modelo. El pin se vuelve a evaluar
+      con la lista de la key y las esperas del modelo solicitado en cada eleccion.
       DGX-1713 (2026-11-19): ante un modelo Mythos el pin de una cuenta que no
       esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS (dgx.litellm.claude-mythos-accounts.v1)
       no vale: el filtro re-elige entre las cuentas con Mythos de la lista de la
