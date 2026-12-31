@@ -26,7 +26,7 @@ from litellm import Router
 from litellm.exceptions import RateLimitError
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-DEPLOYMENT_ID = "qwen38-flash-next-tp2"
+DEPLOYMENT_ID = "deepseek-v41-flash-tp3"
 HOLD_S = 1.5
 
 # Semantica DECLARADA de la imagen pineada: "ENCOLA" | "RECHAZA". Es un hecho MEDIDO con este

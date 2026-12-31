@@ -53,8 +53,7 @@ SA = "/tmp/watchdog-sta9-sa"
 # daba Connection refused con el residente sano. 26-09: `creative` y su 27B
 # salieron del manifiesto (constante abajo, vive para afirmar ausencia);
 # DGX-2328: dos residentes, `llm-tp` y `llm-ds`, y se sondea el del perfil activo.
-RESIDENTE_LLM_TP = "qwen38-flash-next.llm.svc.cluster.local"
-RESIDENTE_CREATIVE = "vllm-qwen38-27b-uncensored.llm.svc.cluster.local"
+RESIDENTE_CREATIVE = "deepseek-v41-flash-exl3.llm.svc.cluster.local"
 RESIDENTE_LLM_DS = "deepseek-v41-flash.llm.svc.cluster.local"
 
 
@@ -94,12 +93,14 @@ def _verde(url):
         return _Resp(b'"I\'m alive!"')
     if "readiness" in url:
         return _Resp({"status": "healthy", "db": "connected"})
-    if RESIDENTE_LLM_TP in url or RESIDENTE_CREATIVE in url:
-        return _Resp({"data": [{"id": "qwen38-flash-next"}]})
+    if RESIDENTE_LLM_DS in url:
+        return _Resp({"data": [{"id": "deepseek-v4.1-flash"}]})
+    if RESIDENTE_CREATIVE in url:
+        return _Resp({"data": [{"id": "deepseek-v4.1-flash-exl3"}]})
     if "litellm.litellm.svc" in url and "/v1/models" in url:
         # L2: el catalogo autenticado del proxy. Tiene que incluir el modelo
         # del residente, que es lo que la capa comprueba.
-        return _Resp({"data": [{"id": "qwen38-flash-next"},
+        return _Resp({"data": [{"id": "deepseek-v41-flash"},
                                {"id": "tooling"},
                                {"id": "bge-m3"}]})
     if "/v1/search/tools" in url:
@@ -130,7 +131,7 @@ def _avisos():
 
 
 def _run(handler, estado_previo="ok", cuerpos=None,
-         deploy=(1, 1), perfil=("llm-tp", "ready")):
+         deploy=(1, 1), perfil=("llm-ds", "ready")):
     """Ejecuta el script del CronJob con urllib parcheado -> (exit_code, urls).
 
     `handler(url)` devuelve un `_Resp`, una excepcion (se lanza) o None (error de
@@ -227,7 +228,7 @@ def test_L0_roto_es_caido_sin_bajar_a_los_residentes():
         return None if "liveliness" in url else _verde(url)
     exito, llamadas = _run(handler)
     assert exito == 1, "caido tiene que poner el Job en Failed"
-    assert not any(RESIDENTE_LLM_TP in u and "/v1/models" in u
+    assert not any(RESIDENTE_LLM_DS in u and "/v1/models" in u
                    for u in llamadas), (
         "con L0 roto se sigue bajando a sondear el residente: el dial de "
         "abliteracion es lo unico que corre sin gate")
@@ -241,7 +242,7 @@ def test_L1_los_dos_residentes_caidos_es_caido_sin_tocar_el_catalogo():
     unico de L1 que es un fallo.
     """
     def handler(url):
-        if RESIDENTE_LLM_TP in url or RESIDENTE_CREATIVE in url:
+        if RESIDENTE_LLM_DS in url or RESIDENTE_CREATIVE in url:
             raise _http_error(
                 url, 503, b'{"error": "tooling profile target is unavailable"}')
         return _verde(url)
@@ -259,7 +260,7 @@ def test_L1_residente_arriba_PERO_sin_el_modelo_esperado_es_caido():
     rutas del residente. 0 tokens, y es el caso que la vieja L2 de inferencia
     cubria pagando."""
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             return _Resp({"data": [{"id": "otro-modelo-que-no-es"}]})
         return _verde(url)
     assert _run(handler)[0] == 1
@@ -298,7 +299,7 @@ def test_L1_dice_el_cuerpo_del_error_no_solo_el_codigo():
     En L2 el mismo contrato sigue vivo: ver test_inferencia_vacia_con_200...
     """
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             raise _http_error(
                 url, 503, b'{"error": "tooling profile target is unavailable"}')
         if RESIDENTE_CREATIVE in url:
@@ -329,16 +330,12 @@ def test_L1_pregunta_al_residente_no_al_catalogo_de_litellm():
     Desde #56 ademas NO es el Service de pool `tooling` (publica 8888, no 8000):
     pregunta al Service del DEPLOYMENT de cada perfil.
 
-    26-09: `creative` y su 27B salieron del manifiesto (perfil retirado el
-    21-09, Deployment a 0 replicas): sondearlo era preguntar a una fila
-    muerta. DGX-2328: hay dos residentes (`llm-tp` y `llm-ds`) y con el perfil
-    leido se pregunta solo al activo; aqui el de por defecto es `llm-tp`, y el
-    `not any` sigue guardando contra que vuelva `creative`."""
+    DGX-2328: con el perfil leido se pregunta solo al residente activo; aqui el de por defecto es `llm-ds`."""
     _, llamadas = _run(_verde)
     modelos = [u for u in llamadas if "/v1/models" in u]
-    assert any(RESIDENTE_LLM_TP in u for u in modelos)
+    assert any(RESIDENTE_LLM_DS in u for u in modelos)
     assert not any(RESIDENTE_CREATIVE in u for u in llamadas), (
-        "el watchdog volvio a sondear el residente `creative` retirado")
+        "el watchdog sondeo el residente del perfil inactivo")
     assert not any("tooling.llm.svc" in u for u in llamadas), (
         "L1 ha vuelto a preguntar al Service de pool, que no publica 8000")
 
@@ -400,7 +397,7 @@ def test_el_aviso_de_caido_queda_en_el_log():
     motivo del fallo: el log es lo unico que queda cuando ArgoCD pinta la app
     Degraded."""
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
         return _verde(url)
     exito, _ = _run(handler)
@@ -536,7 +533,7 @@ def test_rollout_del_residente_no_es_caido_no_pone_el_job_rojo_no_avisa():
     el cada 10 min lo ignora todo el mundo).
     """
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             raise _http_error(url, 503, b'{"error": "no endpoints available"}')
         return _verde(url)
     cuerpos = []
@@ -560,7 +557,7 @@ def test_la_ventana_de_carga_tiene_techo_y_fuera_de_el_si_es_caido():
     previo = {"clase": "cargando", "ultimo_aviso": ahora,
               "cargando_desde": ahora - 3600 - 60}
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             raise _http_error(url, 503, b'{"error": "no endpoints available"}')
         return _verde(url)
     cuerpos = []
@@ -576,13 +573,13 @@ def test_sin_permiso_para_leer_el_deployment_se_condena_como_antes():
     positivo que el silencio.
     """
     def handler(url):
-        if RESIDENTE_LLM_TP in url:
+        if RESIDENTE_LLM_DS in url:
             raise _http_error(url, 503, b'{"error": "no endpoints available"}')
         return _verde(url)
     exito, llamadas = _run(handler, estado_previo="ok", deploy=None)
     assert exito == 1, "sin poder leer el Deployment NO se puede atenuar"
     # y el GET del deployment se intenta de verdad (el Role existe en el YAML):
-    assert any("/deployments/qwen38-flash-next-head" in u for u in llamadas), (
+    assert any("/deployments/ds41f-tp3-rank0" in u for u in llamadas), (
         "el watchdog lee el Deployment del residente antes de condenar")
 
 
@@ -614,7 +611,7 @@ def test_el_yaml_declara_rbac_minimo_para_esa_lectura():
     (regla,) = role["rules"]
     assert regla["apiGroups"] == ["apps"] and regla["resources"] == ["deployments"]
     assert regla["verbs"] == ["get"], "solo lectura, nunca mutar el residente"
-    assert regla["resourceNames"] == ["qwen38-flash-next-head", "ds41f-tp3-rank0", "ds41f-exl3-rank0"], (
+    assert regla["resourceNames"] == ["ds41f-tp3-rank0", "ds41f-exl3-rank0"], (
         "clavado al residente: no es un get de deployments del namespace")
 
 
@@ -665,25 +662,25 @@ def test_la_rama_de_error_del_watchdog_sale_con_uno():
 # ── DGX-2328: el residente del perfil ACTIVO ─────────────────────────────────────
 
 def _deepseek(url):
-    """llm-ds sano: DeepSeek publica su modelo, qwen38 esta a 0 y el catalogo lo enruta."""
+    """llm-ds sano: DeepSeek publica su modelo, exl3 esta a 0 y el catalogo lo enruta."""
     if RESIDENTE_LLM_DS in url:
         return _Resp({"data": [{"id": "deepseek-v4.1-flash"}]})
-    if RESIDENTE_LLM_TP in url:
+    if RESIDENTE_CREATIVE in url:
         return None
     if "litellm.litellm.svc" in url and "/v1/models" in url:
-        return _Resp({"data": [{"id": "deepseek-v41-flash"}, {"id": "qwen38-flash-next"}]})
+        return _Resp({"data": [{"id": "deepseek-v41-flash"}, {"id": "deepseek-v41-flash-exl3"}]})
     return _verde(url)
 
 
-def test_con_llm_ds_prueba_deepseek_y_no_qwen38():
-    """16-12: con llm-ds el qwen38 esta a 0 a proposito y el Job salia rojo cada 10 min."""
+def test_con_llm_ds_prueba_deepseek_y_no_exl3():
+    """16-12: con llm-ds el exl3 esta a 0 a proposito y el Job salia rojo cada 10 min."""
     exito, llamadas = _run(_deepseek, perfil=("llm-ds", "ready"))
     assert exito == 0
-    assert not any(RESIDENTE_LLM_TP in u and "/v1/models" in u for u in llamadas), (
+    assert not any(RESIDENTE_CREATIVE in u and "/v1/models" in u for u in llamadas), (
         "L1 sondeo el residente del otro perfil")
 
 
-def test_con_llm_ds_deepseek_caido_es_caido_aunque_qwen38_conteste():
+def test_con_llm_ds_deepseek_caido_es_caido_aunque_exl3_conteste():
     def handler(url):
         if RESIDENTE_LLM_DS in url:
             return None
@@ -701,5 +698,5 @@ def test_un_cambio_de_perfil_en_curso_es_cargando_no_caido():
 
 def test_sin_leer_el_perfil_prueba_todos_y_condena_solo_si_ninguno_contesta():
     assert _run(_deepseek, perfil=None)[0] == 0
-    assert _run(lambda u: None if (RESIDENTE_LLM_DS in u or RESIDENTE_LLM_TP in u) else _verde(u),
+    assert _run(lambda u: None if (RESIDENTE_LLM_DS in u or RESIDENTE_CREATIVE in u) else _verde(u),
                 perfil=None)[0] == 1

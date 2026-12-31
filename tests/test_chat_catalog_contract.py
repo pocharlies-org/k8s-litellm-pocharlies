@@ -34,12 +34,6 @@ import yaml
 
 MANIFEST = pathlib.Path(__file__).resolve().parents[1] / "k8s" / "manifest.yaml"
 
-# La matriz 2x2 (capacidad x pensar), con el tier que cada nombre debe terminar
-# pidiendo. Renombrada el 22-09-2026: los nombres se leen solos ahora.
-PERFILES = {
-    "qwen38-flash-next": "low",
-    "qwen38-flash-next-uncensored": "low",
-}
 # INFRA-1798: lapida de los perfiles sin pensar. No vuelven al model_list, al router ni al hook.
 RETIRADOS_SIN_PENSAR = ("qwen38-off", "qwen38-u-off")
 # Los cuatro nombres viejos del renombrado del 22-09. El puente caduco el
@@ -95,11 +89,8 @@ def hook():
     return mod
 
 
-def test_los_perfiles_estan_publicados_en_el_model_list(config):
-    """Publicados de verdad: un alias de `model_group_alias` no sale en /v1/models."""
+def test_los_nombres_retirados_no_vuelven_al_model_list(config):
     publicados = {e["model_name"] for e in config["model_list"]}
-    faltan = sorted(set(PERFILES) - publicados)
-    assert not faltan, f"Open WebUI dejaria de ofrecer {faltan}: {sorted(PERFILES)}"
     reaparecen = sorted(v for v in VIEJOS_RETIRADOS + RETIRADOS_SIN_PENSAR if v in publicados)
     assert not reaparecen, f"un nombre retirado volvio al model_list: {reaparecen}"
 
@@ -114,31 +105,6 @@ def test_los_perfiles_sin_pensar_quedaron_retirados_en_router_y_hook(config, hoo
                   "TOOLING_UNCENSORED_ALIASES", "UNCENSORED_GATED_ALIASES"):
         quedan = set(RETIRADOS_SIN_PENSAR) & set(getattr(hook, tabla))
         assert not quedan, f"{tabla} todavia nombra {sorted(quedan)}"
-
-
-def test_cada_perfile_mantiene_su_nivel_de_pensamiento(hook):
-    """Los que piensan, en `low`.
-
-    Sin entrada en THINKING_TIERS no hay "sin pensar": hay default del SERVIDOR, y
-    el chat template de Qwen3.8-Flash-Next arranca en xhigh (medido 31-08: content
-    VACIO con finish=length). Por eso este test exige la entrada, no su ausencia.
-    """
-    for alias, esperado in PERFILES.items():
-        assert hook.THINKING_TIERS.get(alias) == esperado, (
-            f"{alias} pide {esperado!r}, el manifest le da "
-            f"{hook.THINKING_TIERS.get(alias)!r}"
-        )
-
-
-def test_los_dos_que_piensan_terminan_en_el_mismo_nivel(hook):
-    """Simetria: censurado y abliterado que prometen pensar, piensan LO MISMO.
-
-    Si la ruta abliterada no honra el nivel elegido, este test no lo puede saber —
-    lo dice la medicion contra el motor. Lo que si pilla es que alguien ponga
-    `low` en uno y `medium` en el otro y se llamen igual, o que saque el
-    abliterado de la tabla (fuera de ella manda el xhigh del servidor: el "mudo").
-    """
-    assert hook.THINKING_TIERS["qwen38-flash-next"] == hook.THINKING_TIERS["qwen38-flash-next-uncensored"]
 
 
 @pytest.fixture(scope="module")
@@ -170,7 +136,7 @@ def test_los_censurados_ya_no_tienen_red_de_nube(hook, fallbacks):
     veces. Lo que sigue pudiendo mover una sesion a Alibaba es la cadena de capacidad del
     `session_router` (valvula, presupuesto KV, re-bind), con su interruptor del panel.
     """
-    destino = hook.TOOLING_MODE_TARGETS["llm-tp"]
+    destino = hook.TOOLING_MODE_TARGETS["llm-ds"]
     assert not fallbacks.get(destino), (
         f"{destino} tiene arista a la nube ({fallbacks[destino]}): DGX-2205 la quito a "
         "proposito — con ella, un turno largo muere en el gemelo de 60 s"
@@ -193,7 +159,7 @@ def test_los_abliterados_estan_detras_de_la_puerta_de_keys(hook):
     ablacion a cualquier key por la puerta de atras."""
     # el nombre directo del residente abliterado entra al gate por ser destino de
     # TOOLING_UNCENSORED_MODE_TARGETS, no por estar en el conjunto de perfiles
-    assert "qwen38-flash-next-uncensored" in hook.UNCENSORED_GATED_ALIASES
+    assert "deepseek-v41-flash-uncensored" in hook.UNCENSORED_GATED_ALIASES
 
 
 def test_el_puente_q38_flash_quedo_borrado_en_los_dos_sitios(config):

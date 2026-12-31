@@ -199,8 +199,8 @@ spec:
                   #
                   # DGX-2328 (17-12-2026): un residente POR PERFIL de computo, y se
                   # prueba el del perfil ACTIVO (`effective_mode` de
-                  # comfyui/gpu-arbiter-state). Con `llm-ds` el qwen38 esta a 0 a
-                  # proposito y sondear solo qwen38 daba `caido` cada 10 min desde
+                  # comfyui/gpu-arbiter-state). Con `llm-ds` el qwen38 de entonces
+                  # estaba a 0 a proposito y sondear solo ese daba `caido` cada 10 min desde
                   # el 16-12. Si el estado del arbitro no se lee, se prueban TODOS
                   # y solo condena que NINGUNO conteste (el criterio de antes).
                   # Por residente: el Service del Deployment, el modelo que TIENE
@@ -208,12 +208,9 @@ spec:
                   # lista rara: el modelo esperado demuestra que esta OPERATIVO), su
                   # alias en el catalogo de LiteLLM (L2) y el Deployment que se mira
                   # si no contesta (Recreate en curso o caida; el Role del namespace
-                  # llm los clava por nombre). Medidos: `--served-model-name
-                  # qwen38-flash-next` (29-09) y `deepseek-v4.1-flash` (17-12).
+                  # llm los clava por nombre). Medido: `--served-model-name`
+                  # `deepseek-v4.1-flash` (17-12).
                   RESIDENTES = {
-                      "llm-tp": ("http://qwen38-flash-next.llm.svc.cluster.local:8000",
-                                 "qwen38-flash-next", "qwen38-flash-next",
-                                 "qwen38-flash-next-head"),
                       "llm-ds": ("http://deepseek-v41-flash.llm.svc.cluster.local:8000",
                                  "deepseek-v4.1-flash", "deepseek-v41-flash",
                                  "ds41f-tp3-rank0"),
@@ -367,8 +364,8 @@ spec:
                           errores = []
                           perfil, cambiando = perfil_activo()
                           # El arbitro llama `llm-tp` tambien a creative (EXL3).
-                          nombres = ("llm-tp", "creative") if perfil == "llm-tp" else (perfil,)
-                          probar = ({n: RESIDENTES[n] for n in nombres}
+                          perfil = "creative" if perfil == "llm-tp" else perfil
+                          probar = ({perfil: RESIDENTES[perfil]}
                                     if perfil in RESIDENTES else RESIDENTES)
                           for nombre, (base, _, _, _) in probar.items():
                               try:
@@ -502,19 +499,11 @@ spec:
                       # sobre un servidor que estaba exactamente como git. Si se
                       # cambia el default ALLI, se cambia el esperado AQUI.
                       #
-                      # Ademas faltaba el residente llm-tp: solo se miraba deepseek
-                      # y el 27B, o sea el ablado de verdad estaba ciego.
-                      #   kubectl get deploy -n llm qwen38-flash-next -o jsonpath=...
-                      #     VLLM_REFUSAL_LAMBDA = "0"
-                      #
                       # Un head que NO contesta aqui NO es un fallo: los perfiles de
                       # computo son exclusivos, asi que siempre hay backends a 0
                       # replicas. Solo se reporta un lambda LEIDO y distinto de 0.
                       # (base, lambda ESPERADO segun el manifiesto)
                       DIALES = {
-                          "qwen38-flash-next": (
-                              "http://qwen38-flash-next"
-                              ".llm.svc.cluster.local:8000", 0.0),
                           "deepseek-v4-flash-0731": (
                               "http://deepseek-v4-flash-0731"
                               ".llm.svc.cluster.local:8000", 0.0),
@@ -824,7 +813,7 @@ metadata:
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    resourceNames: ["qwen38-flash-next-head", "ds41f-tp3-rank0", "ds41f-exl3-rank0"]
+    resourceNames: ["ds41f-tp3-rank0", "ds41f-exl3-rank0"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

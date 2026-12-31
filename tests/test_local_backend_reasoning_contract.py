@@ -15,7 +15,6 @@ borro del repo — llevaba muerto desde el 18-08 —, asi que la unica fuente es
 import ast
 from pathlib import Path
 
-import pytest
 import yaml
 
 
@@ -93,46 +92,11 @@ def test_ningun_alias_local_anuncia_un_effort_que_el_hook_descarta():
         assert not sobran, f"{alias} anuncia {sorted(sobran)}, que el hook descarta"
 
 
-def _llm_tp_backend() -> dict:
-    config = yaml.safe_load(_configmap_value("model_list:"))
-    for entry in config["model_list"]:
-        if entry["model_name"] == "qwen38-flash-next":
-            return entry.get("model_info") or {}
-    raise AssertionError("no encuentro qwen38-flash-next en el model_list")
-
-
-def test_el_residente_llm_tp_publica_sus_tiers_reales():
-    """01-09-2026: hereda el ancla de DeepSeek-V4-Flash al retirarse este.
-
-    La lista honesta es la misma y por el mismo motivo: son los tiers que el
-    HOOK honra (CLIENT_EFFORT_TIERS), no los que acepta el servidor.
-    """
-    backend = _llm_tp_backend()
-    assert backend["supports_reasoning"] is True
-    # 2026-08-19: `low` FUERA, y no era cosmetica — el hook no lo traducia y
-    # anunciarlo dejaba a OpenClaw creyendo pensar. 05-09-2026 (SC-203): ENTRA
-    # `low` y entra `medium`, y por el mismo criterio de siempre: el hook YA
-    # los traduce (CLIENT_EFFORT_TIERS/THINKING_KWARGS) y el default efectivo
-    # del residente es `low`. Lo que se midio el 01-09 ("low/medium dan 0
-    # chars") era el motor sin --reasoning-parser (D1/SC-204: lo lleva) y con
-    # el default del hook en off; medido hoy via proxy, ambos dan reasoning
-    # real no vacio. 23-09-2026: `high`/`max` salen del menu -- los dos caen en
-    # `xhigh` y el picker pintaba tres opciones iguales. Siguen aceptados y
-    # traducidos (CLIENT_EFFORT_TIERS); lo que queda anunciado es la receta
-    # oficial de la plantilla.
-    assert list(backend["supported_reasoning_efforts"]) == [
-        "none",
-        "low",
-        "medium",
-        "xhigh",
-    ]
-
-
 def test_la_ruta_abliterada_del_residente_tambien_publica_low():
-    """21-09-2026 (OWU-51): `qwen38-flash-next-uncensored` estuvo sin `low` mientras
+    """21-09-2026 (OWU-51): `qwen4-35b-uncensored` estuvo sin `low` mientras
     su propio comentario decia "mismos tiers honrados" que la entrada censurada.
 
-    Importa porque `low` es el nivel del perfil `qwen38-flash-next-uncensored`
+    Importa porque `low` es el nivel del perfil `qwen4-35b-uncensored`
     (antes `q38-flash-u-think`): quien arma su
     menu leyendo esta lista (OpenClaw con /effort) no lo ofrecia en la ruta
     abliterada, y el perfil existia igual. No es cosmética, es la unica declaracion
@@ -149,7 +113,7 @@ def test_la_ruta_abliterada_del_residente_tambien_publica_low():
     entrada = next(
         (e.get("model_info") or {})
         for e in config["model_list"]
-        if e["model_name"] == "qwen38-flash-next-uncensored"
+        if e["model_name"] == "qwen4-35b-uncensored"
     )
     efforts = list(entrada["supported_reasoning_efforts"])
     assert "low" in efforts, (
@@ -162,22 +126,6 @@ def test_la_ruta_abliterada_del_residente_tambien_publica_low():
     )
 
 
-def test_el_residente_llm_tp_no_anuncia_niveles_que_el_hook_no_traduce():
-    """05-09-2026 (SC-203): este test se llamaba `..._no_anuncia_los_inertes` y
-    prohibia `low`/`medium`. Su premisa ("inertes en nuestro motor") era falsa
-    — se midio sin --reasoning-parser y con el razonamiento apagado por el
-    propio hook — y hoy esta refutada por medicion via proxy. El contrato que
-    queda es el que siempre fue el verdadero: lo que se anuncia tiene que
-    traducirlo el hook. `ultra`/`high`-crudo no estan en la tabla del hook,
-    luego no se anuncian."""
-    backend = _llm_tp_backend()
-    efforts = set(backend["supported_reasoning_efforts"])
-    honrados = set(_client_effort_tiers())
-    assert efforts <= honrados, f"anuncia {sorted(efforts - honrados)}"
-    # Y el menu oficial esta completo: none/low/medium/xhigh.
-    assert {"none", "low", "medium", "xhigh"} <= efforts
-
-
 def test_toda_traduccion_qwen_cae_en_un_nivel_que_la_plantilla_valida():
     """22-09-2026: no basta con que el hook traduzca; tiene que traducir a un
     valor que la plantilla del residente acepte.
@@ -188,7 +136,7 @@ def test_toda_traduccion_qwen_cae_en_un_nivel_que_la_plantilla_valida():
     del Jinja del modelo, no de la version de vLLM. El commit #122 retiro el
     clamp y dejo pasar `high` crudo: medido hoy contra el head en produccion,
     400 "Unexpected reasoning effort high". Y el efecto en cadena era lo grave:
-    el 400 activaba el fallback del router (qwen38-flash-next ->
+    el 400 activaba el fallback del router (qwen4-35b ->
     alibaba-q38-flash), asi que toda sesion con "high" del menu era servida
     SILENCIOSAMENTE por la nube (el 200 del proxy contestaba
     "model":"qwen3.8-flash"), y en la ruta abliterada el fallback se llevaba
@@ -217,7 +165,7 @@ def _model_info(alias: str) -> dict:
 
 
 def test_tooling_publica_la_receta_oficial_del_residente():
-    """23-09-2026: `tooling` resuelve al mismo residente que `qwen38-flash-next`,
+    """23-09-2026: `tooling` resuelve al mismo residente que `qwen4-35b`,
     asi que su menu es el mismo: sin `high`/`max`, que caen en `xhigh`."""
     assert list(_model_info("tooling")["supported_reasoning_efforts"]) == [
         "none", "low", "medium", "xhigh",

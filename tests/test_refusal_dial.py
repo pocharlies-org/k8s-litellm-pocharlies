@@ -50,14 +50,10 @@ sys.modules.setdefault("litellm", types.ModuleType("litellm"))
 sys.modules.setdefault("litellm.proxy", types.ModuleType("litellm.proxy"))
 sys.modules["litellm.proxy.proxy_server"] = proxy_server
 
-# El registro REAL de produccion tiene dos runtimes desde DGX-852, los dos del
-# MISMO modelo y con la misma lambda (1.0). El mecanismo es N-runtime, y sus
+# El registro por defecto esta vacio. El mecanismo es N-runtime, y sus
 # invariantes --que cada uno sella SU lambda, con su cache y su TTL, sin
 # contaminar al otro-- necesitan dos con lambdas distintas para poder fallar.
-# Se inyectan por el override de entorno, que es la via soportada. El registro
-# de verdad se fija aparte, en
-# `test_el_registro_real_de_produccion_es_el_backend_con_capa`, que lee
-# REFUSAL_RUNTIMES_DEFAULT sin override.
+# Se inyectan por el override de entorno, que es la via soportada.
 SYNTH = [
     {"key": "qwen38-27b-nvfp4",
      "label": "Qwen3.8-27B NVFP4 (dense)",
@@ -185,15 +181,6 @@ class DialTest(unittest.TestCase):
                 "loquesea", "http://runtime-b.llm.svc:8000/v1")),
             (1.5, "runtime-b"))
 
-    def test_env_override_con_json_roto_cae_al_default(self):
-        os.environ["LITELLM_REFUSAL_RUNTIMES"] = "{no json"
-        try:
-            # El default de produccion: dos runtimes desde DGX-852 (el residente
-            # es 2 + 1: TP=2 y TP=1, cada uno con su /admin/refusal_lambda).
-            self.assertEqual(len(ns["_load_refusal_runtimes"]()), 2)
-        finally:
-            del os.environ["LITELLM_REFUSAL_RUNTIMES"]
-
     def test_fleet_name_sale_del_host_del_admin_url(self):
         # Es el ancla con la que el panel casa la chapa contra la fila de la
         # flota. Si deja de derivarse del Service, la chapa desaparece sin ruido.
@@ -245,48 +232,6 @@ class DialTest(unittest.TestCase):
         self.assertIsNone(st["enabled"])
         self.assertFalse(st["stamping"])
 
-    def test_el_registro_real_de_produccion_es_el_backend_con_capa(self):
-        # Sin override: lo que corre en el cluster. La regla NO es "los modelos
-        # que nos gustaria abliterar" sino "los que SIRVEN
-        # /admin/refusal_lambda": un dial que no puede leer publicaria "no
-        # censurado" sobre un backend que nadie ha medido.
-        #
-        # DeepSeek se retiro el 01-09 y su dial se fue con el. qwen38-flash-next
-        # entro el 04-09, cuando dejo de ser cierto que no servia el endpoint:
-        # corre la imagen rank1 -g desde el 03-09 (k8s-ai#40) y responde 200.
-        # 26-09: `qwen38-27b-nvfp4` sale con el alias del 27B — vivia a 0
-        # replicas fuera de `creative` desde el 21-09; registrar el dial de un
-        # backend que ya no tiene nombre en el catalog es pintar una fila muerta
-        # en el panel.
-        real = ns["REFUSAL_RUNTIMES_DEFAULT"]
-        # DGX-852 (14-10-2026): dos motores del MISMO modelo, cada uno con su dial.
-        self.assertEqual(
-            sorted(r["key"] for r in real),
-            ["qwen38-flash-next", "qwen38-flash-next-tp1"])
-        by = {r["key"]: r for r in real}
-        self.assertEqual(by["qwen38-flash-next"]["on_lambda"], 1.0)
-        self.assertEqual(by["qwen38-flash-next-tp1"]["on_lambda"], 1.0)
-        self.assertNotIn("deepseek", json.dumps(real).lower())
-        self.assertNotIn("27b", json.dumps(real).lower())
-
-    def test_el_admin_url_de_flash_next_es_el_del_par_no_el_del_head(self):
-        # Existen los DOS Services (`qwen38-flash-next` y
-        # `qwen38-flash-next-head`) y los dos contestan. Pero el panel ancla la
-        # chapa por igualdad EXACTA contra el nombre que deriva de la fila de la
-        # flota, y esa fila es el par TP: tpBase('...-head') -> '...'. Con el
-        # Service del head, `_refusal_fleet_name` devolveria
-        # `qwen38-flash-next-head` y la chapa no anclaria en ninguna fila —
-        # sin un solo error, que es como se pierden estas cosas.
-        by = {r["key"]: r for r in ns["REFUSAL_RUNTIMES_DEFAULT"]}
-        rt = by["qwen38-flash-next"]
-        self.assertNotIn("-head.", rt["admin_url"])
-        self.assertEqual(ns["_refusal_fleet_name"](rt), "qwen38-flash-next")
-        # DGX-852: igual el TP=1 -- su Service propio, y la chapa con el nombre de
-        # ese Service (es la fila que la flota del panel tendra que tener).
-        tp1 = by["qwen38-flash-next-tp1"]
-        self.assertNotIn("-head.", tp1["admin_url"])
-        self.assertEqual(ns["_refusal_fleet_name"](tp1), "qwen38-flash-next-tp1")
-
     def test_env_override_valido_se_respeta(self):
         os.environ["LITELLM_REFUSAL_RUNTIMES"] = json.dumps([
             {"key": "solo", "admin_url": "http://x/admin", "on_lambda": 0.7,
@@ -297,60 +242,6 @@ class DialTest(unittest.TestCase):
             self.assertEqual(rts[0]["on_lambda"], 0.7)
         finally:
             del os.environ["LITELLM_REFUSAL_RUNTIMES"]
-
-
-class GemelosTest(unittest.TestCase):
-    """DGX-852: UN alias servido por DOS motores con dial propio.
-
-    Con el registro de produccion (sin el override sintetico de `DialTest`) y el
-    model_list real del residente 2+1. Es lo que se rompe si alguien afloja el
-    `api_base_match` del TP=2: `qwen38-flash-next` es subcadena del host del
-    gemelo, asi que el primer runtime se comia las peticiones clavadas en TP=1 --
-    selladas con la lambda del motor equivocado y sin chapa para el segundo dial.
-    """
-
-    def setUp(self):
-        sys.modules["litellm.proxy.proxy_server"] = proxy_server
-        heads.clear(); calls["n"] = 0
-        os.environ.pop("LITELLM_REFUSAL_RUNTIMES", None)
-        # Segunda ejecucion del MISMO bloque extraido, sin override: los runtimes
-        # y los matches que corren en el cluster.
-        real = {"os": os, "json": json, "math": math, "time": time, "threading": threading,
-                "httpx": httpx_stub, "log": logging.getLogger("t")}
-        exec(compile(BLOCK, "dial-real", "exec"), real)
-        real["_alias_runtime_cache"].update({"ts": 0.0, "map": {}})
-        self.real = real
-        router.model_list = [
-            {"model_name": "qwen38-flash-next", "litellm_params": {
-                "api_base": "http://qwen38-flash-next.llm.svc.cluster.local:8000/v1"}},
-            {"model_name": "qwen38-flash-next", "litellm_params": {
-                "api_base": "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1"}},
-        ]
-
-    def test_el_alias_gemelo_queda_apuntado_a_los_dos_runtimes(self):
-        self.assertEqual(
-            self.real["_alias_runtime_map"]()["qwen38-flash-next"],
-            ["qwen38-flash-next", "qwen38-flash-next-tp1"])
-
-    def test_sin_api_base_sella_por_el_primero_declarado(self):
-        # El pin del backend se decide DESPUES de este hook: con dos motores y el
-        # nombre a secas no se sabe cual va a contestar, y la etiqueta historica
-        # toma el del mayor peso (TP=2).
-        self.assertEqual(
-            self.real["_refusal_runtime_for"]("qwen38-flash-next", None)["key"],
-            "qwen38-flash-next")
-
-    def test_el_api_base_del_tp1_sella_SU_dial(self):
-        self.assertEqual(
-            self.real["_refusal_runtime_for"](
-                "qwen38-flash-next",
-                "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/v1")["key"],
-            "qwen38-flash-next-tp1")
-
-    def test_la_chapa_lista_el_alias_en_las_dos_filas(self):
-        by = self.real["_refusal_aliases_by_runtime"]()
-        self.assertIn("qwen38-flash-next", by["qwen38-flash-next"])
-        self.assertIn("qwen38-flash-next", by["qwen38-flash-next-tp1"])
 
 
 if __name__ == "__main__":

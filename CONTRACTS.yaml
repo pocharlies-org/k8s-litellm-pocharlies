@@ -29,18 +29,17 @@ contracts:
       INFRA-1798 (15-12-2026, Dani). Todo cliente de LiteLLM pide el residente local por
       `local-flash` (censurado) o `local-flash-uncensored` (abliterado, misma puerta de keys
       LITELLM_UNCENSORED_ALLOWED_KEYS) y nunca por el nombre concreto del modelo
-      (hoy `qwen38-flash-next` / `qwen38-flash-next-uncensored`). Migrar de modelo local =
+      (en frio, `deepseek-v41-flash` / `deepseek-v41-flash-uncensored`). Migrar de modelo local =
       cambiar el destino en `router_settings.model_group_alias` y en LOCAL_MODEL_ALIASES del
       hook (pareja, la vigila el test). Los dos nombres no se renombran ni se retiran.
       ADDITIVE (DGX-2254, 15-12-2026, Dani): el destino sigue al perfil del árbitro
       (`_local_model_target`: TOOLING_MODE_TARGETS / TOOLING_UNCENSORED_MODE_TARGETS del perfil
-      Ready, o del que pide el árbitro mientras cambia): llm-tp -> qwen38-flash-next(-uncensored),
-      llm-ds -> deepseek-v41-flash(-uncensored); creative -> deepseek-v41-flash-exl3(-uncensored)
+      Ready, o del que pide el árbitro mientras cambia): llm-ds -> deepseek-v41-flash(-uncensored) (INFRA-2075 retira qwen38-flash-next de LiteLLM); creative -> deepseek-v41-flash-exl3(-uncensored)
       (INFRA-2075, desborde del censurado a alibaba-ds41f1214). El árbitro publica creative
       como llm-tp (dgx-infra#3089): con el rango 0 del EXL3 pedido, el hook lo trata como creative. LOCAL_MODEL_ALIASES queda como destino en frío.
       El desborde del session_router (plan, sticky, re-bind; y desde DGX-2264 también la válvula y
       el presupuesto KV) va al gemelo de Alibaba DEL MODELO local censurado (RESIDENT_TWINS):
-      qwen38 -> alibaba-q38-flash, DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
+      DeepSeek -> alibaba-ds41f1214. NINGUNA variante uncensored
       desborda ni usa fallback de error a Alibaba (DGX-2311, Dani): `local-flash-uncensored`,
       `deepseek-v41-flash-uncensored` y `tooling-uncensored` conservan `disable_fallbacks=True`,
       y un error local (5xx/429) sube visible para que el cliente reintente.
@@ -1057,6 +1056,7 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-2075 (27-12): el gemelo pasa de `alibaba-q38-flash` a `alibaba-ds41f1214`.
       Routing promise of the local capability aliases (`tooling`
       and the censored chat profiles in CAPABILITY_CHAINS) towards every keyed
       client (Hermes, Jarvis, Open WebUI, opencode, the voice gateway...).
@@ -1675,6 +1675,7 @@ contracts:
       - k8s/manifest.yaml
     status: active
     note: >-
+      INFRA-2075 (27-12): `demos` degrada a `alibaba-ds41f1214`, ya no a `alibaba-q38-flash`.
       2026-09-24 (Dani). La key con key_alias `demos` (webs de propuesta a
       clientes: galan.e-dani.com, uriel) es la UNICA con salida externa en
       `tooling`: sin residente vivo, `tooling` degrada a alibaba-q38-flash
@@ -2683,6 +2684,9 @@ contracts:
     note: >-
       ADD 2026-12-24 (INFRA-1991, Dani): Muse Glimmer en el Splash del MacBook de Dani. Sin fallback
       ni sondeo de fondo; el nombre lo escriben los clientes en sus listas cerradas.
+      ADD 2026-12-31 (Dani, encargo OpenChat / Open WebUI): el par `glimmer-1.5MBPRO-uncensored`
+      apunta al mismo Splash (modelo `mlx-community/Muse-Glimmer-1.5-30B-Uncensored-MLX-4bit`,
+      mismos parametros, `ui_order` 120) y entra en UNCENSORED_GATED_ALIASES.
   - id: dgx.litellm.model-alias.anthropic-haiku-5-5.v1
     kind: schema
     value: anthropic-haiku-5-5

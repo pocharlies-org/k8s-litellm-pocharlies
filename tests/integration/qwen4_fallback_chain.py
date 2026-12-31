@@ -20,7 +20,7 @@ from litellm.integrations.custom_logger import CustomLogger
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
 QWEN4 = ("qwen4-35b", "qwen4-35b-uncensored")
-GRUPOS = QWEN4 + ("qwen38-flash-next", "deepseek-v41-flash", "alibaba-q38-flash")
+GRUPOS = QWEN4 + ("deepseek-v41-flash", "alibaba-q38-flash")
 CAIDO = "http://127.0.0.1:9/v1"  # nadie escucha: Connection refused
 
 

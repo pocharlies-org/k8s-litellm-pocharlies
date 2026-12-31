@@ -18,9 +18,9 @@ from test_aurora_fallback_policy_contract import hook as policy_hook  # noqa: F4
 from test_family_sampling_contract import _install_fake_litellm
 from test_family_sampling_contract import hook as sampling_hook  # noqa: F401
 
-ALIAS = "correo-clasificador"
-RESIDENTE = "qwen38-flash-next"
-NUBE = "alibaba-q38-flash"
+ALIAS = "correo-clasificador-ds"
+RESIDENTE = "deepseek-v41-flash"
+NUBE = "alibaba-ds41f1214"
 
 
 def _config():
@@ -56,7 +56,7 @@ def test_el_alias_es_el_mismo_service_del_residente_y_no_una_copia():
     # ancla de la que hereda es la del residente censurado de siempre.
     residente = next(
         e for e in _entradas(RESIDENTE)
-        if (e.get("model_info") or {}).get("id") == "qwen38-flash-next-tp2"
+        if (e.get("model_info") or {}).get("id") == "deepseek-v41-flash-tp3"
     )
     propios = {"timeout", "stream_timeout", "num_retries"}
 
@@ -79,8 +79,8 @@ def test_timeout_corto_y_sin_reintento_del_mismo_deployment():
 
 
 def test_el_sello_censurado_no_se_pierde():
-    """Viene de la ancla. Sin `refusal:0` el residente (lambda global 1.0) contesta ABLADO."""
-    assert _alias()["litellm_params"]["extra_body"]["cache_salt"] == "refusal:0"
+    """Viene de la ancla. INFRA-2294 (28-12, Dani): el residente sella `refusal:1` explícito."""
+    assert _alias()["litellm_params"]["extra_body"]["cache_salt"] == "refusal:1"
 
 
 def test_no_aparca_nunca_y_solo_anuncia_none():
@@ -134,10 +134,8 @@ def test_las_demas_keys_selladas_siguen_selladas_con_el_alias(policy_hook, key_a
 def test_la_peticion_real_del_adapter_llega_sin_pensar_y_con_temperatura_cero(
     sampling_hook, con_esquema  # noqa: F811
 ):
-    """El cuerpo es el de `_call_llm` del adapter. `reasoning_effort: none` se traduce a
-    `enable_thinking: false` sea cual sea el alias; el sampling por familia solo pisa los
-    alias de SWAPPABLE_ALIASES, y este no esta, asi que la temperatura 0 llega intacta con
-    o sin `response_format`."""
+    """El cuerpo es el de `_call_llm` del adapter. Sobre DeepSeek `reasoning_effort: none` llega tal cual al motor,
+    y este alias no esta en SWAPPABLE_ALIASES, asi que la temperatura 0 llega intacta con o sin `response_format`."""
     _install_fake_litellm({ALIAS: [_alias()]})
     data = {
         "model": ALIAS,
@@ -156,8 +154,8 @@ def test_la_peticion_real_del_adapter_llega_sin_pensar_y_con_temperatura_cero(
 
     assert data["temperature"] == 0
     assert "top_p" not in data
-    assert data["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
-    assert "reasoning_effort" not in data
+    assert data["reasoning_effort"] == "none"
+    assert "extra_body" not in data
 
 
 def test_las_tablas_del_hook_no_conocen_el_alias(sampling_hook):  # noqa: F811
