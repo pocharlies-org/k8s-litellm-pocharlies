@@ -33,7 +33,7 @@ CAPABILITY = "tooling-uncensored"
 # Alias censurados que tienen que llevar sello EXPLICITO a 0. Desde que el
 # residente sirve con el lambda global en 1.0, "sin sello" ya no significa
 # "censurado": significa "usa el global", que es ablado.
-CENSURABLES = ("qwen38-flash-next", "tooling")
+CENSURABLES = ("deepseek-v41-flash", "tooling")
 # 01-09-2026: se va `deepseek-v4-flash-0731-uncensored` (refusal:1.5) con la
 # retirada de DeepSeek.
 # 01-09 (tarde): entra `qwen38-flash-next-uncensored` con su propio sello. No es
@@ -43,7 +43,6 @@ CENSURABLES = ("qwen38-flash-next", "tooling")
 # absorbe en un coef y aqui ese coef sale 1. Coincidir con DeepSeek es coincidencia.
 MODEL_SCOPED_LAMBDA = {
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
-    "qwen38-flash-next-uncensored": "refusal:1.0",
     # DGX-2334 (17-12): 0.65 es el mejor λ medido para el vector GLP 1214 (refusal 15/60 vs 25/60 a 1.0).
     "deepseek-v41-flash-uncensored": "refusal:0.65",
 }
@@ -145,11 +144,12 @@ def test_the_censored_aliases_carry_an_EXPLICIT_zero(model_list):
     "censurado" no censuraba nada y ningun test lo cazaba, porque el test que
     habia decia justamente lo contrario: "no tiene que ganar un sello".
 
-    Con el sello a 0 el alias es censurado pase lo que pase con el global.
+    Con un sello explícito el global no lo mueve. INFRA-2294 (28-12, Dani): deepseek-v41-flash sella 1.
     """
     for alias in CENSURABLES:
         body = model_list[alias]["litellm_params"].get("extra_body") or {}
-        assert body.get("cache_salt") == "refusal:0", (alias, body)
+        esperado = "refusal:1" if alias == "deepseek-v41-flash" else "refusal:0"
+        assert body.get("cache_salt") == esperado, (alias, body)
 
 
 def test_no_uncensored_alias_has_a_fallback_to_the_cloud():
@@ -187,14 +187,10 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
     # "uno y solo uno" lo vigila desde aqui `test_chat_catalog_contract`.
     assert CAPABILITY in hook.TOOLING_UNCENSORED_ALIASES
     components = {
-        "llm-tp": {
-            # Las keys son HISTORICAS a proposito: son el contrato de
-            # componentes de compute_mode.COMPONENTS del dashboard y hoy
-            # apuntan a los deploys qwen38-flash-next-*.
-            "dgx1": [{"name": "deepseek-worker", "ready": True,
-                      "desired_replicas": 1, "ready_replicas": 1}],
-            "dgx2": [{"name": "deepseek-head", "ready": True,
-                      "desired_replicas": 1, "ready_replicas": 1}],
+        "llm-ds": {
+            "dgx2": [{"name": "ds41f-rank0", "ready": True, "desired_replicas": 1, "ready_replicas": 1}],
+            "dgx1": [{"name": "ds41f-rank1", "ready": True, "desired_replicas": 1, "ready_replicas": 1}],
+            "dgx3": [{"name": "ds41f-rank2", "ready": True, "desired_replicas": 1, "ready_replicas": 1}],
         },
         "creative": {
             "dgx1": [{"name": "ds41f-exl3-rank1", "ready": True,
@@ -204,10 +200,10 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
         },
     }
     got = hook._tooling_uncensored_target(
-        {"effective_mode": "llm-tp", "desired_mode": "llm-tp", "phase": "ready",
-         "components": components["llm-tp"]}
+        {"effective_mode": "llm-ds", "desired_mode": "llm-ds", "phase": "ready",
+         "components": components["llm-ds"]}
     )
-    assert got == ("qwen38-flash-next-uncensored", None), got
+    assert got == ("deepseek-v41-flash-uncensored", None), got
     # INFRA-2075: en creative el residente es el EXL3.
     got = hook._tooling_uncensored_target(
         {"effective_mode": "creative", "desired_mode": "creative", "phase": "ready",
@@ -216,11 +212,11 @@ def test_the_capability_alias_resolves_to_the_ABLITERATED_resident(hook):
     assert got == ("deepseek-v41-flash-exl3-uncensored", None), got
     # El cambio deseado puede estar pendiente: manda el residente que siga Ready.
     assert hook._tooling_uncensored_target({
-        "effective_mode": "llm-tp",
+        "effective_mode": "llm-ds",
         "desired_mode": "creative",
         "phase": "waiting",
-        "components": components["llm-tp"],
-    }) == ("qwen38-flash-next-uncensored", None)
+        "components": components["llm-ds"],
+    }) == ("deepseek-v41-flash-uncensored", None)
     # Y cada destino es una entrada con sello propio, no un nombre inventado.
     # INFRA-2075: el EXL3 ya sirve el pack abliterado y su motor rechaza `cache_salt`: no lleva sello.
     assert set(hook.TOOLING_UNCENSORED_MODE_TARGETS.values()) == set(MODEL_SCOPED_LAMBDA) | {

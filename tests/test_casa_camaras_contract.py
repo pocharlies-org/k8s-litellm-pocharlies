@@ -5,7 +5,7 @@ Se carga el hook REAL del manifiesto, como test_skirmbooks_ui_no_fallback_contra
 """
 import types
 
-from test_aurora_fallback_policy_contract import READY_TP, _hook_source, _policy, hook  # noqa: F401
+from test_aurora_fallback_policy_contract import READY_DS, _hook_source, _policy, hook  # noqa: F401
 from test_session_routing_contract import _cfg  # noqa: F401
 from test_session_routing_contract import configmap, docs, router_mod, router_src  # noqa: F401
 from test_synapse_resident_fallback_contract import _cadena  # noqa: F401
@@ -31,7 +31,7 @@ def test_sin_residente_tooling_falla_en_vez_de_ir_a_la_nube(hook):  # noqa: F811
     _, disabled = _policy(hook, ALIAS, {"model": "tooling"})
 
     assert hook._tooling_route_for_state(
-        READY_TP, lambda alias: alias == "alibaba-q38-flash", disable_fallbacks=disabled
+        READY_DS, lambda alias: alias == "alibaba-ds41f1214", disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 

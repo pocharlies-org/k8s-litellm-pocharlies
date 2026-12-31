@@ -207,11 +207,10 @@ Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*
 tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revision_bump_contract.py --fix` recalcula los hashes):
 un cambio de `session_router.py` rueda también el `plan-gateway`, que lo importa.
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
-réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
-`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
-`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
+réplicas según el perfil de cómputo: un servicio sin endpoints significa «no residente», no «roto».
+`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
 sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
-va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
+va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-ds41f1214`). `qwen38-flash-next` ya no existe en LiteLLM (INFRA-2075). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
 visible para que el cliente reintente. La cola admitida por encima de `local_slots` la pone el panel (`queue_slots`,
 «Cola antes de Alibaba» en /model-routing, de 0 a 64); sin dato del panel vale `SESSION_ROUTER_QUEUE_SLOTS` (8, INFRA-2294).

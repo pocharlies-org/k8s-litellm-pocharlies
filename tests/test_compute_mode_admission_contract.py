@@ -66,8 +66,8 @@ def test_tooling_admission_follows_the_ready_resident_during_transitions():
     # model_list): cae a la puerta historica, como
     # cualquier nombre que no sea residente.
     assert gate(exl3_ready, "qwen38-27b") == (False, "compute_mode_transition")
-    # 26-08: el nombre directo del residente llm-tp es qwen38-flash-next.
-    assert gate(exl3_ready, "qwen38-flash-next") == (
+    # El residente de un perfil que no esta Ready no entra.
+    assert gate(exl3_ready, "deepseek-v41-flash") == (
         False, "tooling_resident_not_ready"
     )
     # Fuera de los residentes/tooling se mantiene la puerta historica —
@@ -76,31 +76,6 @@ def test_tooling_admission_follows_the_ready_resident_during_transitions():
         False, "compute_mode_transition"
     )
     assert gate(exl3_ready, "ornith-1.0") == (False, "compute_mode_transition")
-
-
-def test_llm_tp_sirve_con_cualquiera_de_sus_dos_motores():
-    """DGX-955h (corte del 18-10): el residente sirve con el TP=2 o con el TP=1
-    de dgx3, el que este Ready; sin ninguno de los dos, no."""
-    gate = _pure_gate()
-
-    def comp(name, ready):
-        return {"name": name, "ready": ready, "desired_replicas": 1,
-                "ready_replicas": int(ready)}
-
-    state = {
-        "phase": "ready", "desired_mode": "llm-tp", "effective_mode": "llm-tp",
-        "components": {
-            "dgx1": [comp("deepseek-worker", True)],
-            "dgx2": [comp("deepseek-head", False)],
-            "dgx3": [comp("qwen38-worker-dgx3", True)],
-        },
-    }
-    assert gate(state, "qwen38-flash-next") == (True, None)      # solo el TP=1
-    assert gate(state, "tooling") == (True, None)
-    state["components"]["dgx3"] = [comp("qwen38-worker-dgx3", False)]
-    assert gate(state, "qwen38-flash-next") == (False, "tooling_resident_not_ready")
-    state["components"]["dgx2"] = [comp("deepseek-head", True)]
-    assert gate(state, "qwen38-flash-next") == (True, None)      # solo el TP=2
 
 
 def test_hook_checks_mode_before_tracking_a_new_local_request():
@@ -114,8 +89,6 @@ def test_hook_checks_mode_before_tracking_a_new_local_request():
     assert "httpx.AsyncClient(timeout=COMPUTE_MODE_TIMEOUT_SECONDS," in source
     assert "COMPUTE_MODE_RETRY_AFTER_SECONDS" in source
     assert "_compute_mode_allows_local(state, model)" in source
-    assert '"deepseek-worker"' in source
-    assert '"deepseek-head"' in source
     assert '"ds41f-exl3-rank0"' in source
     assert '"ds41f-exl3-rank1"' in source
     assert 'status_code=503' in source

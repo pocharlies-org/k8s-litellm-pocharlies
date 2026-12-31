@@ -2,7 +2,7 @@
 
 POR QUE EXISTE (2026-09-05, SC-203)
 -----------------------------------
-El objetivo del epic es que el thinking de `qwen38-flash-next`/`tooling`
+El objetivo del epic es que el thinking de `qwen4-35b`/`tooling`
 funcione de punta a punta para un cliente Claude Code, y con `low` por defecto.
 Eso tiene dos mitades, y las dos son contratos de este manifiesto:
 
@@ -124,12 +124,12 @@ def test_el_flag_NO_esta_en_el_sidecar():
 
 
 def _ctk(hook, data, alias):
-    _install_fake_litellm("openai/qwen38-flash-next")
+    _install_fake_litellm("openai/qwen4-35b")
     hook._apply_thinking_tier(data, alias)
     return (data.get("extra_body") or {}).get("chat_template_kwargs") or {}
 
 
-@pytest.mark.parametrize("alias", ["qwen38-flash-next", "tooling"])
+@pytest.mark.parametrize("alias", ["qwen4-35b", "tooling"])
 def test_una_peticion_anthropic_sin_thinking_sale_con_el_nivel_acotado(hook, alias):
     """/v1/messages sin campo `thinking` y con max_tokens=512 (D7, pm/SC-205,
     comentario Jira 10543): lo que el manifiesto garantiza es que el nivel que
@@ -141,7 +141,7 @@ def test_una_peticion_anthropic_sin_thinking_sale_con_el_nivel_acotado(hook, ali
                                        "reasoning_effort": "low"}
 
 
-@pytest.mark.parametrize("alias", ["qwen38-flash-next", "tooling"])
+@pytest.mark.parametrize("alias", ["qwen4-35b", "tooling"])
 def test_los_dos_alias_del_objetivo_arrancan_en_low(hook, alias):
     """El default efectivo es `low` por la via del alias (THINKING_TIERS), no
     por accidente de un effort que el cliente no mando."""

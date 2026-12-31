@@ -2,13 +2,13 @@
 
 12-10-2026 (Dani, DGX-841): «lo que debería ser es que usara el modelo local y de fallback el
 modelo Alibaba». La key `synapse` estaba sellada entera con `disable_fallbacks`, y con el residente
-caido el Router no aplicaba `qwen38-flash-next -> alibaba-q38-flash`. DGX-841 abrio ESE camino
-sacando `qwen38-flash-next` del sello, y con el abrio otro que nadie decidio: una peticion sin sello
+caido el Router no aplicaba `deepseek-v41-flash -> alibaba-ds41f1214`. DGX-841 abrio ESE camino
+sacando `deepseek-v41-flash` del sello, y con el abrio otro que nadie decidio: una peticion sin sello
 la reescribe el session router del hook (plan por defecto, valvula `instant_reject`, presupuesto KV,
 sticky, re-bind). El 13-10 fue el 78 % de las peticiones de la key, todas con `attempted_fallbacks=0`
 (nota de security de DGX-874, «Lo medido»).
 
-C1 de security, opcion (a): `qwen38-flash-next` vuelve al sello. Lo unico que sigue sin sellar es
+C1 de security, opcion (a): `deepseek-v41-flash` vuelve al sello. Lo unico que sigue sin sellar es
 `correo-clasificador` (DGX-874 P1), que no esta en ROUTED_MODELS: el session router no lo toca y su
 unico camino a Alibaba es la arista del Router, cuando el residente falla.
 """
@@ -21,9 +21,9 @@ from test_aurora_fallback_policy_contract import MANIFEST, _hook_source, _policy
 from test_session_routing_contract import _Env, _cfg, _data  # noqa: F401
 from test_session_routing_contract import configmap, docs, router_mod, router_src  # noqa: F401
 
-RESIDENTE = "qwen38-flash-next"
-ALIAS = "correo-clasificador"
-NUBE = "alibaba-q38-flash"
+RESIDENTE = "deepseek-v41-flash"
+ALIAS = "correo-clasificador-ds"
+NUBE = "alibaba-ds41f1214"
 
 
 def _router_fallbacks():
@@ -59,7 +59,7 @@ def test_las_excepciones_son_de_keys_selladas(hook):  # noqa: F811
 def test_la_unica_excepcion_de_synapse_es_el_alias_del_clasificador(hook):  # noqa: F811
     # `()`: cae por la arista del Router, sin salto propio por peticion
     # DGX-2264 C9: y su entrada sobre DeepSeek, a la que el hook reescribe el alias con llm-ds
-    assert hook.KEY_DIRECT_FALLBACK_MODELS["synapse"] == {ALIAS: (), ALIAS + "-ds": (), ALIAS + "-exl3": ()}
+    assert hook.KEY_DIRECT_FALLBACK_MODELS["synapse"] == {"correo-clasificador": (), ALIAS: (), "correo-clasificador-exl3": ()}
 
 
 @pytest.mark.parametrize(
@@ -185,6 +185,7 @@ def test_el_router_solo_manda_a_la_nube_la_arista_del_clasificador():
     # salen de casa; lo que fija este contrato es lo que va a la NUBE.
     assert {s: d for s, d in graph.items() if NUBE in d} == {
         ALIAS: [NUBE],
+        "correo-clasificador-exl3": [NUBE],
     }
     assert "tooling" not in graph
     # DGX-2319: ninguna ruta abliterada tiene arista (ni local, ni a la nube).

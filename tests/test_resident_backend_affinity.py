@@ -44,6 +44,15 @@ TOPES_POR_ALIAS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _residente_con_gemelos(monkeypatch):
+    """El manifiesto ya no tiene gemelos (INFRA-2075): el mecanismo se prueba con un residente de fixture."""
+    monkeypatch.setenv("SESSION_ROUTER_RESIDENT_MODEL", FAMILIA[0])
+    monkeypatch.setenv("SESSION_ROUTER_VLLM_SLOTS", "10,5")
+    monkeypatch.setenv("SESSION_ROUTER_VLLM_METRICS_URL", ",".join(
+        f"http://{FAMILIA[0]}{sufijo}.llm.svc.cluster.local:8000/metrics" for sufijo in ("", "-tp1")))
+
+
 def _backend(deps):
     """El sufijo `-tpN` comun a las deployments que deja el filtro."""
     backends = {d["model_info"]["id"].rsplit("-", 1)[1] for d in deps}
@@ -376,33 +385,6 @@ def test_los_gemelos_del_residente_solo_difieren_en_el_motor():
             f"{alias}: topes por pod {topes}, esperados {TOPES_POR_ALIAS[alias]}"
         assert pa == pb, f"{alias}: litellm_params divergen entre gemelos"
         assert ia == ib, f"{alias}: model_info diverge entre gemelos"
-
-
-def test_los_ids_de_las_deployments_son_unicos_y_acaban_en_el_motor():
-    """`model_info.id` es la clave de cooldown del Router, la del pin de backend y
-    la de los health checks: duplicarla mezclaria dos motores en un mismo estado."""
-    ids = [str((e.get("model_info") or {}).get("id") or "") for e in _config()["model_list"]]
-    con_id = [i for i in ids if i]
-    assert len(con_id) == len(set(con_id)), f"ids duplicados: {con_id}"
-    gemelos = [i for i in con_id if i.endswith(GEM)]
-    # INFRA-2030: cinco. El par del TP=2, el gemelo TP=1 de qwen38 en dgx3 (DGX-852, vuelve como modo de
-    # dgx3_mode) y el Qwen4 abliterado de dgx3 (`qwen4-35b` pasa al MacBook): motores distintos, ningun id repetido.
-    assert len(gemelos) == 5, gemelos
-    assert "correo-clasificador" in con_id     # y el clasificador, clavado a SI
-
-
-def test_la_url_de_metricas_del_despliegue_son_las_dos_del_pool():
-    """El env es la verdad del cluster: si solo lista el TP=2, la valvula ve la
-    mitad de la capacidad y desvia a Alibaba con el residente a medio usar."""
-    docs = [d for d in yaml.safe_load_all(MANIFEST.read_text()) if d]
-    deploy = next(d for d in docs
-                  if d.get("kind") == "Deployment" and d["metadata"]["name"] == "litellm")
-    env = {e["name"]: e.get("value", "") for e in deploy["spec"]["template"]["spec"]
-           ["containers"][0]["env"]}
-    urls = [u.strip() for u in env["SESSION_ROUTER_VLLM_METRICS_URL"].split(",") if u.strip()]
-    assert len(urls) == 2, urls
-    assert all(u.endswith("/metrics") for u in urls)
-    assert any("-tp1." in u for u in urls), "falta el TP=1"
 
 
 # ── DGX-974: las nuevas, al motor con mas plazas libres ──────────────────────

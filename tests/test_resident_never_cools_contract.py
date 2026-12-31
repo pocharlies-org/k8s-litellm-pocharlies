@@ -6,7 +6,7 @@ Dani: el residente no tiene otro modelo de respaldo que lo cubra, y un cooldown 
 (`live_backends`), no el Router.
 
 Cubre cada entrada del model_list (ya resuelta por YAML, con sus anclas) cuyo `api_base`
-apunta a `qwen38-flash-next*` o `tooling`: `cooldown_time: 0` en model_info (nunca en
+apunta a `deepseek-v41-flash*` o `tooling`: `cooldown_time: 0` en model_info (nunca en
 litellm_params, que se copia a la llamada al proveedor) y `allowed_fails_policy` con las nueve
 excepciones de `cooldown_handlers._EXCEPTION_POLICY_FIELDS` a un techo que no se alcanza.
 El fuente de la fork (`litellm/router_utils/cooldown_handlers.py`, pineada en 160cffc07b)
@@ -19,7 +19,7 @@ import yaml
 
 from test_aurora_fallback_policy_contract import MANIFEST
 
-RESIDENTE_API_BASE = re.compile(r"^http://(qwen38-flash-next(-tp[12])?|tooling)\.llm\.svc\.cluster\.local:8000/")
+RESIDENTE_API_BASE = re.compile(r"^http://(deepseek-v41-flash(-exl3)?|tooling)\.llm\.svc\.cluster\.local:8000/")
 CAMPOS_POLITICA = (
     "ContentPolicyViolationErrorAllowedFails",
     "BadRequestErrorAllowedFails",
@@ -53,7 +53,7 @@ def _entradas_residente():
 
 def test_hay_entradas_del_residente_que_cubrir():
     nombres = {m["model_name"] for m in _entradas_residente()}
-    assert {"qwen38-flash-next", "qwen38-flash-next-uncensored", "correo-clasificador",
+    assert {"deepseek-v41-flash", "deepseek-v41-flash-uncensored", "correo-clasificador-ds",
             "tooling", "tooling-uncensored"} <= nombres
 
 
