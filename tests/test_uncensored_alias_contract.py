@@ -441,7 +441,7 @@ def test_an_explicit_client_salt_WINS_over_the_deployment(sealed):
 @pytest.mark.parametrize("extra_body, salt", [
     ({"chat_template_kwargs": {}}, "refusal:1.0"), ({"cache_salt": "refusal:2.0"}, "refusal:2.0")])
 def test_an_extra_body_does_not_reopen_the_shared_prefix_cache(sealed, monkeypatch, extra_body, salt):
-    """Los dos nombres de Qwen4 comparten el Infernix de dgx3 y su cache de prefijos no distingue sellos."""
+    """El segundo destino de qwen4-35b-uncensored es el Infernix de dgx3 y su cache de prefijos no distingue sellos."""
     monkeypatch.setattr(sealed, "_deployment_no_prompt_cache", lambda alias: True)
     data = {"model": "qwen4-35b-uncensored", "extra_body": extra_body}
     sealed._preserve_uncensored_seal(data)

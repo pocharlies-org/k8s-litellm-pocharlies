@@ -1,11 +1,12 @@
-"""Qwen4 con dos destinos por alias, medido con el Router REAL de la imagen pineada (INFRA-2040, Dani 31-12-2026).
+"""`qwen4-35b-uncensored` con dos destinos, medido con el Router REAL de la imagen pineada (INFRA-2040, Dani 31-12-2026).
 
-Los dos alias van al Splash del MacBook (`order: 1`) y, si falla, al Infernix de dgx3 (`order: 2`). model_list,
-`fallbacks`, `num_retries` y retry policy salen del manifiesto, y el sello de `-uncensored` lo pone
-`_apply_uncensored_fallback_policy` del hook, extraido tal cual. Solo cambia el destino de cada deployment: un
-servidor local que apunta lo que recibe (en pie) o un puerto cerrado (`Connection refused`). Los criterios:
-  1. Mac en pie -> contesta el Mac a los dos nombres, este dgx3 como este; `-uncensored` pide los pesos abliterados.
-  2. Mac caido y dgx3 en pie -> contesta dgx3 en el mismo alias, con el sello de cada nombre.
+`qwen4-35b-uncensored` va al Splash del MacBook (`order: 1`) y, si falla, al Infernix de dgx3 (`order: 2`);
+`qwen4-35b` sigue solo en el Splash del MacBook, como en main. model_list, `fallbacks`, `num_retries` y retry
+policy salen del manifiesto, y el sello de `-uncensored` lo pone `_apply_uncensored_fallback_policy` del hook,
+extraido tal cual. Solo cambia el destino de cada deployment: un servidor local que apunta lo que recibe (en pie) o
+un puerto cerrado (`Connection refused`). Los criterios:
+  1. Mac en pie -> contesta el Mac a los dos nombres; `-uncensored` pide los pesos abliterados.
+  2. Mac caido y dgx3 en pie -> `-uncensored` lo contesta dgx3 con su sello; `qwen4-35b` falla visible.
   3. Los dos caidos -> error visible y ningun otro modelo recibe la peticion, tampoco si el cliente trae `fallbacks`.
   4. Las listas vacias del sello no viajan al motor.
 Uso: tests/integration/run_alibaba_account_affinity.sh (necesita docker y la imagen).
@@ -22,8 +23,8 @@ from litellm import Router
 from litellm.integrations.custom_logger import CustomLogger
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-SELLOS = {"qwen4-35b": "refusal:0", "qwen4-35b-uncensored": "refusal:1.5"}
-QWEN4 = tuple(SELLOS)
+SELLOS = {"qwen4-35b-uncensored": "refusal:1.5"}
+QWEN4 = ("qwen4-35b", "qwen4-35b-uncensored")
 GRUPOS = QWEN4 + ("deepseek-v41-flash", "alibaba-q38-flash")
 CAIDO = "http://127.0.0.1:9/v1"  # nadie escucha: Connection refused
 
@@ -132,7 +133,11 @@ async def main():
         for _ in range(5):  # el fallo del Mac no lo aparta ni aparta a dgx3
             assert await _pide(router, politica, alias) == "dgx3", alias
         assert (dgx3.cuerpos[-1]["cache_salt"], dgx3.cuerpos[-1]["cache_prompt"]) == (sello, False), dgx3.cuerpos[-1]
-    print("criterio 2: con el Mac caido contesta dgx3 con el sello de cada nombre")
+    destinos.vistos.clear()
+    texto = await _pide(router, politica, "qwen4-35b")
+    assert texto.startswith("ERROR"), ("qwen4-35b", texto)
+    assert set(destinos.vistos) == {"qwen4-35b"}, destinos.vistos
+    print("criterio 2: con el Mac caido contesta dgx3 a -uncensored con su sello; qwen4-35b falla visible")
 
     router = _router(CAIDO, CAIDO)
     for alias, cliente in (("qwen4-35b", {}), ("qwen4-35b-uncensored", {}),
