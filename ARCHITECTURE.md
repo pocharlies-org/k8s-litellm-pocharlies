@@ -103,7 +103,7 @@ nombre de Anthropic y `session_router.claude_account_filter` elige la cuenta con
 se queda en su cuenta hasta que esa cuenta pasa su salto (o da 429 o créditos), y entonces salta; sin política, ninguna. `claude_quota.py` guarda la cuota de cada respuesta en
 `claude:quota:<id>`. Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
 solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`) o `mythos: true` en el Secret `claude-cuentas`; sin ninguna, no tiene cuenta. Sin fallbacks y
+`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin fallbacks y
 sin mensajes en Langfuse (`turn_off_message_logging`). Las sesiones de la compañía (`x-claude-class: company`) usan la lista
 `claude_accounts["compania"]` sea cual sea su key, y `apply_company_policy` les aplica el interruptor «Claude» y
 `company.claude_gate` (rewrite al residente con tope, o 403), lo que antes hacía el claude-router del x86. Con «Claude»
@@ -111,10 +111,6 @@ apagado y el gate en rewrite, todo `claude-*` va al target; con el gate en off o
 despachado por `Agent` pide el `model:` de git).
 
 Para añadir una cuenta o refrescar su cuota, sigue la [guía canónica del panel Control Nexus](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api).
-LiteLLM consume el Secret opcional `claude-cuentas` (contrato `dgx.litellm.claude-cuentas-secret.v1`, una clave
-`<id>.json` por cuenta), montado como directorio en producción, reserva y canary. `session_router` aplica los cambios
-sin reiniciar; una entrada dinámica no sustituye un id del manifiesto.
-
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
 (`PLAN_GATEWAY_TOKEN_<NOMBRE>`): **Studio** (dgx-infra, `control-nexus`) y **omnivoice** (k8s-ai, ns `llm`); galan no lo
