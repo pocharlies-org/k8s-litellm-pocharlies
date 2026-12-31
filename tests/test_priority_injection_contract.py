@@ -84,6 +84,16 @@ model_list:
   litellm_params:
     model: openai/qwen
     api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+- model_name: qwen4-35b-uncensored
+  litellm_params:
+    model: openai/qwen
+    api_base: http://100.82.219.103:8704/v1
+    order: 1
+- model_name: qwen4-35b-uncensored
+  litellm_params:
+    model: openai/qwen
+    api_base: http://qwen4-35b-a3b.llm.svc.cluster.local:8000/v1
+    order: 2
 priority_by_alias:
   open-webui-v3: -10
   hermes: -10
@@ -204,6 +214,16 @@ def test_uncensored_manda_sobre_el_mapa_de_alias_con_qualquier_key(tmp_path):
         d = _data("qwen38-flash-next-uncensored", alias, cls=cls)
         mod.apply_priority(d)
         assert d["extra_body"]["priority"] == -20, (alias, cls)
+
+
+def test_alias_con_un_destino_fuera_del_residente_no_lleva_priority(tmp_path):
+    """INFRA-2030: un alias con el Splash del MacBook (`order: 1`) y dgx3 (`order: 2`) no lleva `priority`: el
+    Splash responde 400 "priority must be foreground, normal, or background"."""
+    mod, _ = _mod_with_config(tmp_path)
+    for alias in ("open-webui-v3", "hermes-batch", None):
+        d = _data("qwen4-35b-uncensored", alias)
+        mod.apply_priority(d)
+        assert "extra_body" not in d, (alias, d)
 
 
 def test_uncensored_a_destino_cloud_no_inyecta(tmp_path):

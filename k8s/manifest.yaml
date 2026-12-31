@@ -14118,19 +14118,23 @@ data:
 
     def _priority_targets_resident(model, model_list):
         """El modelo RESUELTO (data["model"], ya elegido por la red final) apunta
-        a un deployment cuyo api_base es del residente?"""
+        a un deployment del residente y a ninguno de fuera?
+
+        Solo si TODOS los deployments del alias son residentes: un alias con un
+        destino fuera del cluster (el Splash del MacBook, `order: 1`) no admite
+        `priority` (400 "priority must be foreground, normal, or background")."""
         if not isinstance(model, str) or not isinstance(model_list, list):
             return False
+        residentes = []
         for entry in list(model_list):
             try:
                 names = str(entry["model_name"]).split(",")
                 api_base = entry["litellm_params"]["api_base"]
             except (KeyError, TypeError):
                 continue
-            if (any(n.strip() == model for n in names)
-                    and _PRIORITY_RESIDENT_MARKER in str(api_base)):
-                return True
-        return False
+            if any(n.strip() == model for n in names):
+                residentes.append(_PRIORITY_RESIDENT_MARKER in str(api_base))
+        return bool(residentes) and all(residentes)
 
 
     def apply_priority(data):
@@ -17107,7 +17111,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d3065a5ae8a0
+        config.k8s.e-dani.com/revision: config-39891fb7ae96
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18151,7 +18155,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-d3065a5ae8a0
+        config.k8s.e-dani.com/revision: config-39891fb7ae96
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18469,7 +18473,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d3065a5ae8a0
+        config.k8s.e-dani.com/revision: config-39891fb7ae96
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19062,7 +19066,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-d3065a5ae8a0
+        config.k8s.e-dani.com/revision: config-39891fb7ae96
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

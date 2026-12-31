@@ -3946,19 +3946,23 @@ def _priority_config():
 
 def _priority_targets_resident(model, model_list):
     """El modelo RESUELTO (data["model"], ya elegido por la red final) apunta
-    a un deployment cuyo api_base es del residente?"""
+    a un deployment del residente y a ninguno de fuera?
+
+    Solo si TODOS los deployments del alias son residentes: un alias con un
+    destino fuera del cluster (el Splash del MacBook, `order: 1`) no admite
+    `priority` (400 "priority must be foreground, normal, or background")."""
     if not isinstance(model, str) or not isinstance(model_list, list):
         return False
+    residentes = []
     for entry in list(model_list):
         try:
             names = str(entry["model_name"]).split(",")
             api_base = entry["litellm_params"]["api_base"]
         except (KeyError, TypeError):
             continue
-        if (any(n.strip() == model for n in names)
-                and _PRIORITY_RESIDENT_MARKER in str(api_base)):
-            return True
-    return False
+        if any(n.strip() == model for n in names):
+            residentes.append(_PRIORITY_RESIDENT_MARKER in str(api_base))
+    return bool(residentes) and all(residentes)
 
 
 def apply_priority(data):
