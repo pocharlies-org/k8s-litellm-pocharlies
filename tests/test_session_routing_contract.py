@@ -794,6 +794,25 @@ def test_local_slots_cero_no_admite_cola(router_mod):
     assert env.run(data) is True and data["model"] == OVERFLOW
 
 
+@pytest.mark.parametrize("cola, inflight, waiting, stuck, desvia", [
+    (0, 7, 0, False, False), (0, 8, 0, False, True), (0, 3, 1, True, True),       # 0: con el local lleno, salta ya
+    (20, 27, 0, False, False), (20, 28, 0, False, True),                          # lleno: 8 plazas + 20 de cola
+    (20, 8, 19, True, False), (20, 8, 20, True, True),                            # cola atascada
+])
+def test_la_cola_admitida_la_manda_el_panel(router_mod, cola, inflight, waiting, stuck, desvia):
+    cfg = _cfg(instant_reject=True, local_slots=8, queue_slots=cola)
+    env = _Env(router_mod, cfg, inflight=inflight, waiting=waiting, stuck=stuck)
+    assert env.run(_data()) is desvia
+
+
+@pytest.mark.parametrize("valor", [None, -1, 65, True, "8", 8.0])
+def test_sin_cola_valida_del_panel_vale_la_variable(router_mod, valor):
+    assert router_mod._sanitize({"queue_slots": valor})["queue_slots"] == router_mod.QUEUE_SLOTS
+    assert router_mod._sanitize({})["queue_slots"] == router_mod.QUEUE_SLOTS
+    assert router_mod._sanitize({"queue_slots": 0})["queue_slots"] == 0
+    assert router_mod._sanitize({"queue_slots": 64})["queue_slots"] == 64
+
+
 @pytest.mark.parametrize("stuck, inflight", [(False, 99), (True, 0)])
 @pytest.mark.parametrize("company", [False, True])
 def test_valvula_muda_tambien_una_conversacion_con_contexto(router_mod, stuck, inflight, company):
@@ -818,10 +837,13 @@ def test_retorno_solo_con_plaza_libre(router_mod, inflight, waiting, vuelve):
 
 
 @pytest.mark.parametrize("vivos, umbral", [((0, 1), 19), ((0,), 14), ((1,), 9)])
-def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, vivos, umbral):
+def test_desborde_a_la_suma_de_los_servidores_vivos(router_mod, monkeypatch, vivos, umbral):
     """DGX-897: con el panel de techo a 24, Alibaba entra a la suma de los `--max-num-seqs`
     de los servidores que contestan: DGX-1291 (25-10) 15 con los dos (10+5), 10 solo el
     TP=2 y 5 solo el TP=1 (antes 13 / 8 / 5, DGX-955h). DGX-2319 suma cola admitida (4 desde DGX-2418)."""
+    # INFRA-2075: el perfil por defecto tiene un servidor; la suma sigue valiendo para dos, puestos por fixture.
+    monkeypatch.setattr(router_mod, "VLLM_METRICS_URLS", ("http://a/metrics", "http://b/metrics"))
+    monkeypatch.setattr(router_mod, "VLLM_SLOTS", (10, 5))
     up = [router_mod.VLLM_METRICS_URLS[i] for i in vivos]
     for inflight, desborda in ((umbral - 1, False), (umbral, True)):
         env = _Env(router_mod, _cfg(instant_reject=True, local_slots=24), inflight=inflight, up=up)
@@ -1967,7 +1989,7 @@ def test_el_sondeo_suma_cola_y_capacidad_sobre_los_dos_backends(fresh_mod):
     backend que no publica /metrics no le mandas contexto nuevo.
     """
     m = fresh_mod
-    assert len(m.VLLM_METRICS_URLS) == 2, m.VLLM_METRICS_URLS
+    m.VLLM_METRICS_URLS, m.VLLM_SLOTS = ("http://a/metrics", "http://b/metrics"), (10, 5)
     tp2, tp1 = m.VLLM_METRICS_URLS
 
     def cuerpo(waiting, running, kv):
@@ -2151,20 +2173,8 @@ def test_cola_desplegada_llm_ds(docs, deployment, monkeypatch, request):
 
 def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     m = fresh_mod
-    qwen = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)
-    assert m.RESIDENT_FAMILY == frozenset({RESIDENT, RESIDENT + "-uncensored"})
-
-    m._note_vllm_sample(3, 10, now=100.0)
-    m._kv_capacity.update(tokens=2775211, read_at=100.0)
-    m.use_valve_profile({"effective_mode": "llm-ds", "desired_mode": "llm-ds", "phase": "ready"})
-    assert m.RESIDENT_FAMILY == frozenset({DS, DS + "-uncensored"})
-    assert m.VLLM_METRICS_URLS == (DS_METRICS,)
-    assert m.VLLM_MODEL_NAME == "deepseek-v4.1-flash"
-    assert m.VLLM_SLOTS == (16,)
-    # las lecturas del qwen38 no valen para DeepSeek: sin dato la válvula no actúa
-    assert m._queue_stuck(now=100.0) is None
-    assert m._kv_capacity["tokens"] is None
-    # cada gemelo es el de su modelo
+    defecto = (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS)
+    assert defecto == (frozenset({DS, DS + "-uncensored"}), (DS_METRICS,), "deepseek-v4.1-flash", (16,))
     assert m.RESIDENT_TWINS[DS] == "alibaba-ds41f1214"
 
     # sin lectura del árbitro o con un perfil sin válvula: se queda donde estaba
@@ -2180,9 +2190,12 @@ def test_la_valvula_sigue_al_perfil_del_arbitro(fresh_mod):
     assert m.RESIDENT_TWINS["deepseek-v41-flash-exl3"] == "alibaba-ds41f1214"
     assert "deepseek-v41-flash-exl3-uncensored" not in m.RESIDENT_TWINS
 
-    m.use_valve_profile({"effective_mode": "llm-tp"})
-    assert (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS) == qwen
-
+    # las lecturas del motor viejo no valen para el nuevo
+    m._note_vllm_sample(3, 10, now=100.0)
+    m.use_valve_profile({"effective_mode": "llm-ds"})
+    assert (m.RESIDENT_FAMILY, m.VLLM_METRICS_URLS, m.VLLM_MODEL_NAME, m.VLLM_SLOTS) == defecto
+    assert m._queue_stuck(now=100.0) is None
+    assert m._kv_capacity["tokens"] is None
 
 def test_con_llm_ds_el_sondeo_lee_el_metrics_de_deepseek(fresh_mod):
     """Cuerpo con la forma del /metrics del motor spark-ds41f medido el 16-12 (engine, model_name servido)."""
@@ -2398,7 +2411,8 @@ def test_en_llm_ds_la_capacidad_suma_el_anillo_nvme(fresh_mod):
             'nvme_capacity_bytes="68719476736",nvme_num_slots="299593",'
             'nvme_ring_dir="/cache/runtime/ds41_kv_nvme"} 1.0')
     texto = gpu + "\n" + nvme
-    assert m._parse_cache_capacity(texto) == 3554731          # llm-tp: solo GPU
+    m.use_valve_profile({"effective_mode": "creative"})
+    assert m._parse_cache_capacity(texto) == 3554731          # fuera de llm-ds: solo GPU
     m.use_valve_profile({"effective_mode": "llm-ds"})
     assert m._parse_cache_capacity(gpu) == 3554731            # sin la métrica: como antes
     assert m._parse_cache_capacity(nvme) is None              # sin GPU la válvula sigue apagada

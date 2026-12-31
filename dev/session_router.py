@@ -3,7 +3,7 @@
 # NO ES UN SEGUNDO CALLBACK (veredicto del arquitecto, mandato 2): este módulo
 # lo IMPORTA litellm_strip_params.py y lo llama desde su async_pre_call_hook,
 # justo después de la RED FINAL de visión y antes del sampling por familia. Ahí
-# data["model"] ya está resuelto (tooling/qwen38-off -> qwen38-flash-next), los
+# data["model"] ya está resuelto (tooling/qwen38-off -> deepseek-v41-flash), los
 # gates uncensored/openrouter ya pasaron, y el rewrite —si lo hay— llega ANTES
 # del sello, del template strict-system, de la admisión compute-mode y del
 # tracker de peticiones activas, que ven todos el modelo final.
@@ -163,13 +163,11 @@ except Exception as _exc:
     log.warning("session_router: no se pudo enganchar el reload de betas (%s)", _exc)
 _extend_anthropic_beta_allowlist()
 
-RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "qwen38-flash-next")
-OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-q38-flash")
-# DGX-2254 (15-12-2026, Dani: «si está en ds el fallback sea alibaba ds y si está en qwen38 el fallback sea
-# qwen38 alibaba»): cada residente local desborda al gemelo de Alibaba DE SU MODELO. El de qwen38 es el de
-# siempre; el de DeepSeek (perfil llm-ds, TP=3) es el mismo snapshot 1214 en el Token Plan. Plan, sticky y
-# re-bind valen para los dos, y desde DGX-2264 C10 también la válvula de capacidad y el presupuesto KV
-# (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
+RESIDENT_MODEL = os.environ.get("SESSION_ROUTER_RESIDENT_MODEL", "deepseek-v41-flash")
+OVERFLOW_MODEL = os.environ.get("SESSION_ROUTER_OVERFLOW_MODEL", "alibaba-ds41f1214")
+# DGX-2254 (15-12-2026, Dani): cada residente local desborda al gemelo de Alibaba DE SU MODELO; el de DeepSeek
+# es el mismo snapshot 1214 en el Token Plan. Plan, sticky, re-bind y, desde DGX-2264 C10, la válvula de
+# capacidad y el presupuesto KV (VALVE_PROFILES). Las variantes `-uncensored` no desbordan nunca (Mandato 4b en _apply).
 RESIDENT_TWINS = {
     RESIDENT_MODEL: OVERFLOW_MODEL,
     "deepseek-v41-flash": "alibaba-ds41f1214",
@@ -280,7 +278,8 @@ DEFAULT_LOCAL_SLOTS = 8
 LOCAL_SLOTS_CAP = 64
 # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
 # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
-# solo desvía si ya hay 4 esperando.
+# solo desvía si ya hay 4 esperando. El número lo manda el panel (`queue_slots`,
+# 30-12-2026, Dani); la variable solo vale mientras el panel no lo diga.
 QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
 PLANES = ("local", "alibaba", "claude")
 
@@ -408,8 +407,7 @@ RESIDENT_FAMILY = frozenset(
         or f"{RESIDENT_MODEL},{RESIDENT_MODEL}-uncensored"
     ).split(",") if n.strip()
 )
-# Lista separada por comas: desde DGX-852 el residente son DOS vLLM (TP=2 y
-# TP=1) con metricas propias, y la valvula decide sobre el POOL. Un URL que no
+# Lista separada por comas (DGX-852): la válvula decide sobre el POOL. Un URL que no
 # contesta se salta (fail-open como hoy); la capacidad suma solo los que
 # contestan, o sea que se APRIETA cuando un backend deja de publicar /metrics,
 # que es la direccion segura: a un motor que no dice nada no le mandas contexto
@@ -417,29 +415,19 @@ RESIDENT_FAMILY = frozenset(
 VLLM_METRICS_URLS = tuple(
     u.strip() for u in os.environ.get(
         "SESSION_ROUTER_VLLM_METRICS_URL",
-        "http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,"
-        "http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics",
+        "http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",
     ).split(",") if u.strip()
 )
-VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", RESIDENT_MODEL)
+VLLM_MODEL_NAME = os.environ.get("SESSION_ROUTER_VLLM_MODEL_NAME", "deepseek-v4.1-flash")
 WAIT_TOLERANCE_SECONDS = float(os.environ.get("SESSION_ROUTER_WAIT_TOLERANCE_S", "5"))
 VLLM_POLL_SECONDS = 1.0
 VLLM_POLL_TIMEOUT_SECONDS = 0.8
 # Sin lectura buena en este tiempo el dato no vale: la válvula de cola no actúa.
 VLLM_STALE_SECONDS = 5.0
 _vllm_queue = {"waiting": None, "running": None, "since": None, "read_at": None}
-# DGX-897 (14-10-2026, Dani): el desborde a Alibaba salta a la SUMA del tope de los
-# servidores que contestan su /metrics, en el MISMO orden que
-# SESSION_ROUTER_VLLM_METRICS_URL (TP=2, TP=1). Cada tope es el `--max-num-seqs` de
-# su vLLM. El `local_slots` del panel queda como techo global (manda el menor) y,
-# sin ninguna lectura fresca (sondeo caido), manda solo el panel, como antes.
-# DGX-955h (18-10-2026, Dani): 16,8 -> 8,5 con los `--max-num-seqs` nuevos
-# (k8s-ai-pocharlies#197): el desborde salta a 13, la capacidad REAL del residente;
-# con el 24 viejo se admitían 11 peticiones más de las que cabían y encolaban dentro
-# del motor (lento sin desbordar).
-# DGX-1291 (25-10-2026, Dani): 8,5 -> 10,5 con el TP=2 a 10 secuencias a prueba con
-# auditoría a 24 h (k8s-ai-pocharlies#217); el desborde salta a 15 y `local_slots` del
-# panel con él — manda el menor, así que con el 13 viejo las 3 plazas nuevas no se usan.
+# DGX-897 (14-10-2026, Dani): el desborde a Alibaba salta a la SUMA del tope de los servidores que contestan su
+# /metrics, en el MISMO orden que SESSION_ROUTER_VLLM_METRICS_URL. Cada tope es el `--max-num-seqs` de su motor.
+# El `local_slots` del panel queda como techo global (manda el menor) y, sin ninguna lectura fresca, manda solo él.
 
 
 def _parse_slots(raw):
@@ -449,24 +437,23 @@ def _parse_slots(raw):
         return ()
 
 
-VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "10,5"))
+VLLM_SLOTS = _parse_slots(os.environ.get("SESSION_ROUTER_VLLM_SLOTS", "16"))
 # DGX-2264 C10 (16-12-2026, Dani): la válvula de hueco/cola y el presupuesto KV siguen al PERFIL del árbitro,
 # leído de la MISMA lectura de /api/compute/mode que el hook (_compute_mode_state, `effective_mode`). Cada perfil
-# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes). llm-tp: lo de siempre, por env.
-# llm-ds: el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor spark-ds41f publica los mismos
-# gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens` en cache_config_info. Tope 16 =
-# el `--max-num-seqs` del motor (INFRA-2294; el proxy deja pasar 8 x 2 copias de casa = 16): la válvula desborda
-# antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de su modelo (RESIDENT_TWINS).
+# es (familia que cuenta, /metrics que sondea, model_name de sus gauges, topes).
+# llm-ds (los valores de arriba, por env): el Service `deepseek-v41-flash` (su rango 0); medido el 16-12, el motor
+# spark-ds41f publica los mismos gauges de vLLM con `model_name="deepseek-v4.1-flash"` y `kv_cache_size_tokens`
+# en cache_config_info. Tope 16 = el `--max-num-seqs` del motor (INFRA-2294; el proxy deja pasar 8 x 2 copias de
+# casa = 16): la válvula desborda antes de que la petición espere en el semáforo. Lo desbordado va al gemelo de
+# su modelo (RESIDENT_TWINS).
 VALVE_PROFILES = {
-    "llm-tp": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
-    "llm-ds": (frozenset({"deepseek-v41-flash", "deepseek-v41-flash-uncensored"}),
-               ("http://deepseek-v41-flash.llm.svc.cluster.local:8000/metrics",), "deepseek-v4.1-flash", (16,)),
+    "llm-ds": (RESIDENT_FAMILY, VLLM_METRICS_URLS, VLLM_MODEL_NAME, VLLM_SLOTS),
     # INFRA-2075: el EXL3 admite 4 a la vez. TensorFold publica sus gauges con otro nombre y sin capacidad KV
     # (el presupuesto KV queda apagado); model_name vacío = todas las series.
     "creative": (frozenset({"deepseek-v41-flash-exl3", "deepseek-v41-flash-exl3-uncensored"}),
                  ("http://deepseek-v41-flash-exl3.llm.svc.cluster.local:8000/metrics",), "", (4,)),
 }
-_valve_profile = {"name": "llm-tp"}
+_valve_profile = {"name": "llm-ds"}
 
 
 def use_valve_profile(state):
@@ -972,6 +959,8 @@ def _sanitize(raw):
     slots = raw.get("local_slots")
     if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
         config["local_slots"] = slots
+    cola = raw.get("queue_slots")
+    config["queue_slots"] = cola if type(cola) is int and 0 <= cola <= LOCAL_SLOTS_CAP else QUEUE_SLOTS
     # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
     # nunca excepción (segunda red del consumidor fail-open, como el resto).
     for key, default, lo, hi in (
@@ -2429,7 +2418,7 @@ async def alibaba_account_filter(model, healthy_deployments, request_kwargs):
 #     la misma en las dos replicas).
 #   - Modelo Mythos (DGX-1713, 19-11): no todas las suscripciones lo tienen. Antes del pin, de los saltos
 #     y del margen, las candidatas son las de la lista de la key QUE TIENEN Mythos (env
-#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS o `mythos: true` en el Secret claude-cuentas); un pin en una cuenta
+#     LITELLM_CLAUDE_MYTHOS_ACCOUNTS); un pin en una cuenta
 #     sin Mythos no vale y la conversacion se re-elige y muda. Sin ninguna, falla cerrado.
 CLAUDE_PREFIX = "claude-"
 _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
@@ -2442,8 +2431,8 @@ _CLAUDE_ACCOUNT_ID_RE = re.compile(r"^claude-acct-([a-z0-9][a-z0-9-]*)$")
 # cliente, y el cooldown del Router no corre en estos deployments (DGX-1649), asi que nada lo evitaba.
 # LITELLM_CLAUDE_MYTHOS_ACCOUNTS (env del Deployment litellm; ids de cuenta separados por comas) es la
 # lista de cuentas del manifiesto CON Mythos. Se lee UNA vez al cargar el modulo, como las demas
-# LITELLM_*: cambiarla es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos, y sin cuentas
-# del Secret claude-cuentas con `mythos: true`, ningun Mythos tiene cuenta. Los
+# LITELLM_*: cambiarla es un rollout. FALLA CERRADO: sin definir, vacia o sin ids validos,
+# ningun Mythos tiene cuenta. Los
 # modelos que no son Mythos no la miran nunca. (Mythos no trae las cabeceras 7d_oi de Fable: su ventana
 # propia no aplica aqui, ver _claude_over_salto.)
 # CONTRACT: dgx.litellm.claude-mythos-accounts.v1
@@ -2471,99 +2460,6 @@ CLAUDE_MYTHOS_ACCOUNTS = _parse_claude_mythos_accounts(os.environ.get("LITELLM_C
 
 def _claude_is_mythos(model):
     return "mythos" in str(model or "").lower()
-
-
-# Cuentas en caliente (28-12-2026): el dashboard escribe una clave `<id>.json` = {"token", "mythos"} por
-# cuenta en el Secret `claude-cuentas`, montado como directorio (optional: sin Secret, vacio). Cada
-# peticion `claude-*` mira si cambio y aplica altas, rotaciones y bajas al Router de ESTE proceso. Un id
-# que ya esta en el manifiesto manda el manifiesto. La politica por key no cambia: sigue en el panel.
-# CONTRACT: dgx.litellm.claude-cuentas-secret.v1
-# (ancla: CLAUDE_ACCOUNTS_DIR)
-CLAUDE_ACCOUNTS_DIR = os.environ.get("CLAUDE_ACCOUNTS_DIR", "/var/run/claude-cuentas")
-_CLAUDE_FILE_RE = re.compile(r"^([a-z0-9][a-z0-9-]{0,31})\.json$")
-_claude_dir_signature = [()]
-_claude_dir_accounts = {}  # id -> (token, mythos) de las cuentas que ha dado de alta este proceso
-
-
-def _claude_dir_scan():
-    """((id, ruta, inodo, mtime, tamano), ...) de los ficheros de cuenta. kubelet cambia el inodo al
-    actualizar el Secret. Sin directorio, ninguno."""
-    try:
-        names = sorted(os.listdir(CLAUDE_ACCOUNTS_DIR))
-    except FileNotFoundError:
-        return ()
-    found = []
-    for name in names:
-        match = _CLAUDE_FILE_RE.match(name)
-        if not match:
-            continue
-        path = os.path.join(CLAUDE_ACCOUNTS_DIR, name)
-        try:
-            stat = os.stat(path)
-        except FileNotFoundError:
-            continue
-        found.append((match.group(1), path, stat.st_ino, stat.st_mtime_ns, stat.st_size))
-    return tuple(found)
-
-
-def _claude_file_account(path):
-    """(token, mythos), o None si el fichero no vale. Solo setup-tokens: una API key se factura."""
-    try:
-        with open(path) as source:
-            record = json.load(source)
-        token = record["token"].strip()
-        if not token.startswith("sk-ant-oat"):
-            return None
-        return token, record.get("mythos") is True
-    except Exception:
-        return None
-
-
-def sync_claude_accounts():
-    """Aplica al Router los cambios del directorio de cuentas; sin cambios solo cuesta los `stat`.
-    Un fichero que no vale se ignora (si la cuenta ya estaba, sigue como estaba). Nunca lanza."""
-    try:
-        signature = _claude_dir_scan()
-        if signature == _claude_dir_signature[0]:
-            return
-        from litellm.proxy.proxy_server import llm_router
-        if llm_router is None:
-            return
-        from litellm.router_api import ChangeSet
-        from litellm.types.router import Deployment
-
-        manifest = {(d.get("model_info") or {}).get("id") for d in llm_router.model_list}
-        manifest -= {f"claude-acct-{a}" for a in _claude_dir_accounts}
-        for account in set(_claude_dir_accounts) - {entry[0] for entry in signature}:
-            llm_router.apply(ChangeSet(delete=[f"claude-acct-{account}"]))
-            del _claude_dir_accounts[account]
-            log.warning("session_router: cuenta de Claude %s dada de baja", account)
-        for account, path, *_ in signature:
-            if f"claude-acct-{account}" in manifest:
-                continue
-            record = _claude_file_account(path)
-            if record is None:
-                log.warning("session_router: cuenta de Claude %s: fichero sin setup-token valido; lo ignoro",
-                            account)
-                continue
-            if _claude_dir_accounts.get(account) == record:
-                continue
-            try:
-                llm_router.apply(ChangeSet(upsert=[Deployment(
-                    model_name="claude-*",
-                    litellm_params={"model": "anthropic/claude-*", "api_key": record[0]},
-                    model_info={"id": f"claude-acct-{account}", "ui_group": "Claude", "ui_group_order": 35,
-                                "ui_order": 12, "input_cost_per_token": 0, "output_cost_per_token": 0,
-                                "disable_background_health_check": True},
-                )]))
-            except Exception as exc:  # sin el mensaje: podria llevar el token
-                log.warning("session_router: cuenta de Claude %s no cargada (%s)", account, type(exc).__name__)
-                continue
-            _claude_dir_accounts[account] = record
-            log.warning("session_router: cuenta de Claude %s cargada", account)
-        _claude_dir_signature[0] = signature
-    except Exception as exc:
-        _warn_throttled("claude-cuentas-dir", f"cuentas de Claude del Secret sin aplicar ({type(exc).__name__})")
 
 
 # CONTRACT: dgx.litellm.claude-quota.v1
@@ -2790,7 +2686,6 @@ def stamp_claude_request(data):
     incluido, no salian del x86 antes de las cuentas por key y no van a empezar a salir."""
     if not str(data.get("model") or "").startswith(CLAUDE_PREFIX):
         return None
-    sync_claude_accounts()
     data["turn_off_message_logging"] = True
     _strip_claude_bad_keys(data.get("messages"))
     sid = _session_id(data)
@@ -2852,7 +2747,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     sin suscripciones pasan intactos. Una entrada ajena no abre la lista entera.
 
     Un modelo Mythos (DGX-1713) solo puede ir a las cuentas de la lista de la key que
-    tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret claude-cuentas), y eso se aplica ANTES del pin, de los saltos y
+    tienen Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS), y eso se aplica ANTES del pin, de los saltos y
     del margen: un pin en una cuenta sin Mythos no vale y la conversacion muda."""
     if not str(model or "").startswith(CLAUDE_PREFIX) or not healthy_deployments:
         return healthy_deployments
@@ -2889,12 +2784,11 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
     if _claude_is_mythos(model):
         # DGX-1713: solo las cuentas con Mythos; la lista de la key manda (nunca una fuera de ella).
         # Sin contar `empty`: ese contador mide el salto (DGX-1417), no una cuenta sin el modelo.
-        mythos = CLAUDE_MYTHOS_ACCOUNTS | {a for a, (_, tiene) in _claude_dir_accounts.items() if tiene}
-        con_mythos = [e for e in order if e["id"] in mythos]
+        con_mythos = [e for e in order if e["id"] in CLAUDE_MYTHOS_ACCOUNTS]
         if not con_mythos:
             motivo = ("LITELLM_CLAUDE_MYTHOS_ACCOUNTS vacia, sin definir o sin ids validos (falla cerrado)"
-                      if not mythos else
-                      "ninguna cuenta sana de su politica tiene Mythos (env LITELLM_CLAUDE_MYTHOS_ACCOUNTS o Secret)")
+                      if not CLAUDE_MYTHOS_ACCOUNTS else
+                      "ninguna cuenta sana de su politica esta en LITELLM_CLAUDE_MYTHOS_ACCOUNTS")
             _warn_throttled(f"claude-mythos-sin-cuenta:{alias}",
                             f"claude: la key {alias!r} no tiene cuenta con Mythos para {model}: {motivo}")
             return []
@@ -3158,10 +3052,8 @@ async def _select_subscription(model, request_kwargs, alias, by_account, order, 
 
 # ── Afinidad por BACKEND del residente (14-10-2026, DGX-852) ─────────────────
 #
-# Desde el 2+1 el residente son DOS vLLM que sirven el MISMO modelo: TP=2
-# (`qwen38-flash-next`, ~3,2M de tokens KV y 16 secuencias) y TP=1
-# (`qwen38-flash-next-tp1`, ~1,0M y 8). Sus cachés de prefijo NO se comparten:
-# si los turnos de una conversacion alternan entre los dos, cada salto
+# Cuando un residente lo sirven varios motores, sus cachés de prefijo NO se comparten:
+# si los turnos de una conversacion alternan entre ellos, cada salto
 # re-prefría el contexto entero (25-30 s medidos a 64K). Criterio de Dani: UN
 # solo pool, cada conversacion clavada a UN backend, y las nuevas repartidas por
 # capacidad.
@@ -3916,7 +3808,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         stuck = _queue_stuck()
         slots = _resident_slots(config)
         info["slots"] = slots
-        queue_slots = QUEUE_SLOTS if slots > 0 else 0
+        queue_slots = config.get("queue_slots", QUEUE_SLOTS) if slots > 0 else 0
         waiting = _vllm_queue["waiting"]
         lleno = inflight is not None and inflight >= slots + queue_slots
         cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))

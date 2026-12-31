@@ -84,15 +84,13 @@ def hook():
     return module
 
 
-READY_TP = {
+READY_DS = {
     "phase": "ready",
-    "desired_mode": "llm-tp",
-    "effective_mode": "llm-tp",
+    "desired_mode": "llm-ds",
+    "effective_mode": "llm-ds",
     "components": {
-        "dgx1": [{"name": "deepseek-worker", "ready": True,
-                  "desired_replicas": 1, "ready_replicas": 1}],
-        "dgx2": [{"name": "deepseek-head", "ready": True,
-                  "desired_replicas": 1, "ready_replicas": 1}],
+        nodo: [{"name": nombre, "ready": True, "desired_replicas": 1, "ready_replicas": 1}]
+        for nodo, nombre in (("dgx2", "ds41f-rank0"), ("dgx1", "ds41f-rank1"), ("dgx3", "ds41f-rank2"))
     },
 }
 
@@ -107,13 +105,13 @@ def _policy(hook, key_alias, data=None):
 
 def test_aurora_uses_the_healthy_local_resident(hook):
     request, disabled = _policy(hook, "aurora-rca")
-    live = lambda alias: alias == "qwen38-flash-next"
+    live = lambda alias: alias == "deepseek-v41-flash"
 
     assert disabled is True
     assert request["disable_fallbacks"] is True
     assert hook._tooling_route_for_state(
-        READY_TP, live, disable_fallbacks=disabled
-    ) == ("qwen38-flash-next", "primary", None)
+        READY_DS, live, disable_fallbacks=disabled
+    ) == ("deepseek-v41-flash", "primary", None)
 
 
 def test_aurora_falla_cerrado_si_el_alias_local_no_esta(hook):
@@ -121,7 +119,7 @@ def test_aurora_falla_cerrado_si_el_alias_local_no_esta(hook):
     nada_vivo = lambda alias: False
 
     assert hook._tooling_route_for_state(
-        READY_TP, nada_vivo, disable_fallbacks=disabled
+        READY_DS, nada_vivo, disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 
@@ -135,36 +133,36 @@ def test_registered_but_unhealthy_keeps_the_router_kill_switch(hook):
     request, disabled = _policy(
         hook, "aurora-rca", {"disable_fallbacks": False}
     )
-    registered_but_unhealthy = lambda alias: alias == "qwen38-flash-next"
+    registered_but_unhealthy = lambda alias: alias == "deepseek-v41-flash"
 
     assert hook._tooling_route_for_state(
-        READY_TP, registered_but_unhealthy, disable_fallbacks=disabled
-    ) == ("qwen38-flash-next", "primary", None)
+        READY_DS, registered_but_unhealthy, disable_fallbacks=disabled
+    ) == ("deepseek-v41-flash", "primary", None)
     assert request == {"disable_fallbacks": True}
 
 
 @pytest.mark.parametrize("key_alias", ["hermes", "open-webui", "keep", "unknown"])
 def test_las_demas_keys_caen_al_gemelo_cloud(hook, key_alias):
     """24-09-2026: sin residente vivo, el resto de keys (Hermes, Open WebUI, ...)
-    cae a `alibaba-q38-flash`; Aurora y Synapse no (tests de arriba y de abajo)."""
+    cae a `alibaba-ds41f1214`; Aurora y Synapse no (tests de arriba y de abajo)."""
     request, disabled = _policy(hook, key_alias)
-    solo_cloud = lambda alias: alias == "alibaba-q38-flash"
+    solo_cloud = lambda alias: alias == "alibaba-ds41f1214"
 
     assert disabled is False
     assert "disable_fallbacks" not in request
     assert hook._tooling_route_for_state(
-        READY_TP, solo_cloud, disable_fallbacks=disabled
-    ) == ("alibaba-q38-flash", "degraded", "compute_profile_target_unavailable")
+        READY_DS, solo_cloud, disable_fallbacks=disabled
+    ) == ("alibaba-ds41f1214", "degraded", "compute_profile_target_unavailable")
 
 
 @pytest.mark.parametrize("key_alias", ["aurora-rca", "synapse"])
 def test_aurora_y_synapse_no_caen_a_la_nube(hook, key_alias):
     _, disabled = _policy(hook, key_alias)
-    solo_cloud = lambda alias: alias == "alibaba-q38-flash"
+    solo_cloud = lambda alias: alias == "alibaba-ds41f1214"
 
     assert disabled is True
     assert hook._tooling_route_for_state(
-        READY_TP, solo_cloud, disable_fallbacks=disabled
+        READY_DS, solo_cloud, disable_fallbacks=disabled
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 
@@ -228,29 +226,29 @@ def test_global_tooling_fallback_remains_for_every_other_key():
 def test_la_key_demos_cae_a_alibaba_y_solo_ella(hook):
     """24-09-2026: las webs de propuesta (key `demos`) no se quedan mudas delante de un
     cliente. Sin residente vivo, `tooling` degrada a Alibaba SOLO para esa key."""
-    solo_alibaba = lambda alias: alias == "alibaba-q38-flash"
+    solo_alibaba = lambda alias: alias == "alibaba-ds41f1214"
     demos = {"key_alias": "demos"}
     extra = hook._key_tooling_fallbacks(demos)
-    assert extra == ("alibaba-q38-flash",)
+    assert extra == ("alibaba-ds41f1214",)
     assert hook._tooling_route_for_state(
-        READY_TP, solo_alibaba, disable_fallbacks=False, extra_fallbacks=extra
-    ) == ("alibaba-q38-flash", "degraded", "compute_profile_target_unavailable")
+        READY_DS, solo_alibaba, disable_fallbacks=False, extra_fallbacks=extra
+    ) == ("alibaba-ds41f1214", "degraded", "compute_profile_target_unavailable")
     # Ninguna otra key tiene fallbacks POR KEY. Desde DGX-366 (mismo 24-09) el caso
     # «sin residente» lo cubre TOOLING_FALLBACKS para todas las keys salvo las de
     # NO_FALLBACK_KEY_ALIASES (aurora-rca, synapse), que llegan con disable_fallbacks.
     for alias in ("keep", "openclaw", "aurora-rca"):
         assert hook._key_tooling_fallbacks({"key_alias": alias}) == ()
     assert hook._tooling_route_for_state(
-        READY_TP, solo_alibaba, disable_fallbacks=False
-    ) == ("alibaba-q38-flash", "degraded", "compute_profile_target_unavailable")
+        READY_DS, solo_alibaba, disable_fallbacks=False
+    ) == ("alibaba-ds41f1214", "degraded", "compute_profile_target_unavailable")
     assert hook._tooling_route_for_state(
-        READY_TP, solo_alibaba, disable_fallbacks=True
+        READY_DS, solo_alibaba, disable_fallbacks=True
     ) == (None, "dry", "compute_profile_target_unavailable")
 
 
 def test_demos_respeta_el_interruptor_de_fallbacks(hook):
-    solo_alibaba = lambda alias: alias == "alibaba-q38-flash"
+    solo_alibaba = lambda alias: alias == "alibaba-ds41f1214"
     extra = hook._key_tooling_fallbacks({"key_alias": "demos"})
     assert hook._tooling_route_for_state(
-        READY_TP, solo_alibaba, disable_fallbacks=True, extra_fallbacks=extra
+        READY_DS, solo_alibaba, disable_fallbacks=True, extra_fallbacks=extra
     ) == (None, "dry", "compute_profile_target_unavailable")

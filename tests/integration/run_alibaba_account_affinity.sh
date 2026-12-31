@@ -56,6 +56,13 @@ docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
   -e MODEL_ROUTING_CONFIG_URL="http://$NET-cfg:9002/api/model-routing/config" \
   -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
   /repo/tests/integration/flash_retorno.py
+# INFRA-2360: claude-* sin cuenta con hueco cae a local-flash (200 local, sin Alibaba);
+# con cuenta disponible sigue yendo a Claude.
+docker run --rm --network "$NET" -v "$REPO:/repo:ro" -e REPO=/repo \
+  -e SESSION_ROUTER_REDIS_URL="redis://$NET-valkey:6379/0" -e MODEL_ROUTING_CONFIG_STREAM=off \
+  -e MODEL_ROUTING_CONFIG_URL="http://$NET-cfg:9002/api/model-routing/config" \
+  -e LITELLM_LOG=ERROR -e LITELLM_LOCAL_MODEL_COST_MAP=True --entrypoint python "$IMAGE" \
+  /repo/tests/integration/claude_local_fallback.py
 # INFRA-1204: mapa de costes local. Si el fetch remoto falla, el aviso de litellm
 # (v1.105.1) revienta en un import circular de rust_bridge y tumba el contenedor (06-11).
 OUTDIR=$(mktemp -d -p "${RUNNER_TEMP:-/tmp}")

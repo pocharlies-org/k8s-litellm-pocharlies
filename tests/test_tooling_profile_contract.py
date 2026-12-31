@@ -70,42 +70,16 @@ def _state(*, deepseek=False, exl3=False, desired="llm-tp", effective="llm-tp", 
     }
 
 
-def test_tooling_uses_the_tp2_resident_only_when_both_ranks_are_ready(hook):
-    # 26-08: el residente llm-tp es qwen38-flash-next. Las keys de componente
-    # del fixture (deepseek-head/worker) se quedan: son el contrato del
-    # dashboard y hoy apuntan a los deploys qwen38-flash-next-*.
-    state = _state(deepseek=True)
-    assert hook._tooling_target_for_compute_mode(state) == (
-        "qwen38-flash-next",
-        None,
-    )
-    assert hook._tooling_route_for_state(state, lambda name: name == "qwen38-flash-next") == (
-        "qwen38-flash-next",
-        "primary",
-        None,
-    )
-
-
 def test_tooling_in_creative_uses_the_exl3_resident(hook):
     state = _state(exl3=True, desired="creative", effective="creative")
     assert hook._tooling_target_for_compute_mode(state) == ("deepseek-v41-flash-exl3", None)
 
 
-def test_transition_keeps_whichever_resident_is_actually_ready(hook):
-    state = _state(
-        deepseek=True,
-        desired="creative",
-        effective="llm-tp",
-        phase="switching",
-    )
-    assert hook._tooling_target_for_compute_mode(state) == ("qwen38-flash-next", None)
-
-
 def test_no_ready_resident_degrades_to_the_cloud_twin(hook):
     state = _state()
-    assert hook.TOOLING_FALLBACKS == ("alibaba-q38-flash",)
-    assert hook._tooling_route_for_state(state, lambda name: name == "alibaba-q38-flash") == (
-        "alibaba-q38-flash",
+    assert hook.TOOLING_FALLBACKS == ("alibaba-ds41f1214",)
+    assert hook._tooling_route_for_state(state, lambda name: name == "alibaba-ds41f1214") == (
+        "alibaba-ds41f1214",
         "degraded",
         "tooling_resident_not_ready",
     )
@@ -180,7 +154,6 @@ def test_proxy_fallbacks_never_leave_local_models():
     # 16-12-2026 (DGX-2264 C9, Dani): el clasificador sigue al perfil; con llm-ds es `correo-clasificador-ds`
     # (DeepSeek de casa, mismo timeout 6) y cae al gemelo DeepSeek de Alibaba. El mismo prompt al mismo proveedor.
     PERMITIDAS = {
-        "correo-clasificador": ["alibaba-q38-flash"],
         "correo-clasificador-ds": ["alibaba-ds41f1214"],
         "correo-clasificador-exl3": ["alibaba-ds41f1214"],
         "bge-reranker": ["bge-reranker-mac"],
@@ -230,7 +203,7 @@ def test_la_familia_residente_nunca_aparca_y_el_fallback_sigue_corto():
     config = yaml.safe_load(raw)
     por_nombre = {m["model_name"]: m for m in config["model_list"]}
 
-    residente = (por_nombre["qwen38-flash-next"].get("model_info") or {}).get("cooldown_time")
+    residente = (por_nombre["deepseek-v41-flash"].get("model_info") or {}).get("cooldown_time")
     fallback = (por_nombre["alibaba-q38-flash"].get("model_info") or {}).get("cooldown_time")
 
     assert residente == 0, f"el residente no aparca nunca: cooldown_time {residente}"
@@ -242,7 +215,7 @@ def test_la_familia_residente_nunca_aparca_y_el_fallback_sigue_corto():
     # (docstring de `_get_deployment_cooldown_policy`), asi que cooldown_time ahi
     # se filtraria a la peticion de salida. `_first_present` mira `model_info`
     # primero: ese es su sitio.
-    for nombre in ("qwen38-flash-next", "alibaba-q38-flash"):
+    for nombre in ("deepseek-v41-flash", "alibaba-q38-flash"):
         assert "cooldown_time" not in por_nombre[nombre]["litellm_params"], (
             f"{nombre}: cooldown_time va en model_info, no en litellm_params"
         )

@@ -31,8 +31,8 @@ PONG = "PONG-GATE"
 
 # Modelos por cliente: el residente, Alibaba, una cuenta Claude y una ChatGPT por suscripcion.
 # Codex no usa claude-* (Dani 14-12): produccion no lo sirve por /v1/responses y no hace falta.
-CLAUDE_MODELS = ("qwen38-flash-next", "alibaba-q38-flash", "claude-haiku-5-5", "gpt-6.2-sol")
-CODEX_MODELS = ("qwen38-flash-next", "alibaba-q38-flash", "gpt-6.2-sol")
+CLAUDE_MODELS = ("local-flash", "alibaba-q38-flash", "claude-haiku-5-5", "gpt-6.2-sol")
+CODEX_MODELS = ("local-flash", "alibaba-q38-flash", "gpt-6.2-sol")
 EFFORTS = ("low", "medium", "high", "xhigh")
 # Turno de Claude CLI con 300 herramientas diferidas: ~45k tokens si se difieren y 120k+ si el
 # proxy las mete en el prompt (14-12). El tope separa los dos casos con margen.

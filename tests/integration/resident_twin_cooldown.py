@@ -22,9 +22,7 @@ from litellm.router_utils.router_callbacks.track_deployment_metrics import (
 )
 
 MANIFEST = pathlib.Path(os.environ.get("REPO", ".")) / "k8s" / "manifest.yaml"
-FAMILIA = ("qwen38-flash-next-tp2", "qwen38-flash-next-tp1",
-           "qwen38-flash-next-uncensored-tp2", "qwen38-flash-next-uncensored-tp1",
-           "correo-clasificador")
+FAMILIA = ("deepseek-v41-flash-tp3", "deepseek-v41-flash-uncensored-tp3", "correo-clasificador-ds")
 VECES = 60
 
 
@@ -58,9 +56,9 @@ def _aparca(router, dep_id, exc, status, veces, time_to_cooldown):
 
 async def main():
     # async: al aparcar, el Router lanza su callback de cooldown con create_task
-    timeout = litellm.Timeout(message="timeout value=240.0", model="qwen38-flash-next", llm_provider="openai")
-    caido = litellm.InternalServerError(message="Connection error.", llm_provider="openai", model="qwen38-flash-next")
-    saturado = litellm.RateLimitError(message="max_parallel_requests", llm_provider="openai", model="qwen38-flash-next")
+    timeout = litellm.Timeout(message="timeout value=240.0", model="local-flash", llm_provider="openai")
+    caido = litellm.InternalServerError(message="Connection error.", llm_provider="openai", model="local-flash")
+    saturado = litellm.RateLimitError(message="max_parallel_requests", llm_provider="openai", model="local-flash")
     for dep_id in FAMILIA:
         router = _router()
         propio = _first_present(router.get_model_info(id=dep_id).get("model_info"), key="cooldown_time")

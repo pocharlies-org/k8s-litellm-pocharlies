@@ -94,29 +94,31 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 `/api/chatgpt/quota` antes de seleccionar CloudBlue. Para volver atrás, elegir Personal antes de retirar el perfil.
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
-**Claude por suscripción** (DGX-1099): las cuentas preexistentes del manifiesto se identifican como `claude-acct-<id>`
-y reciben sus credenciales del ExternalSecret `litellm-claude-cuentas` (SC-2745). Este es el inventario estático que
-consume el router, no la vía de alta.
-El panel publica dos listas de uso general en `claude_accounts` de `/api/model-routing/config`:
-`claude-atlantic` (incluye a Orca y sus bots mediante alias) y `claude-cloudblue`. Las identidades de servicio de
-correo y Nova conservan su cuenta fija. La clase de tráfico no cambia la lista ni sustituye el modelo Claude.
-`session_router.claude_account_filter` intersecta la lista del alias autenticado con los deployments disponibles.
-Sin lista no elige cuenta. Una conversación conserva su pin mientras sea elegible; para una nueva o al cambiar,
-gana el mayor margen semanal por hora hasta el reinicio. El orden desempata.
+**Claude por suscripción** (DGX-1099): cada cuenta es una entrada `claude-acct-<id>` de `k8s/manifest.yaml`
+y recibe su credencial del ExternalSecret `litellm-claude-cuentas` (SC-2745). Es la única lista de cuentas que lee el
+router: el alta pasa por aquí, y la cuenta no se usa hasta activarla en el panel. Las virtual keys
+de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
+nombre de Anthropic. El panel publica una lista por key en `claude_accounts` de `/api/model-routing/config`
+(Orca y sus bots heredan Atlantic mediante alias); las identidades de servicio de correo y Nova conservan su cuenta
+fija. `session_router.claude_account_filter` intersecta la lista del alias autenticado con los deployments disponibles
+y sin lista no elige cuenta. Una conversación conserva su pin mientras sea elegible; para una nueva o al cambiar, gana
+el mayor margen semanal por hora hasta el reinicio, y el orden desempata. La clase de tráfico no cambia la lista ni
+sustituye el modelo Claude: el proxy ignora la lista histórica `compania` y los antiguos interruptores de Claude, y la
+clase sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
 
-`claude_quota.py` conserva las ventanas de cuota en `claude:quota:<id>`. Un 429 con modelo identificado
-crea `claude:park:<id>:<modelo>` con el plazo de `Retry-After` en segundos (60 por defecto); no inhabilita
-otros modelos. Las restricciones explícitas de suscripción y los créditos se evalúan aparte.
-Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos
-solo va a las cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`) o `mythos: true` en el Secret `claude-cuentas`; sin ninguna, no tiene cuenta. Sin fallbacks y
-sin mensajes en Langfuse (`turn_off_message_logging`). El proxy ignora la lista histórica `compania` y los antiguos interruptores de Claude.
-La clase de tráfico sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
+`claude_quota.py` guarda la cuota de cada respuesta en `claude:quota:<id>`. Un 429 con modelo identificado crea
+`claude:park:<id>:<modelo>` con el plazo de `Retry-After` en segundos (60 por defecto); no inhabilita otros modelos.
+Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos solo va a las
+cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
+`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin arista en `router_settings.fallbacks` y sin
+mensajes en Langfuse (`turn_off_message_logging`). Desde INFRA-2360 (Dani, 31-12-2026), si ninguna cuenta tiene hueco el
+hook `litellm_strip_params` estampa por petición `fallbacks: ["local-flash"]` (alias local al residente
+`deepseek-v41-flash`, sin proveedor de pago en la cadena; contrato `dgx.litellm.claude-local-fallback.v1`) y el turno lo
+contesta el residente; con cuota disponible el Router sigue contestando con Claude. Las keys de
+`NO_FALLBACK_KEY_ALIASES` y un `disable_fallbacks` del cliente conservan su sello; el sello de compañía por Alibaba
+desactivado se levanta solo para este salto local.
 
-Para añadir una cuenta o refrescar su cuota, sigue la [guía canónica del panel Control Nexus](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api).
-LiteLLM consume el Secret opcional `claude-cuentas` (contrato `dgx.litellm.claude-cuentas-secret.v1`, una clave
-`<id>.json` por cuenta), montado como directorio en producción, reserva y canary. `session_router` aplica los cambios
-sin reiniciar; una entrada dinámica no sustituye un id del manifiesto.
+Para añadir o quitar una cuenta, o ver su cuota, sigue «[Añadir una cuenta de Claude](https://github.com/pocharlies-org/dgx-infra/blob/master/services/dashboard/ARCHITECTURE.md#cuentas-de-claude-por-api)» (`dgx-infra`): aquí no se repiten los pasos.
 
 **`plan-gateway`** (`plan-gateway.litellm.svc:4002`, solo dentro del cluster, sin IngressRoute) es el sitio único por el que
 pasa la **media** (imagen, vídeo, voz) del Token Plan de Alibaba. Consumidores, uno por token
@@ -145,7 +147,7 @@ Probado el 27-12-2026: ciclo entero por el Router (r2v, 2 s) y t2v, i2v y r2v a 
 - **ArgoCD** `litellm`: repo `pocharlies-org/k8s-litellm-pocharlies`, path `k8s`, tronco **`main`**.
 
 **MacBook de Dani (mac-casa, tailnet, IP literal 100.82.219.103)**: respaldo de embed/rerank/STT (8700-8702) y
-`glimmer-1.5MBPRO` en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
+`glimmer-1.5MBPRO` (y su variante sin censura `glimmer-1.5MBPRO-uncensored`, 31-12-2026) en su Splash (8703, INFRA-1991): sin fallback ni sondeo de fondo, y el hook corta la conexión a los
 `connect_timeout_seconds` de su `model_info` sin recortar la lectura. `qwen4-35b` es su Qwen4 en el Splash del 8704
 (INFRA-2030): mismo corte, sin fallback: con el Mac dormido da error (INFRA-2040).
 
@@ -210,14 +212,14 @@ Un modelo nuevo = entrada en `manifest.yaml` + test de contrato en `tests/test_*
 tres parejas configmap/deployment/anotación; `python3 tests/test_configmap_revision_bump_contract.py --fix` recalcula los hashes):
 un cambio de `session_router.py` rueda también el `plan-gateway`, que lo importa.
 Los modelos locales por defecto llevan `enable_thinking: false`: no cambiar sin pedirlo. Los pods Qwen pueden estar a 0/0
-réplicas según el perfil `llm-tp`: un servicio sin endpoints significa «no residente», no «roto».
-`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-tp` → `qwen38-flash-next(-uncensored)`,
-`llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
+réplicas según el perfil de cómputo: un servicio sin endpoints significa «no residente», no «roto».
+`local-flash` / `local-flash-uncensored` siguen al perfil del árbitro (DGX-2254): `llm-ds` → `deepseek-v41-flash(-uncensored)` (DeepSeek TP=3), `creative` → `deepseek-v41-flash-exl3(-uncensored)` (EXL3 TP=2
 sobre el pack abliterado, 4 plazas, sin `cache_salt`; INFRA-2075), y el desborde del `session_router` del modelo local censurado
-va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-q38-flash` / `alibaba-ds41f1214`). Ninguna variante `-uncensored`
+va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-ds41f1214`). `qwen38-flash-next` ya no existe en LiteLLM (INFRA-2075). Ninguna variante `-uncensored`
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
-visible para que el cliente reintente. `litellm` y `litellm-reserva` admiten 8 peticiones en cola por encima de
-`local_slots` (`SESSION_ROUTER_QUEUE_SLOTS`, INFRA-2294). Con 16 plazas se desvía al llegar a 24 en vuelo o si
+visible para que el cliente reintente. La cola admitida por encima de `local_slots` la pone el panel (`queue_slots`,
+«Cola antes de Alibaba» en /model-routing, de 0 a 64); sin dato del panel vale `SESSION_ROUTER_QUEUE_SLOTS` (8, INFRA-2294).
+Con 16 plazas y 8 de cola se desvía al llegar a 24 en vuelo o si
 la cola lleva 20 s sin vaciarse y hay al menos 8 esperando. También afecta a conversaciones empezadas, y una
 sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo

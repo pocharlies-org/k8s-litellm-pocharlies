@@ -18,13 +18,13 @@ def test_la_clave_de_analisis_esta_sellada(hook):  # noqa: F811
 
 def test_analisis_al_residente_sale_a_prioridad_20(tmp_path):
     mod, _ = _mod_with_config(tmp_path, content=yaml.safe_dump(CONFIG_YAML))
-    d = _data("qwen38-flash-next", "analisis")
+    d = _data("deepseek-v41-flash", "analisis")
     mod.apply_priority(d)
     assert d["extra_body"]["priority"] == 20
 
 
 def test_analisis_a_alibaba_no_inyecta_prioridad(tmp_path):
     mod, _ = _mod_with_config(tmp_path, content=yaml.safe_dump(CONFIG_YAML))
-    d = _data("alibaba-q38-flash", "analisis")
+    d = _data("alibaba-ds41f1214", "analisis")
     mod.apply_priority(d)
     assert "extra_body" not in d

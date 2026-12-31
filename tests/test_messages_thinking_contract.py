@@ -3,7 +3,7 @@
 POR QUE EXISTE (2026-09-21)
 ---------------------------
 Medido: `/v1/messages` con `thinking: {type:"enabled", budget_tokens:N}`
-contra `qwen38-flash-next` devolvia CERO bloques thinking (todos los budgets
+contra `qwen4-35b` devolvia CERO bloques thinking (todos los budgets
 sondeados: 1024/4096/12000/31999, non-stream y stream), mientras el MISMO
 backend sin el campo devuelve el razonamiento bien (16108 chars medidos). El
 motor pensaba en vano: 3213 tokens de salida para 254 caracteres visibles.
@@ -86,7 +86,7 @@ def hook():
     return mod
 
 
-def _run(hook, body, alias, backend="openai/qwen38-flash-next"):
+def _run(hook, body, alias, backend="openai/qwen4-35b"):
     _install_fake_litellm(backend)
     data = dict(body)
     hook._apply_thinking_tier(data, alias)
@@ -108,8 +108,8 @@ def test_pensamiento_exPLICITO_se_traduce_y_no_viaja(hook):
     reasoning effort high", medido 22-09 contra el head; chat_template.jinja:48
     valida ('xhigh','medium','low')). `xhigh` es su techo.
     """
-    data = _run(hook, {"model": "qwen38-flash-next", "thinking": dict(THINKING)},
-                "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b", "thinking": dict(THINKING)},
+                "qwen4-35b")
     assert "thinking" not in data, "el thinking viajo crudo: el bridge reescribe a /v1/responses"
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
 
@@ -124,32 +124,32 @@ def test_umbrales_del_budget_coinciden_con_los_del_bridge(hook, budget, tier):
     # El tier del bridge se traduce por THINKING_KWARGS["qwen"]: high->xhigh
     # (el residente rechaza `high` crudo; ver test_pensamiento_exPLICITO...).
     esperado = {"low": "low", "medium": "medium", "high": "xhigh"}[tier]
-    data = _run(hook, {"model": "qwen38-flash-next",
+    data = _run(hook, {"model": "qwen4-35b",
                        "thinking": {"type": "enabled", "budget_tokens": budget}},
-                "qwen38-flash-next")
+                "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data).get("reasoning_effort") == esperado
     assert _ctk(data).get("enable_thinking") is True
 
 
 def test_disabled_apaga_y_tambien_se_retira(hook):
-    data = _run(hook, {"model": "qwen38-flash-next",
-                       "thinking": {"type": "disabled"}}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b",
+                       "thinking": {"type": "disabled"}}, "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data) == {"enable_thinking": False}
 
 
 def test_adaptive_no_viaja(hook):
     """Claude Code 4.5+ manda `adaptive`: el campo tampoco puede viajar."""
-    data = _run(hook, {"model": "qwen38-flash-next",
-                       "thinking": {"type": "adaptive"}}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b",
+                       "thinking": {"type": "adaptive"}}, "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data).get("enable_thinking") is True
 
 
 def test_sin_thinking_no_cambia_nada(hook):
     """Regresion del camino que ya funcionaba: alias solo, default low."""
-    data = _run(hook, {"model": "qwen38-flash-next"}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b"}, "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "low"}
 
@@ -157,10 +157,10 @@ def test_sin_thinking_no_cambia_nada(hook):
 def test_effort_del_cliente_gana_pero_thinking_se_retira_igual(hook):
     """Si un bicho manda effort Y thinking: manda el effort, y thinking NO
     puede quedarse porque su sola presencia dispara la reescritura del bridge."""
-    data = _run(hook, {"model": "qwen38-flash-next",
+    data = _run(hook, {"model": "qwen4-35b",
                        "reasoning_effort": "medium",
                        "thinking": {"type": "enabled", "budget_tokens": 12000}},
-                "qwen38-flash-next")
+                "qwen4-35b")
     assert "thinking" not in data
     assert "reasoning_effort" not in data        # el effort se tradujo, no viaja crudo
     assert _ctk(data).get("reasoning_effort") == "medium"
@@ -178,8 +178,8 @@ def test_esfuerzo_no_reconocido_no_viaja_crudo(hook, esfuerzo):
     Es la otra puerta del mismo bug que arregló #125: `high` se colaba por ESTAR
     en la tabla y no traducirse; `minimal` se cuela por NO estar y no retirarse.
     La puerta vieja (`if requested_tier:`) solo cerraba la primera."""
-    data = _run(hook, {"model": "qwen38-flash-next", "reasoning_effort": esfuerzo},
-                "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b", "reasoning_effort": esfuerzo},
+                "qwen4-35b")
     assert "reasoning_effort" not in data, "el esfuerzo crudo viaja: 400 del residente"
     assert _ctk(data).get("reasoning_effort") in ("low", "medium", "xhigh")
     assert _ctk(data).get("enable_thinking") is True
@@ -187,16 +187,16 @@ def test_esfuerzo_no_reconocido_no_viaja_crudo(hook, esfuerzo):
 
 def test_esfuerzo_anidado_no_reconocido_no_viaja_crudo(hook):
     """Misma garantia para el portador anidado `reasoning: {effort: ...}`."""
-    data = _run(hook, {"model": "qwen38-flash-next",
-                       "reasoning": {"effort": "minimal"}}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b",
+                       "reasoning": {"effort": "minimal"}}, "qwen4-35b")
     assert "reasoning" not in data, "el reasoning.effort crudo viaja: 400 del residente"
     assert _ctk(data).get("reasoning_effort") in ("low", "medium", "xhigh")
 
 
 def test_salida_estructurada_gana_y_thinking_se_retira(hook):
-    data = _run(hook, {"model": "qwen38-flash-next",
+    data = _run(hook, {"model": "qwen4-35b",
                        "thinking": dict(THINKING),
-                       "response_format": dict(SCHEMA)}, "qwen38-flash-next")
+                       "response_format": dict(SCHEMA)}, "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data) == {"enable_thinking": False}
 
@@ -218,24 +218,24 @@ def test_sticky_a_cloud_no_se_toca(hook):
     alias pedido sigue inyectando ctk como siempre — comportamiento previo,
     aqui solo se fija que el pop no se dispare."""
     data = _run(hook, {"model": "alibaba-q38-flash", "thinking": dict(THINKING)},
-                "qwen38-flash-next", backend="openai/qwen3.8-flash")
+                "qwen4-35b", backend="openai/qwen3.8-flash")
     assert data.get("thinking") == THINKING
 
 
 def test_cliente_con_ctk_propio_manda_pero_no_deja_thinking(hook):
     """Quien ya opino en chat_template_kwargs conserva su valor; aun asi el
     `thinking` se retira (es la llave de la reescritura, no del nivel)."""
-    data = _run(hook, {"model": "qwen38-flash-next",
+    data = _run(hook, {"model": "qwen4-35b",
                        "thinking": dict(THINKING),
                        "extra_body": {"chat_template_kwargs":
                                       {"enable_thinking": True,
                                        "reasoning_effort": "medium"}}},
-                "qwen38-flash-next")
+                "qwen4-35b")
     assert "thinking" not in data
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "medium"}
 
 
-@pytest.mark.parametrize("alias", ["qwen38-flash-next", "qwen38-flash-next-uncensored"])
+@pytest.mark.parametrize("alias", ["qwen4-35b", "qwen4-35b-uncensored"])
 def test_reasoning_effort_none_apaga_el_pensar(hook, alias):
     """INFRA-1798: retirados `qwen38-off`/`qwen38-u-off`, no pensar se pide con
     `reasoning_effort: none` sobre el residente (o su alias `local-flash*`)."""
@@ -245,11 +245,11 @@ def test_reasoning_effort_none_apaga_el_pensar(hook, alias):
 
 
 def _default_off(hook, body, key="open-webui-v3", task=None):
-    data = {"model": "qwen38-flash-next", **body}
+    data = {"model": "qwen4-35b", **body}
     if task is not None:
         data["proxy_server_request"] = {"headers": {"x-openwebui-task": task}}
     hook._default_thinking_off(data, key)
-    return _run(hook, data, "qwen38-flash-next")
+    return _run(hook, data, "qwen4-35b")
 
 
 def test_aurora_y_la_compactacion_no_piensan_por_defecto(hook):
@@ -267,19 +267,19 @@ def test_el_resto_sigue_pensando_y_el_effort_explicito_manda(hook):
 
 def test_alias_que_piensa_sigue_honrando_el_effort_del_cliente(hook):
     """La regla general no cambia: en un alias que piensa, el effort del cliente gana."""
-    data = _run(hook, {"model": "qwen38-flash-next", "reasoning_effort": "high"},
-                "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b", "reasoning_effort": "high"},
+                "qwen4-35b")
     assert _ctk(data) == {"enable_thinking": True, "reasoning_effort": "xhigh"}
 
 
 def test_output_config_effort_no_viaja_al_residente(hook):
     """INFRA-1781: la base 1.115 convierte `output_config.effort` en `reasoning_effort=high`
     y vLLM lo rechaza (400 «Unexpected reasoning effort high»). Medido en prod el 14-12."""
-    data = _run(hook, {"model": "qwen38-flash-next", "thinking": {"type": "adaptive"},
-                       "output_config": {"effort": "high"}}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b", "thinking": {"type": "adaptive"},
+                       "output_config": {"effort": "high"}}, "qwen4-35b")
     assert "output_config" not in data and "thinking" not in data
-    data = _run(hook, {"model": "qwen38-flash-next",
-                       "output_config": {"effort": "high", "format": {"type": "json_schema"}}}, "qwen38-flash-next")
+    data = _run(hook, {"model": "qwen4-35b",
+                       "output_config": {"effort": "high", "format": {"type": "json_schema"}}}, "qwen4-35b")
     assert data["output_config"] == {"format": {"type": "json_schema"}}
 
 

@@ -134,8 +134,6 @@ spec:
               optional: true
         - name: SESSION_ROUTER_WAIT_TOLERANCE_S
           value: '20'
-        - name: SESSION_ROUTER_VLLM_METRICS_URL
-          value: http://qwen38-flash-next.llm.svc.cluster.local:8000/metrics,http://qwen38-flash-next-tp1.llm.svc.cluster.local:8000/metrics
         - name: LITELLM_MASTER_KEY
           valueFrom:
             secretKeyRef:
@@ -232,9 +230,6 @@ spec:
           mountPath: /var/run/xai-oauth
         - name: chatgpt-oauth
           mountPath: /var/run/chatgpt-oauth
-          readOnly: true
-        - name: claude-cuentas
-          mountPath: /var/run/claude-cuentas
           readOnly: true
         - name: tracking
           mountPath: /shared/tracking
@@ -334,11 +329,6 @@ spec:
       - name: chatgpt-oauth
         secret:
           secretName: litellm-chatgpt-token
-          optional: true
-          defaultMode: 256
-      - name: claude-cuentas
-        secret:
-          secretName: claude-cuentas
           optional: true
           defaultMode: 256
       - name: tracking
