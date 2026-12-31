@@ -794,6 +794,25 @@ def test_local_slots_cero_no_admite_cola(router_mod):
     assert env.run(data) is True and data["model"] == OVERFLOW
 
 
+@pytest.mark.parametrize("cola, inflight, waiting, stuck, desvia", [
+    (0, 7, 0, False, False), (0, 8, 0, False, True), (0, 3, 1, True, True),       # 0: con el local lleno, salta ya
+    (20, 27, 0, False, False), (20, 28, 0, False, True),                          # lleno: 8 plazas + 20 de cola
+    (20, 8, 19, True, False), (20, 8, 20, True, True),                            # cola atascada
+])
+def test_la_cola_admitida_la_manda_el_panel(router_mod, cola, inflight, waiting, stuck, desvia):
+    cfg = _cfg(instant_reject=True, local_slots=8, queue_slots=cola)
+    env = _Env(router_mod, cfg, inflight=inflight, waiting=waiting, stuck=stuck)
+    assert env.run(_data()) is desvia
+
+
+@pytest.mark.parametrize("valor", [None, -1, 65, True, "8", 8.0])
+def test_sin_cola_valida_del_panel_vale_la_variable(router_mod, valor):
+    assert router_mod._sanitize({"queue_slots": valor})["queue_slots"] == router_mod.QUEUE_SLOTS
+    assert router_mod._sanitize({})["queue_slots"] == router_mod.QUEUE_SLOTS
+    assert router_mod._sanitize({"queue_slots": 0})["queue_slots"] == 0
+    assert router_mod._sanitize({"queue_slots": 64})["queue_slots"] == 64
+
+
 @pytest.mark.parametrize("stuck, inflight", [(False, 99), (True, 0)])
 @pytest.mark.parametrize("company", [False, True])
 def test_valvula_muda_tambien_una_conversacion_con_contexto(router_mod, stuck, inflight, company):
