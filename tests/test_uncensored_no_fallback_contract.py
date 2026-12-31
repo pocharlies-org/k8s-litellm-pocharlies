@@ -51,6 +51,9 @@ UNCENSORED_NAMES = (
     "deepseek-v41-flash-uncensored",
     # INFRA-2075: el de creative, igual.
     "deepseek-v41-flash-exl3-uncensored",
+    # 31-12-2026 (Dani, encargo OpenChat / Open WebUI): variante sin censura de glimmer en el mismo
+    # Splash. Entra en la puerta de keys por nombre (la key de OpenChat, `open-webui-v3`, esta permitida).
+    "glimmer-1.5MBPRO-uncensored",
     # 26-09: fuera `qwen38-27b-uncensored` con su alias del model_list.
 )
 
