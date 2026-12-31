@@ -3110,8 +3110,11 @@ data:
     # sk-ant-oat de la cuenta (ExternalSecret litellm-claude-cuentas): litellm lo manda
     # como Bearer con la beta oauth. Coste 0: es suscripcion, la cuota la cuenta
     # Anthropic (claude_quota.py la lee de sus cabeceras). Sin health check: gastaria
-    # cuota de cada cuenta cada 15 min. Sin fallbacks: un claude-* nunca degrada a
-    # otro proveedor. La cuenta info (info@e-dani.com) se retiro el 06-12-2026
+    # cuota de cada cuenta cada 15 min. Sin arista en router_settings.fallbacks: un
+    # claude-* nunca degrada a un proveedor de pago. Desde INFRA-2360 si ninguna
+    # cuenta tiene hueco cae POR PETICION a `local-flash` (el hook estampa
+    # `fallbacks: ["local-flash"]`; ver CLAUDE_LOCAL_FALLBACK). La cuenta info
+    # (info@e-dani.com) se retiro el 06-12-2026
     # (DGX-2087) porque su organizacion rechazaba OAuth (403 oauth_org_not_allowed) y
     # vuelve el 30-12-2026 (INFRA-2417).
     - model_name: "claude-*"
@@ -6631,6 +6634,34 @@ data:
             data["fallbacks"] = copy.deepcopy(list(excepciones[data["model"]]))
         return data.get("disable_fallbacks") is True
 
+    # Respaldo local de `claude-*` (INFRA-2360; Dani 31-12-2026, INFRA-2129 4511).
+    # Cuando ninguna cuenta Claude tiene hueco, `claude_account_filter` devuelve [] y
+    # el Router respondia 429 «No deployments available for selected model». Para que
+    # el turno no muera, el hook estampa POR PETICION `fallbacks: ["local-flash"]`
+    # (alias local -> residente `deepseek-v41-flash`), sin arista en
+    # router_settings.fallbacks y sin proveedor de pago en la cadena. Con cuota
+    # disponible el Router contesta con Claude y no llega a usar el respaldo. Las
+    # keys de NO_FALLBACK_KEY_ALIASES y un `disable_fallbacks` del cliente siguen
+    # sellados; el sello de la compania (Alibaba desactivado) se levanta solo para
+    # este salto, que va al residente: `claude-*` no esta en ROUTED_MODELS y el
+    # session_router no lo reescribe.
+    # CONTRACT: dgx.litellm.claude-local-fallback.v1
+    CLAUDE_LOCAL_FALLBACK = "local-flash"
+
+    def _claude_local_fallback(data, user_api_key_dict, fallbacks_disabled=False, company_sealed=False):
+        """Salto local de un claude-* sin cuenta disponible. Devuelve (fallbacks_disabled, usado)."""
+        if not str(data.get("model") or "").startswith("claude-"):
+            return fallbacks_disabled, False
+        if _resolve_key_label(user_api_key_dict) in NO_FALLBACK_KEY_ALIASES:
+            return fallbacks_disabled, False
+        if data.get("disable_fallbacks") is True and not company_sealed:
+            return fallbacks_disabled, False
+        if company_sealed:
+            data.pop("disable_fallbacks", None)
+            fallbacks_disabled = False
+        data["fallbacks"] = [CLAUDE_LOCAL_FALLBACK]
+        return fallbacks_disabled, True
+
     # ── Fallback de los alias de capacidad del residente ────────────────────────
     #
     # RETIRADOS 2026-08-10: `tooling-ha` y `agentic-ha`. Eran nombres de mas.
@@ -9164,12 +9195,21 @@ data:
             # aquí, junto a la política de fallbacks por key y antes de resolver
             # alias, por el mismo motivo que ella. Fail-open dentro del módulo.
             _company_policy = getattr(session_router, "apply_company_policy", None)
+            _company_sealed = False
             if _company_policy is not None:
+                _sellado_antes = data.get("disable_fallbacks") is True
                 _denied, _detail = await _company_policy(data, requested_model)
                 if _denied:
                     raise HTTPException(status_code=403, detail=_detail)
                 if data.get("disable_fallbacks") is True:
                     fallbacks_disabled = True
+                    _company_sealed = not _sellado_antes
+            # INFRA-2360: respaldo local de claude-* sin cuenta con hueco. Va tras la
+            # politica de compania (que puede sellar por Alibaba) y antes de resolver
+            # alias/session_router, igual que el resto de la politica de fallbacks.
+            fallbacks_disabled, _claude_fb = _claude_local_fallback(
+                data, user_api_key_dict, fallbacks_disabled=fallbacks_disabled,
+                company_sealed=_company_sealed)
 
             # Los valores invalidos de sampling los rechaza el backend para
             # CUALQUIER alias, incluido `tooling` directo.
@@ -17018,7 +17058,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8ea6e4c3d49c
+        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18060,7 +18100,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-8ea6e4c3d49c
+        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18378,7 +18418,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8ea6e4c3d49c
+        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18971,7 +19011,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-8ea6e4c3d49c
+        config.k8s.e-dani.com/revision: config-9900b3d6bdbd
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
