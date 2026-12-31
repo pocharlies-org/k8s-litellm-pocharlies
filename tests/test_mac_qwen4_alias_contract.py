@@ -73,12 +73,13 @@ def test_el_uncensored_cae_a_dgx3_con_su_sello():
     assert params["extra_body"] == {"cache_salt": UNCENSORED["sello"], "cache_prompt": False}
     assert info["id"] == UNCENSORED["id_dgx3"]
     assert info["backend"] == "dgx3"
+    assert info["prefix_cache"] is False
 
 
 def test_los_dos_destinos_del_uncensored_anuncian_lo_mismo():
     """El menu, la vision y los limites no pueden depender de quien conteste."""
     mac, dgx3 = (d["model_info"] for d in _destinos("qwen4-35b-uncensored"))
-    propios = {"id", "backend", "connect_timeout_seconds"}
+    propios = {"id", "backend", "connect_timeout_seconds", "prefix_cache"}
     assert {k: v for k, v in mac.items() if k not in propios} == {k: v for k, v in dgx3.items() if k not in propios}
 
 
