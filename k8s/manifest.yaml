@@ -10278,7 +10278,8 @@ data:
     LOCAL_SLOTS_CAP = 64
     # DGX-2418 (22-12-2026, Dani): al llenarse el residente se admiten hasta 4
     # peticiones en cola antes de desbordar a Alibaba; la cola de vLLM atascada
-    # solo desvía si ya hay 4 esperando.
+    # solo desvía si ya hay 4 esperando. El número lo manda el panel (`queue_slots`,
+    # 30-12-2026, Dani); la variable solo vale mientras el panel no lo diga.
     QUEUE_SLOTS = max(0, int(os.environ.get("SESSION_ROUTER_QUEUE_SLOTS", "4")))
     PLANES = ("local", "alibaba", "claude")
 
@@ -10999,6 +11000,8 @@ data:
         slots = raw.get("local_slots")
         if isinstance(slots, int) and not isinstance(slots, bool) and 0 <= slots <= LOCAL_SLOTS_CAP:
             config["local_slots"] = slots
+        cola = raw.get("queue_slots")
+        config["queue_slots"] = cola if type(cola) is int and 0 <= cola <= LOCAL_SLOTS_CAP else QUEUE_SLOTS
         # Presupuesto KV (27-09-2026, ADITIVOS): campo inválido o ausente => default,
         # nunca excepción (segunda red del consumidor fail-open, como el resto).
         for key, default, lo, hi in (
@@ -13962,7 +13965,7 @@ data:
             stuck = _queue_stuck()
             slots = _resident_slots(config)
             info["slots"] = slots
-            queue_slots = QUEUE_SLOTS if slots > 0 else 0
+            queue_slots = config.get("queue_slots", QUEUE_SLOTS) if slots > 0 else 0
             waiting = _vllm_queue["waiting"]
             lleno = inflight is not None and inflight >= slots + queue_slots
             cola = bool(stuck) and (queue_slots == 0 or (waiting is not None and waiting >= queue_slots))
@@ -17066,7 +17069,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a6947d48fe84
+        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18114,7 +18117,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-a6947d48fe84
+        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18432,7 +18435,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a6947d48fe84
+        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19025,7 +19028,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-a6947d48fe84
+        config.k8s.e-dani.com/revision: config-19c8d6a5dc18
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
