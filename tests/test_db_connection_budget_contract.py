@@ -41,7 +41,7 @@ def _deployments_with_litellm_role():
             for container in doc["spec"]["template"]["spec"].get("containers", []):
                 env = {e["name"]: e for e in container.get("env", [])}
                 user = env.get("_DBUSER", {}).get("valueFrom", {}).get("secretKeyRef", {})
-                if "DATABASE_URL" in env and user.get("name") == "litellm-postgres-creds":
+                if "DATABASE_URL" in env and user.get("name") in ("litellm-postgres-creds", "litellm-canary-postgres-creds"):
                     yield doc
                     break
 

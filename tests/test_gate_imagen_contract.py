@@ -134,3 +134,29 @@ def test_the_canary_does_not_wait_out_a_production_drain():
     assert spec["terminationGracePeriodSeconds"] <= 60
     env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
     assert int(env["LITELLM_DRAIN_TIMEOUT_SEC"]) < spec["terminationGracePeriodSeconds"]
+
+
+def test_el_canario_no_monta_los_secretos_de_produccion():
+    """INFRA-1922/C3: el Deployment del canario (rama gate/canary, escribible por la CI)
+    no puede montar `litellm-secrets` ni `litellm-postgres-creds`; usa sus copias
+    `litellm-canary-secrets` y `litellm-canary-postgres-creds` (namespace litellm,
+    ExternalSecrets declarados en k8s-gitops y ClusterPolicy que enumera los
+    secretName permitidos para pods app=litellm-canary)."""
+    canary = next(d for d in yaml.safe_load_all((ROOT / "k8s-canary/canary.yaml").read_text())
+                  if d and d.get("kind") == "Deployment")
+    spec = canary["spec"]["template"]["spec"]
+    prohibidos = {"litellm-secrets", "litellm-postgres-creds"}
+    usados = set()
+    for c in spec.get("containers", []) + spec.get("initContainers", []):
+        for e in c.get("envFrom", []):
+            if e.get("secretRef"):
+                usados.add(e["secretRef"]["name"])
+        for e in c.get("env", []):
+            ref = (e.get("valueFrom") or {}).get("secretKeyRef") or {}
+            if ref.get("name"):
+                usados.add(ref["name"])
+    for v in spec.get("volumes", []):
+        if v.get("secret"):
+            usados.add(v["secret"]["secretName"])
+    assert not (usados & prohibidos), usados & prohibidos
+    assert {"litellm-canary-secrets", "litellm-canary-postgres-creds"} <= usados

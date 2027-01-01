@@ -598,21 +598,15 @@ def test_la_salida_de_la_ventana_no_anuncia_recuperado():
     assert _estado_escrito(cuerpos)["clase"] == "ok"
 
 
-def test_el_yaml_declara_rbac_minimo_para_esa_lectura():
-    """El GET del Deployment no es gratis: el SA del watchdog solo tiene permisos
-    clavados por nombre. Si alguien mueve el residente y no este Role, la
-    atenuacion se apaga en silencio (el test de arriba prueba el fallback, este
-    prueba que el permiso existe y es minimo).
-    """
+def test_el_rbac_del_watchdog_ya_no_vive_aqui_sino_en_k8s_gitops():
+    """INFRA-1922: los Role/RoleBinding de llm y comfyui salieron de este repo a
+    k8s-gitops (cluster/litellm/rbac-watchdog.yaml) para que el AppProject de
+    litellm no necesite destinos fuera de litellm. El contrato de ese RBAC
+    (permisos clavados por nombre) se prueba en k8s-gitops."""
     docs = [d for d in yaml.safe_load_all(WATCHDOG.read_text()) if d]
-    role = next(d for d in docs if d.get("kind") == "Role"
-                and d["metadata"]["name"] == "litellm-watchdog-residente")
-    assert role["metadata"]["namespace"] == "llm"
-    (regla,) = role["rules"]
-    assert regla["apiGroups"] == ["apps"] and regla["resources"] == ["deployments"]
-    assert regla["verbs"] == ["get"], "solo lectura, nunca mutar el residente"
-    assert regla["resourceNames"] == ["ds41f-tp3-rank0", "ds41f-exl3-rank0"], (
-        "clavado al residente: no es un get de deployments del namespace")
+    fuera = [d for d in docs if d.get("kind") in ("Role", "RoleBinding")
+             and d["metadata"].get("namespace") in ("llm", "comfyui")]
+    assert fuera == [], fuera
 
 
 def test_ultimo_statement_del_script_es_un_system_exit_con_salida():

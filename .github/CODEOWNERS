@@ -1,0 +1,4 @@
+# INFRA-1922/C4: los workflows emiten el check obligatorio `gate-imagen (Claude CLI + Codex,
+# canario vs produccion)` de gate-imagen-required (id 29465460). Un PR que los toca exige
+# revisión del code owner (regla pull_request con require_code_owner_review en el ruleset).
+/.github/workflows/ @pocharlies

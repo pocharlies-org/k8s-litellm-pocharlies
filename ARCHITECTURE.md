@@ -279,14 +279,24 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
   es `GATE_IMAGEN_KEY` (secreto de Actions, la escribe security). Nació del #446: la 1.115 rompió Claude CLI sobre qwen38
   con la CI en verde.
   - **Check obligatorio**: el ruleset `gate-imagen-required` (id 29465460) exige en `main` el nombre exacto del job,
-    «gate-imagen (Claude CLI + Codex, canario vs produccion)», sin bypass. Renombrarlo sin tocar el ruleset bloquea todos los
-    PRs (lo vigila `tests/test_gate_imagen_contract.py`). Saltado cuenta como verde: un PR sin cambio de imagen lo salta, porque
-    `gate-imagen-cambio` detecta el cambio en su propio job, sin tomar el grupo del canario. Si la detección falla, la puerta
-    corre y sale roja.
-  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push). A mano no se
-    empuja: el pre-push de contratos ve el ConfigMap renderizado como superficie de contrato. Un cambio de `main` sin cambio
-    de imagen (una cuenta retirada, INFRA-2222) no la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte
-    el grupo `gate-imagen-canario`: no lanzarlo con puertas en cola (GitHub cancela la pendiente).
+    «gate-imagen (Claude CLI + Codex, canario vs produccion)», **solo desde GitHub Actions** (`integration_id: 15368`), sin
+    bypass. Renombrarlo sin tocar el ruleset bloquea todos los PRs (lo vigila `tests/test_gate_imagen_contract.py`). El
+    ruleset exige además revisión de code owner (`pull_request` + `require_code_owner_review`) y `.github/CODEOWNERS` cubre
+    `.github/workflows/`: el workflow que emite el check no se puede cambiar desde la rama de la PR sin revisión. Saltado
+    cuenta como verde: un PR sin cambio de imagen lo salta, porque `gate-imagen-cambio` detecta el cambio en su propio job,
+    sin tomar el grupo del canario. Si la detección falla, la puerta corre y sale roja.
+  - **`gate/canary` solo la escribe la CI** (ruleset `gate-canary-integrity`: sin borrado ni force-push; desde
+    INFRA-1922 ningún proyecto de `k8s-orca-pocharlies` tiene `gitWriteSecret` de este repo, así que ningún token de sesión
+    tiene `contents: write` de `k8s-litellm-pocharlies`). A mano no se empuja: el pre-push de contratos ve el ConfigMap
+    renderizado como superficie de contrato. Un cambio de `main` sin cambio de imagen (una cuenta retirada, INFRA-2222) no
+    la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte el grupo `gate-imagen-canario`: no lanzarlo
+    con puertas en cola (GitHub cancela la pendiente).
+  - **Secretos del canario (INFRA-1922/C3)**: el Deployment del canario corre en `litellm`, pero no monta los secretos de
+    producción `litellm-secrets` ni `litellm-postgres-creds`: monta `litellm-canary-secrets` y `litellm-canary-postgres-creds`
+    (ExternalSecrets declarados en `k8s-gitops`, `cluster/litellm/externalsecrets-canario.yaml`). La ClusterPolicy
+    `litellm-canary-secretos` (`cluster/litellm/policy-secretos-canario.yaml` de `k8s-gitops`) enumera los `secretName`
+    permitidos a los pods `app=litellm-canary` del namespace `litellm`. Su AppProject `litellm-canary` solo admite este repo,
+    el namespace `litellm` y los tipos ConfigMap, Service y Deployment, sin recursos de clúster.
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.

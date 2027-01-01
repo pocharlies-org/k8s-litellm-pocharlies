@@ -17038,16 +17038,6 @@ spec:
   maxUnavailable: 1
   selector: { matchLabels: { app: litellm } }
 ---
-# INFRA-2127: la prioridad de `inferencia-critica` sin desalojar a nadie.
-apiVersion: scheduling.k8s.io/v1
-kind: PriorityClass
-metadata:
-  name: litellm-casa
-  annotations: { argocd.argoproj.io/sync-wave: "-1" }
-value: 1000000
-preemptionPolicy: Never
-description: "LiteLLM de casa: por delante de la cola, sin desalojar pods (INFRA-2127)."
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
