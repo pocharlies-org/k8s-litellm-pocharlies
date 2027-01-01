@@ -136,14 +136,17 @@ def test_the_canary_does_not_wait_out_a_production_drain():
     assert int(env["LITELLM_DRAIN_TIMEOUT_SEC"]) < spec["terminationGracePeriodSeconds"]
 
 
-def test_el_canario_no_monta_los_secretos_de_produccion():
+def test_el_canario_no_monta_los_secretos_de_produccion(tmp_path):
     """INFRA-1922/C3: el Deployment del canario (rama gate/canary, escribible por la CI)
     no puede montar `litellm-secrets` ni `litellm-postgres-creds`; usa sus copias
-    `litellm-canary-secrets` y `litellm-canary-postgres-creds` (namespace litellm,
-    ExternalSecrets declarados en k8s-gitops y ClusterPolicy que enumera los
-    secretName permitidos para pods app=litellm-canary)."""
-    canary = next(d for d in yaml.safe_load_all((ROOT / "k8s-canary/canary.yaml").read_text())
-                  if d and d.get("kind") == "Deployment")
+    `litellm-canary-secrets` y `litellm-canary-postgres-creds` en su propio
+    namespace `litellm-canary` (ExternalSecrets declarados en k8s-gitops y
+    ClusterPolicy que enumera los secretName permitidos a todos los pods)."""
+    docs = [d for d in yaml.safe_load_all((ROOT / "k8s-canary/canary.yaml").read_text()) if d]
+    canary = next(d for d in docs if d.get("kind") == "Deployment")
+    service = next(d for d in docs if d.get("kind") == "Service")
+    assert canary["metadata"]["namespace"] == "litellm-canary"
+    assert service["metadata"]["namespace"] == "litellm-canary"
     spec = canary["spec"]["template"]["spec"]
     prohibidos = {"litellm-secrets", "litellm-postgres-creds"}
     usados = set()
@@ -160,3 +163,9 @@ def test_el_canario_no_monta_los_secretos_de_produccion():
             usados.add(v["secret"]["secretName"])
     assert not (usados & prohibidos), usados & prohibidos
     assert {"litellm-canary-secrets", "litellm-canary-postgres-creds"} <= usados
+    # El ConfigMap renderizado y la URL del gate apuntan al namespace propio del canario.
+    _, configmap = _rendered(tmp_path)
+    assert configmap["metadata"]["namespace"] == "litellm-canary"
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "namespace: litellm-canary" in ci
+    assert "http://litellm-canary.litellm-canary.svc.cluster.local:4000" in ci

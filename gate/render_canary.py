@@ -63,7 +63,7 @@ def render(repo, out):
     deploy["spec"]["template"]["metadata"].setdefault("annotations", {})[RENDER_ANNOTATION] = rid
     configmap = {
         "apiVersion": "v1", "kind": "ConfigMap",
-        "metadata": {"name": "litellm-canary-config", "namespace": "litellm", "labels": {"app": "litellm-canary"}},
+        "metadata": {"name": "litellm-canary-config", "namespace": "litellm-canary", "labels": {"app": "litellm-canary"}},
         "data": config,
     }
     target = pathlib.Path(out) / "k8s-canary"

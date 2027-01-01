@@ -271,7 +271,7 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
   Pendiente de ejecutar.
 - **`gate-imagen`** (INFRA-1783, 14-12-2026): todo PR que cambia la imagen del proxy (también el repin nocturno de
   `litellm-fork-update`) despliega su par imagen + `litellm-config` en el canario (render a la rama `gate/canary`, que sigue
-  la app `litellm-canary`), espera con `kubectl wait` (Role `gate-imagen-lectura`, solo lectura en ns `litellm` para los SA de
+  la app `litellm-canary`), espera con `kubectl wait` (Role `gate-imagen-lectura`, solo lectura en ns `litellm-canary` para los SA de
   los runners) y lanza Claude CLI y Codex reales (`gate/run_gate.py`, versiones fijadas en el job) contra el canario y contra
   producción: básico, lectura de fichero, ToolSearch con 300 herramientas diferidas (tope de tokens por turno), MCP y niveles
   de esfuerzo, con qwen38, Alibaba, `claude-*` y `gpt-*`. **Rojo si algo que pasa en producción falla en el candidato**; la
@@ -291,12 +291,15 @@ bash tests/integration/run_alibaba_account_affinity.sh   # integración de afini
     renderizado como superficie de contrato. Un cambio de `main` sin cambio de imagen (una cuenta retirada, INFRA-2222) no
     la reescribe: `gh workflow run gate-canary.yml` renderiza `main`. Comparte el grupo `gate-imagen-canario`: no lanzarlo
     con puertas en cola (GitHub cancela la pendiente).
-  - **Secretos del canario (INFRA-1922/C3)**: el Deployment del canario corre en `litellm`, pero no monta los secretos de
-    producción `litellm-secrets` ni `litellm-postgres-creds`: monta `litellm-canary-secrets` y `litellm-canary-postgres-creds`
-    (ExternalSecrets declarados en `k8s-gitops`, `cluster/litellm/externalsecrets-canario.yaml`). La ClusterPolicy
-    `litellm-canary-secretos` (`cluster/litellm/policy-secretos-canario.yaml` de `k8s-gitops`) enumera los `secretName`
-    permitidos a los pods `app=litellm-canary` del namespace `litellm`. Su AppProject `litellm-canary` solo admite este repo,
-    el namespace `litellm` y los tipos ConfigMap, Service y Deployment, sin recursos de clúster.
+  - **Secretos del canario (INFRA-1922/C3)**: el Deployment del canario corre en su propio namespace
+    `litellm-canary` (no en `litellm`), con copias propias de los secretos que necesita declaradas en `k8s-gitops`
+    (`cluster/litellm-canary/externalsecrets.yaml`); nunca monta los secretos de producción `litellm-secrets` ni
+    `litellm-postgres-creds`, que no existen en su namespace. La ClusterPolicy `litellm-canary-secretos`
+    (`cluster/litellm-canary/policy-secretos.yaml` de `k8s-gitops`) enumera los `secretName` permitidos a todos los pods
+    del namespace (sin selector de etiqueta; cubre containers, initContainers, ephemeralContainers, `volumes.secret` y
+    `volumes.projected.sources[].secret`). Su AppProject `litellm-canary` solo admite este repo, el namespace
+    `litellm-canary` y los tipos ConfigMap, Service y Deployment, sin recursos de clúster; el Role `gate-imagen-lectura`
+    de los runners está en `cluster/litellm-canary/rbac-gate-imagen.yaml`.
   - **Red**: el `kubectl wait` sale por `kubernetes.default`, que se traduce a los tres endpoints del API server en 6443.
     La NetworkPolicy `arc-k8s-cluster-egress` (k8s-infra) los permite por /32. Si cambia una IP del plano de control, la
     puerta da «connection refused» y, como es obligatoria, bloquea los PRs de imagen hasta actualizar esa allowlist.
