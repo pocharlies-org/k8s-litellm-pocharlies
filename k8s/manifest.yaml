@@ -4118,7 +4118,7 @@ data:
 
     COMPUTE_MODE_URL = os.environ.get(
         "COMPUTE_MODE_URL",
-        "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode",
+        "http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode",
     ).strip()
     COMPUTE_MODE_CACHE_SECONDS = float(
         os.environ.get("COMPUTE_MODE_CACHE_SECONDS", "5")
@@ -17275,7 +17275,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e8f106d86858
+        config.k8s.e-dani.com/revision: config-01b3457a6f10
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17393,7 +17393,7 @@ spec:
                 fieldRef: { fieldPath: metadata.name }
             - { name: LITELLM_ACTIVE_STALE_AFTER_SEC, value: "900" }
             - { name: LITELLM_DRAIN_TIMEOUT_SEC, value: "660" }
-            - { name: COMPUTE_MODE_URL, value: "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode" }
+            - { name: COMPUTE_MODE_URL, value: "http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode" }
             - { name: COMPUTE_MODE_CACHE_SECONDS, value: "5" }
             - { name: COMPUTE_MODE_TIMEOUT_SECONDS, value: "10" }
             - { name: COMPUTE_MODE_RETRY_AFTER_SECONDS, value: "5" }
@@ -18319,7 +18319,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-e8f106d86858
+        config.k8s.e-dani.com/revision: config-01b3457a6f10
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18637,7 +18637,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e8f106d86858
+        config.k8s.e-dani.com/revision: config-01b3457a6f10
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19230,7 +19230,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-e8f106d86858
+        config.k8s.e-dani.com/revision: config-01b3457a6f10
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19334,7 +19334,7 @@ spec:
         - name: LITELLM_DRAIN_TIMEOUT_SEC
           value: '660'
         - name: COMPUTE_MODE_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
+          value: http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
           value: '5'
         - name: COMPUTE_MODE_TIMEOUT_SECONDS
