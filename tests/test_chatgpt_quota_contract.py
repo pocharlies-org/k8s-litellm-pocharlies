@@ -210,3 +210,43 @@ def test_lectura_por_perfil_solo_get_y_sin_identificadores_de_canje(monkeypatch,
     assert mod._reset_credits({}, {}) is None
     assert mod._reset_credits({}, {'available_count': 0, 'total_earned_count': 0})['total'] == 0
     assert mod._usage_snapshot({'id': 'personal'}, {'account_id': 'cloudblue'}, {}) is None
+
+
+def test_catalogo_gpt_sale_del_proveedor_y_no_de_la_lista_fija():
+    """DGX-2737: refresh_chatgpt_catalog deja en models_by_provider los slugs visibles
+    del endpoint de Codex con prefijo chatgpt/, y un fallo conserva la lista anterior."""
+    import types
+
+    mod = _module(_Valkey())
+    mod.litellm.models_by_provider = {'chatgpt': ('chatgpt/viejo',)}
+    mod._codex_catalog_credentials = lambda: ('token', 'cuenta')
+    seen = {}
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {'models': [
+                {'slug': 'gpt-6.4-astra', 'visibility': 'list'},
+                {'slug': 'gpt-reserve', 'visibility': 'hide'},
+                {'slug': 'gpt-6.4-astra', 'visibility': 'list'},
+            ]}
+
+    class Client:
+        def get(self, url, **kwargs):
+            seen.update(url=url, **kwargs)
+            return Resp()
+
+    assert mod.refresh_chatgpt_catalog(Client()) is True
+    assert mod.litellm.models_by_provider['chatgpt'] == ('chatgpt/gpt-6.4-astra',)
+    assert seen['params'] == {'client_version': mod.CHATGPT_CATALOG_CLIENT_VERSION}
+    assert seen['headers']['ChatGPT-Account-Id'] == 'cuenta'
+    assert seen['headers']['Authorization'] == 'Bearer token'
+
+    class Roto:
+        def get(self, url, **kwargs):
+            raise OSError('sin red')
+
+    assert mod.refresh_chatgpt_catalog(Roto()) is False
+    assert mod.litellm.models_by_provider['chatgpt'] == ('chatgpt/gpt-6.4-astra',)

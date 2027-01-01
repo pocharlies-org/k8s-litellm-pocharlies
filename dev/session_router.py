@@ -2954,7 +2954,25 @@ async def codex_account_filter(model, deployments, request_kwargs):
                                         client, readings, now, "codex_account_pin:v1", CODEX_STATS)
     if not chosen and str(model).startswith("gpt-image-"):
         raise SinCuotaChatGPT("Sin cuota de ChatGPT: ninguna cuenta de Codex tiene hueco para imágenes")
-    return chosen
+    return [_codex_real_auth(dep) for dep in chosen]
+
+
+def _codex_real_auth(dep):
+    """El comodin gpt-* lleva el mismo `chatgpt_auth_file` en sus cuatro entradas
+    para pasar el validador de perfiles de LiteLLM (un grupo no puede mezclar
+    fronteras de auth). codex_account_filter elige la cuenta por `model_info.id`;
+    aqui se le pone el fichero real de ESA cuenta en el deployment que va a servir
+    la peticion. Con deployments fijos, o en pruebas sin ese campo, no cambia nada."""
+    info = dep.get("model_info") if isinstance(dep, dict) else None
+    params = dep.get("litellm_params") if isinstance(dep, dict) else None
+    account = codex_account(info.get("id")) if isinstance(info, dict) else None
+    if not account or not isinstance(params, dict) or "chatgpt_auth_file" not in params:
+        return dep
+    directory = os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")
+    expected = os.path.join(directory, CODEX_FILES[account])
+    if params.get("chatgpt_auth_file") == expected:
+        return dep
+    return {**dep, "litellm_params": {**params, "chatgpt_auth_file": expected}}
 
 
 # Orca solo retoma solo un chat cortado por limite de uso si el 429 dice cuando se libera.

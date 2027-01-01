@@ -7,6 +7,10 @@ usan los casos de la compañía, los agentes sueltos de Orca y cualquier bot que
 ## Camino (el mismo que `orca-atlantic`)
 
 1. **Key**: `/key/generate` con los `models` de `orca-atlantic` y nada más (sin tpm/rpm/presupuesto/metadata, como ella).
+   `orca-atlantic` lleva, además de los ids concretos, `claude-*` y los patrones de familia
+   `gpt-*-astra`, `gpt-*-sol`, `gpt-*-terra` y `gpt-*-luna` (DGX-2737): una versión nueva de una familia
+   servida por el comodín `gpt-*` entra sin tocar la allowlist de la key. No añadir `gpt-image-*` ni
+   `gpt-live-*` por patrón de familia.
 2. **Valor**: item de 1Password `k8s-pocharlies/orca-bots-litellm`, un campo oculto por bot cuya etiqueta es el alias
    exacto (`pm`, `Supervisor`…). Escribir en 1Password es solo de `security`: este procedimiento lo ejecuta security.
 3. **Pod**: ExternalSecret `orca-bots-litellm` de `k8s-orca-pocharlies` (`k8s/credenciales/externalsecret-bots-litellm.yaml`), un `data` por bot, montado en
