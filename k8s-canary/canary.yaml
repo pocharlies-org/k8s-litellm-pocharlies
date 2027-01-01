@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: litellm-canary
-  namespace: litellm
+  namespace: litellm-canary
   labels:
     app: litellm-canary
 spec:
@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 4c5a3d005f96f230
+        gate.k8s.e-dani.com/render: 125b8a0748f31762
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -129,17 +129,17 @@ spec:
         - name: LITELLM_MASTER_KEY
           valueFrom:
             secretKeyRef:
-              name: litellm-secrets
+              name: litellm-canary-secrets
               key: LITELLM_MASTER_KEY
         - name: OPENROUTER_API_KEY
           valueFrom:
             secretKeyRef:
-              name: litellm-secrets
+              name: litellm-canary-secrets
               key: OPENROUTER_API_KEY
         - name: CLOUDBLUE_LITELLM_KEY
           valueFrom:
             secretKeyRef:
-              name: litellm-secrets
+              name: litellm-canary-secrets
               key: CLOUDBLUE_LITELLM_KEY
         - name: DASHSCOPE_API_KEY
           valueFrom:
@@ -178,12 +178,12 @@ spec:
         - name: _DBUSER
           valueFrom:
             secretKeyRef:
-              name: litellm-postgres-creds
+              name: litellm-canary-postgres-creds
               key: username
         - name: _DBPASS
           valueFrom:
             secretKeyRef:
-              name: litellm-postgres-creds
+              name: litellm-canary-postgres-creds
               key: password
         - name: DATABASE_URL
           value: postgresql://$(_DBUSER):$(_DBPASS)@postgres-shared-rw.databases.svc.cluster.local:5432/litellm_canary
@@ -287,7 +287,7 @@ spec:
         - name: LITELLM_MASTER_KEY
           valueFrom:
             secretKeyRef:
-              name: litellm-secrets
+              name: litellm-canary-secrets
               key: LITELLM_MASTER_KEY
         volumeMounts:
         - name: config
@@ -330,7 +330,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm-canary
-  namespace: litellm
+  namespace: litellm-canary
   labels:
     app: litellm-canary
 spec:
