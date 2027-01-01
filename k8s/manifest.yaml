@@ -1405,6 +1405,53 @@ data:
       model_info:
         <<: *codex_gpt_5_6_luna
         id: gpt-acct-correo-5.6-luna
+    # DGX-2737: comodin gpt-* para que una version nueva de una familia (Astra, Sol,
+    # Terra, Luna) quede servible sin PR. Los nombres salen del catalogo vivo de Codex
+    # (chatgpt_quota.py actualiza litellm.models_by_provider["chatgpt"] desde
+    # /backend-api/codex/models); un deployment por cuenta, como en los GPT fijos.
+    # El chatgpt_auth_file es el mismo en los cuatro a proposito: el validador de
+    # perfiles de LiteLLM rechaza un grupo con varias fronteras de auth, y
+    # codex_account_filter elige la cuenta por model_info.id y le pone SU fichero
+    # real en el deployment devuelto a la peticion.
+    - model_name: "gpt-*"
+      litellm_params:
+        model: "chatgpt/gpt-*"
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info: &codex_gpt_wildcard
+        ui_group: GPT
+        ui_group_order: 20
+        ui_order: 90
+        id: gpt-acct-personal-wild
+        name: GPT (version del proveedor)
+        description: GPT de familia servida por la suscripcion seleccionada en DGX (OAuth, sin API key). Version descubierta del proveedor; solo seleccion manual.
+        input_cost_per_token: 0
+        output_cost_per_token: 0
+        supported_reasoning_efforts: [low, medium, high, xhigh, max]
+        disable_background_health_check: true
+        # SC-6751: un prompt flagged (ContentPolicyViolation, status 200) no debe
+        # aparcar esta deployment; ver el ancla arriba. Mantiene cooldown 5xx/429.
+        <<: *chatgpt_prompt_error_never_cools
+    - model_name: "gpt-*"
+      litellm_params:
+        model: "chatgpt/gpt-*"
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info:
+        <<: *codex_gpt_wildcard
+        id: gpt-acct-cloudblue-wild
+    - model_name: "gpt-*"
+      litellm_params:
+        model: "chatgpt/gpt-*"
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info:
+        <<: *codex_gpt_wildcard
+        id: gpt-acct-speedo-wild
+    - model_name: "gpt-*"
+      litellm_params:
+        model: "chatgpt/gpt-*"
+        chatgpt_auth_file: /var/run/chatgpt-oauth/auth.json
+      model_info:
+        <<: *codex_gpt_wildcard
+        id: gpt-acct-correo-wild
     # DGX-1077: imagen para los motores `chatgpt-*` del DGX Studio (key `studio-chatgpt`). Mismo
     # gate `gpt-` y misma regla: solo seleccion manual. INFRA-2064: un deployment por cuenta; la
     # elige `codex_account_filter`, como en los de texto.
@@ -3185,6 +3232,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_CORREO
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3214,6 +3264,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_EDANI
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3243,6 +3296,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_WORK_PERSONAL
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3272,6 +3328,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_WORKS_SHARED
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3301,6 +3360,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_FLASH
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3330,6 +3392,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_MAX
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3359,6 +3424,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_SERGIO
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3388,6 +3456,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_FRANCIS
         # DGX-1189: la peticion debe parecer del cliente oficial; `anthropic-beta` y
         # `x-app` los reenvia el proxy desde el cliente, `user-agent` y la familia
@@ -3419,6 +3490,9 @@ data:
     - model_name: "claude-*"
       litellm_params:
         model: "anthropic/claude-*"
+        # DGX-2737: los nombres claude-* salen del catalogo vivo de Anthropic
+        # (/v1/models con el OAuth de la cuenta), no de la lista fija de la imagen.
+        check_provider_endpoint: true
         api_key: os.environ/CLAUDE_OAT_INFO
       model_info:
         ui_group: Claude
@@ -6492,7 +6566,7 @@ data:
     #               salen a la nube ni quedan en los logs: además está en REDACTED_KEY_ALIASES.
     #               Allowlist `models` de la key: solo `tooling`.
     NO_FALLBACK_KEY_ALIASES = frozenset(
-        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis", "nova", "opensky-mac", "casa-camaras"}
+        {"aurora-rca", "synapse", "brain", "claude-cloudblue", "skirmbooks-ui", "hindsight", "analisis", "agent-jake-cloudblue", "skills-eval", "skirmbooks", "jarvis", "nova", "opensky-mac", "casa-camaras", "familias-probe"}
     )
 
     # Keys cuyo contenido (petición y respuesta) no llega a ningún callback de logging.
@@ -13126,7 +13200,25 @@ data:
                                             client, readings, now, "codex_account_pin:v1", CODEX_STATS)
         if not chosen and str(model).startswith("gpt-image-"):
             raise SinCuotaChatGPT("Sin cuota de ChatGPT: ninguna cuenta de Codex tiene hueco para imágenes")
-        return chosen
+        return [_codex_real_auth(dep) for dep in chosen]
+
+
+    def _codex_real_auth(dep):
+        """El comodin gpt-* lleva el mismo `chatgpt_auth_file` en sus cuatro entradas
+        para pasar el validador de perfiles de LiteLLM (un grupo no puede mezclar
+        fronteras de auth). codex_account_filter elige la cuenta por `model_info.id`;
+        aqui se le pone el fichero real de ESA cuenta en el deployment que va a servir
+        la peticion. Con deployments fijos, o en pruebas sin ese campo, no cambia nada."""
+        info = dep.get("model_info") if isinstance(dep, dict) else None
+        params = dep.get("litellm_params") if isinstance(dep, dict) else None
+        account = codex_account(info.get("id")) if isinstance(info, dict) else None
+        if not account or not isinstance(params, dict) or "chatgpt_auth_file" not in params:
+            return dep
+        directory = os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth")
+        expected = os.path.join(directory, CODEX_FILES[account])
+        if params.get("chatgpt_auth_file") == expected:
+            return dep
+        return {**dep, "litellm_params": {**params, "chatgpt_auth_file": expected}}
 
 
     # Orca solo retoma solo un chat cortado por limite de uso si el 429 dice cuando se libera.
@@ -16002,12 +16094,14 @@ data:
     import json
     import logging
     import os
+    import threading
     import time
     from pathlib import Path
     from datetime import datetime, timezone
     from functools import lru_cache
 
     import httpx
+    import litellm
     from litellm.integrations.custom_logger import CustomLogger
 
     import session_router
@@ -16019,6 +16113,72 @@ data:
     # Pasada la ventana semanal, la mas larga, nada de la lectura sigue vigente.
     CHATGPT_QUOTA_TTL_SECONDS = 8 * 86400
     WRITE_TIMEOUT_SECONDS = 2.0
+
+    # DGX-2737: el catalogo de los GPT sale del proveedor, no de la lista fija de la
+    # imagen. `/v1/models` y `/model/info` expanden el comodin `gpt-*` con
+    # `litellm.models_by_provider["chatgpt"]`; un hilo refresca esa lista cada 5 min
+    # desde /backend-api/codex/models. Si falla, se queda la ultima lista buena.
+    # El endpoint filtra por `minimal_client_version`: una version SemVer alta pide
+    # todas las publicadas (medido 1-1-2027: 0.0.0 -> 4, 0.166.0 y 999999.0.0 -> 11).
+    CHATGPT_CATALOG_URL = "https://chatgpt.com/backend-api/codex/models"
+    CHATGPT_CATALOG_CLIENT_VERSION = "999999.0.0"
+    CHATGPT_CATALOG_REFRESH_SECONDS = 300
+    CHATGPT_CATALOG_TIMEOUT_SECONDS = 5.0
+
+    def _codex_catalog_credentials():
+        directory = Path(os.environ.get("CHATGPT_TOKEN_DIR", "/var/run/chatgpt-oauth"))
+        for profile in session_router.codex_profiles():
+            try:
+                record = json.loads((directory / session_router.CODEX_FILES[profile]).read_text())
+                token = record.get("access_token")
+                account_id = record.get("account_id")
+                if isinstance(token, str) and token and isinstance(account_id, str) and account_id:
+                    return token, account_id
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+        return None
+
+    def refresh_chatgpt_catalog(client=None):
+        """Descubre los GPT que publica Codex y los deja en models_by_provider."""
+        try:
+            credentials = _codex_catalog_credentials()
+            if credentials is None:
+                return False
+            token, account_id = credentials
+            response = (client or httpx).get(
+                CHATGPT_CATALOG_URL,
+                params={"client_version": CHATGPT_CATALOG_CLIENT_VERSION},
+                headers={"Authorization": "Bearer " + token, "ChatGPT-Account-Id": account_id,
+                         "originator": "codex_cli_rs", "Accept": "application/json"},
+                timeout=CHATGPT_CATALOG_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            entries = payload.get("models") if isinstance(payload, dict) else None
+            if not isinstance(entries, list):
+                return False
+            names = tuple(dict.fromkeys(
+                "chatgpt/" + str(entry["slug"])
+                for entry in entries
+                if isinstance(entry, dict) and entry.get("visibility") == "list"
+                and isinstance(entry.get("slug"), str) and entry["slug"]
+            ))
+            target = getattr(litellm, "models_by_provider", None)
+            if not names or not isinstance(target, dict):
+                return False
+            target["chatgpt"] = names
+            return True
+        except Exception as exc:  # noqa: BLE001 - listado best-effort: si falla sigue el anterior
+            log.warning("chatgpt_catalog: no se pudo leer el catalogo (%s)", exc.__class__.__name__)
+            return False
+
+    def _refresh_chatgpt_catalog_loop():
+        while True:
+            refresh_chatgpt_catalog()
+            time.sleep(CHATGPT_CATALOG_REFRESH_SECONDS)
+
+    if isinstance(getattr(litellm, "models_by_provider", None), dict):
+        threading.Thread(target=_refresh_chatgpt_catalog_loop, name="chatgpt-catalog", daemon=True).start()
 
 
     def _date(value):
@@ -17115,7 +17275,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9c6e48e1c317
+        config.k8s.e-dani.com/revision: config-e8f106d86858
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -17372,7 +17532,7 @@ spec:
             # de imagen.
             # CONTRACT: dgx.litellm.virtual-key.gate-imagen.v1
             # OWU-165: el chat concede los modelos seleccionables por la allowlist de su key.
-            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac" }
+            - { name: LITELLM_CHATGPT_ALLOWED_KEYS, value: "hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac,familias-probe" }
             # INFRA-1223: los alias `anthropic-*` (API key de pago de Anthropic, saldo prepago; limite de la org
             # 1.000 USD/mes en la Console). Nova: hoy por `voz-duplex`; `nova` es su key propia (INFRA-1251).
             - { name: LITELLM_ANTHROPIC_ALLOWED_KEYS, value: "voz-duplex,nova" }
@@ -18159,7 +18319,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-9c6e48e1c317
+        config.k8s.e-dani.com/revision: config-e8f106d86858
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18477,7 +18637,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9c6e48e1c317
+        config.k8s.e-dani.com/revision: config-e8f106d86858
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19070,7 +19230,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-9c6e48e1c317
+        config.k8s.e-dani.com/revision: config-e8f106d86858
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
@@ -19231,7 +19391,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,open-webui-v3,opensky-mac,familias-probe
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS

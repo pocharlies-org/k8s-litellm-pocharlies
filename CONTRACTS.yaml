@@ -2930,3 +2930,25 @@ contracts:
       INFRA-2275 (2026-12-28), aditivo. `alibaba-glm-54` (chat, razonamiento, vision, herramientas; cuentas 1 y 2);
       `alibaba-glm-53` y `alibaba-glm-52` siguen. En el mismo cambio, `or-glm`, `or-nemotron` y `or-lfm` pasan a sus
       sucesores `:free` (los anteriores dan 404), sin renombrar ningun alias.
+  - id: dgx.litellm.model-catalog-live.v1
+    kind: schema
+    value: 'claude-* y gpt-* descubren versiones en el proveedor'
+    anchor: 'CHATGPT_CATALOG_URL = "https://chatgpt.com/backend-api/codex/models"'
+    role: provider
+    files:
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      DGX-2737 (1-1-2027): ninguna version concreta se fija a mano para que aparezca en el catalogo.
+      Los `claude-*` llevan check_provider_endpoint: true y LiteLLM lista /v1/models de Anthropic
+      con el OAuth de cada cuenta (cache 5 min; fallo 30 s). Los `gpt-*` (4 deployments, uno por
+      cuenta, id gpt-acct-<cuenta>-wild) comparten chatgpt_auth_file solo para pasar el validador
+      de perfiles; codex_account_filter pone el fichero real de la cuenta elegida en el deployment
+      que sirve. chatgpt_quota.py refresca litellm.models_by_provider["chatgpt"] cada 5 min desde
+      /backend-api/codex/models (visibility=list, client_version alto para ver todos los
+      minimal_client_version); fallo conserva la lista anterior. /v1/models y /model/info expanden
+      los dos comodines con esos nombres, de donde sale la tabla familias del panel.
+      `familias-probe` entra en LITELLM_CHATGPT_ALLOWED_KEYS y NO_FALLBACK_KEY_ALIASES; su key
+      (models claude-*, gpt-*) va en 1Password item dgx-dashboard-familias-probe/key y el panel
+      dgx-infra debe darle politica en claude_accounts. Las keys GPT ya autorizadas llevan
+      gpt-*-astra/sol/terra/luna ademas de sus ids.

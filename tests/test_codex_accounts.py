@@ -361,3 +361,23 @@ def test_codex_lectura_con_semana_caducada_sigue_desempatando_como_antes(pool):
     store.data['chatgpt:quota:cloudblue'] = json.dumps(
         {'observed_at': now - module.CODEX_READING_STALE_SECONDS - 60, 'primary': week})
     assert pick(module, 'caducada') == ['personal']
+
+
+def test_wildcard_gpt_deployment_gets_the_selected_accounts_auth_file(pool):
+    """DGX-2737: las cuatro entradas gpt-* comparten auth_file (para pasar el validador de
+    perfiles); el filtro elige cuenta por id y le pone el fichero real sin mutar la lista."""
+    import os
+
+    module, _ = pool
+    module._config_cache['config'] = module._sanitize({'codex_accounts': [{'id': 'cloudblue'}]})
+    placeholder = '/var/run/chatgpt-oauth/auth.json'
+    deps = [{'model_info': {'id': f'gpt-acct-{name}-wild'},
+             'litellm_params': {'model': 'chatgpt/gpt-6.4-astra', 'chatgpt_auth_file': placeholder}}
+            for name in PROFILES]
+    before = json.dumps(deps, sort_keys=True)
+    result = asyncio.run(module.codex_account_filter('gpt-6.4-astra', deps, _kw(alias='claude-atlantic-compania', sid='wild')))
+    assert len(result) == 1
+    assert result[0]['model_info']['id'] == 'gpt-acct-cloudblue-wild'
+    assert result[0]['litellm_params']['chatgpt_auth_file'] == os.path.join(
+        os.environ['CHATGPT_TOKEN_DIR'], 'cloudblue.json')
+    assert json.dumps(deps, sort_keys=True) == before
