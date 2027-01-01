@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 32687366f4f50046
+        gate.k8s.e-dani.com/render: 4c5a3d005f96f230
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -107,7 +107,7 @@ spec:
         - name: LITELLM_DRAIN_TIMEOUT_SEC
           value: '20'
         - name: COMPUTE_MODE_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/compute/mode
+          value: http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
           value: '5'
         - name: COMPUTE_MODE_TIMEOUT_SECONDS
