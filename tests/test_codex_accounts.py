@@ -350,3 +350,14 @@ def test_an_image_request_rotates_like_codex_and_charges_the_serving_account(poo
         image()
     module._config_cache['config'] = module._sanitize({'codex_accounts': BOTH + [{'id': 'speedo'}]})
     assert image() == ['speedo']
+
+
+def test_codex_lectura_con_semana_caducada_sigue_desempatando_como_antes(pool):
+    """Margen de Claude con ventana caducada: Codex descarta las lecturas de mas de 10 min, asi que
+    una lectura vieja con el reinicio ya pasado sigue empatando y manda el orden de la lista."""
+    module, store = pool
+    now = time.time()
+    week = {'used_percent': 10, 'window_minutes': 10080, 'reset_at': now - 86400}
+    store.data['chatgpt:quota:cloudblue'] = json.dumps(
+        {'observed_at': now - module.CODEX_READING_STALE_SECONDS - 60, 'primary': week})
+    assert pick(module, 'caducada') == ['personal']

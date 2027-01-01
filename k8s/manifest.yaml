@@ -12799,13 +12799,17 @@ data:
 
     def _claude_margen_por_hora(reading, entry, now):
         """Puntos de % que le quedan a la cuenta hasta su salto de 7 d, por hora hasta su
-        reinicio. Sin lectura, o con la ventana ya reiniciada: la semana entera."""
+        reinicio. Con la ventana ya reiniciada: uso 0 y el primer reinicio posterior a `now`,
+        sumando semanas al guardado. Sin lectura o sin `resets_at`: la semana entera."""
         win = (reading or {}).get("seven_day") or {}
         r = win.get("resets_at")
-        if not isinstance(r, (int, float)) or r <= now:
+        if not isinstance(r, (int, float)):
             return entry["salto_7d"] / 168.0
-        margen = entry["salto_7d"] - float(win.get("utilization") or 0) * 100
-        return margen / (max(r - now, 60.0) / 3600.0)
+        usado = float(win.get("utilization") or 0) * 100
+        if r <= now:
+            r += ((now - r) // 604800 + 1) * 604800
+            usado = 0.0
+        return (entry["salto_7d"] - usado) / (max(r - now, 60.0) / 3600.0)
 
 
     def _claude_over_salto(reading, entry, now, model=None):
@@ -17111,7 +17115,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-39891fb7ae96
+        config.k8s.e-dani.com/revision: config-9c6e48e1c317
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18155,7 +18159,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-39891fb7ae96
+        config.k8s.e-dani.com/revision: config-9c6e48e1c317
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18473,7 +18477,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-39891fb7ae96
+        config.k8s.e-dani.com/revision: config-9c6e48e1c317
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19066,7 +19070,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-39891fb7ae96
+        config.k8s.e-dani.com/revision: config-9c6e48e1c317
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:
