@@ -22,9 +22,10 @@ def test_rollout_evicts_nobody(deploy):
     """
     assert deploy["spec"]["strategy"]["rollingUpdate"] == {"maxSurge": 0, "maxUnavailable": 1}
     pod = deploy["spec"]["template"]["spec"]
-    clase = _named("PriorityClass", pod["priorityClassName"])
-    assert clase["preemptionPolicy"] == "Never"
-    assert clase["value"] == 1000000
+    # INFRA-1922: PriorityClass/litellm-casa se declara en k8s-gitops
+    # (cluster/litellm/priorityclass-litellm-casa.yaml, con preemptionPolicy Never y value 1000000;
+    # lo prueba tests/test_infra_1922_appprojects.py alli). Aqui basta el nombre que usa el pod.
+    assert pod["priorityClassName"] == "litellm-casa"
     assert not pod.get("topologySpreadConstraints"), (
         "con un solo nodo elegible un spread por hostname no reparte nada")
 
