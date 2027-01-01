@@ -208,7 +208,7 @@ jobs:
           kind: Config
           clusters: [{name: cluster, cluster: {server: "https://kubernetes.default.svc", certificate-authority: "$sa/ca.crt"}}]
           users: [{name: runner, user: {tokenFile: "$sa/token"}}]
-          contexts: [{name: litellm, context: {cluster: cluster, user: runner, namespace: litellm}}]
+          contexts: [{name: litellm, context: {cluster: cluster, user: runner, namespace: litellm-canary}}]
           current-context: litellm
           KC
           printf 'KUBECONFIG=%s\n' "$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
@@ -236,7 +236,7 @@ jobs:
           set -euo pipefail
           status=0
           python gate/run_gate.py \
-            --candidate http://litellm-canary.litellm.svc.cluster.local:4000 \
+            --candidate http://litellm-canary.litellm-canary.svc.cluster.local:4000 \
             --baseline http://litellm.litellm.svc.cluster.local:4000 \
             --report "$RUNNER_TEMP/gate-report.md" || status=$?
           { echo "Imagen candidata: \`${{ steps.render.outputs.image }}\`"; echo; cat "$RUNNER_TEMP/gate-report.md"; } > "$RUNNER_TEMP/comment.md"

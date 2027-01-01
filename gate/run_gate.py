@@ -7,7 +7,7 @@ de verdad. Esta puerta lanza los dos CLI reales, en un HOME aislado (sin hooks, 
 ajustes del usuario), contra los dos LiteLLM y compara: lo que pasa en produccion y falla en
 el candidato es una regresion y la puerta sale en rojo.
 
-    python3 gate/run_gate.py --candidate http://litellm-canary.litellm.svc:4000 \
+    python3 gate/run_gate.py --candidate http://litellm-canary.litellm-canary.svc:4000 \
         --baseline http://litellm.litellm.svc:4000 --report gate-report.md
 
 La clave va por la variable GATE_IMAGEN_KEY (nunca por argv).

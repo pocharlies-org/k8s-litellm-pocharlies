@@ -17038,16 +17038,6 @@ spec:
   maxUnavailable: 1
   selector: { matchLabels: { app: litellm } }
 ---
-# INFRA-2127: la prioridad de `inferencia-critica` sin desalojar a nadie.
-apiVersion: scheduling.k8s.io/v1
-kind: PriorityClass
-metadata:
-  name: litellm-casa
-  annotations: { argocd.argoproj.io/sync-wave: "-1" }
-value: 1000000
-preemptionPolicy: Never
-description: "LiteLLM de casa: por delante de la cola, sin desalojar pods (INFRA-2127)."
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18996,42 +18986,6 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: litellm }
       ports:
         - { protocol: TCP, port: 3128 }
----
-# INFRA-1783 · gate-imagen: el job de la CI espera a que el canario corra el candidato con un
-# `kubectl wait` (watch, no sondeo). Solo lectura de lo que necesita esa espera, solo en ns litellm,
-# para los SA de los runners arc-k8s (las tres celdas de la etiqueta). Ni secrets ni escritura.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: gate-imagen-lectura
-  namespace: litellm
-rules:
-- apiGroups: ["apps"]
-  resources: ["deployments", "replicasets"]
-  verbs: ["get", "list", "watch"]
-- apiGroups: [""]
-  resources: ["pods"]
-  verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: gate-imagen-lectura
-  namespace: litellm
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: gate-imagen-lectura
-subjects:
-- kind: ServiceAccount
-  name: arc-k8s-gha-rs-no-permission
-  namespace: arc-runners
-- kind: ServiceAccount
-  name: arc-k8s-atlantic-gha-rs-no-permission
-  namespace: arc-runners
-- kind: ServiceAccount
-  name: arc-k8s-sauvage-gha-rs-no-permission
-  namespace: arc-runners
 ---
 # ══════════════════════════════════════════════════════════════════════════
 # INFRA-2046 · activo y reserva: casa (ubuntu) atiende; los masters solo si casa no esta.
