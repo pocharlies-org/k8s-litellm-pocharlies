@@ -2627,13 +2627,17 @@ def _claude_rejected(reading, now):
 
 def _claude_margen_por_hora(reading, entry, now):
     """Puntos de % que le quedan a la cuenta hasta su salto de 7 d, por hora hasta su
-    reinicio. Sin lectura, o con la ventana ya reiniciada: la semana entera."""
+    reinicio. Con la ventana ya reiniciada: uso 0 y el primer reinicio posterior a `now`,
+    sumando semanas al guardado. Sin lectura o sin `resets_at`: la semana entera."""
     win = (reading or {}).get("seven_day") or {}
     r = win.get("resets_at")
-    if not isinstance(r, (int, float)) or r <= now:
+    if not isinstance(r, (int, float)):
         return entry["salto_7d"] / 168.0
-    margen = entry["salto_7d"] - float(win.get("utilization") or 0) * 100
-    return margen / (max(r - now, 60.0) / 3600.0)
+    usado = float(win.get("utilization") or 0) * 100
+    if r <= now:
+        r += ((now - r) // 604800 + 1) * 604800
+        usado = 0.0
+    return (entry["salto_7d"] - usado) / (max(r - now, 60.0) / 3600.0)
 
 
 def _claude_over_salto(reading, entry, now, model=None):

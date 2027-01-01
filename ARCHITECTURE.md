@@ -102,7 +102,7 @@ nombre de Anthropic. El panel publica una lista por key en `claude_accounts` de 
 (Orca y sus bots heredan Atlantic mediante alias); las identidades de servicio de correo y Nova conservan su cuenta
 fija. `session_router.claude_account_filter` intersecta la lista del alias autenticado con los deployments disponibles
 y sin lista no elige cuenta. Una conversación conserva su pin mientras sea elegible; para una nueva o al cambiar, gana
-el mayor margen semanal por hora hasta el reinicio, y el orden desempata. La clase de tráfico no cambia la lista ni
+el mayor margen semanal por hora hasta el reinicio, y el orden desempata. Si la ventana de 7 d guardada ya caducó, se cuenta con uso 0 hasta el primer reinicio semanal posterior (el guardado más las semanas que hagan falta). La clase de tráfico no cambia la lista ni
 sustituye el modelo Claude: el proxy ignora la lista histórica `compania` y los antiguos interruptores de Claude, y la
 clase sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
 

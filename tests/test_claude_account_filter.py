@@ -11,6 +11,7 @@ import time
 import types
 from pathlib import Path
 
+import pytest
 import yaml
 
 from test_alibaba_account_affinity import _pod as _base_pod  # harness compartido a proposito
@@ -427,6 +428,50 @@ def test_empezada_no_se_muda_aunque_otra_tenga_mas_margen():
     _quota7(v, "correo", 0.0, 2)
     assert _pick(mod, sid="s1") == ["info"]
     assert _pick(mod, sid="otra") == ["correo"]
+
+
+# ── Margen con la ventana de 7 d caducada ────────────────────────────────────
+
+
+NOW = 1798762299.0    # 2027-01-01T00:11:39Z
+RESET = 1798736400.0  # 2026-12-31T17:00:00Z
+SEMANA = 7 * 86400
+
+
+def _margen(win, salto=100):
+    reading = None if win is None else {"seven_day": win}
+    return _pod(FakeValkey())._claude_margen_por_hora(reading, {"salto_7d": salto}, NOW)
+
+
+@pytest.mark.parametrize("resets_at, horas", [
+    (NOW - 5 * 3600, 163.0),                 # caducada hace unas horas: la semana ya corre
+    (NOW - 2 * SEMANA - 5 * 3600, 163.0),    # varios multiplos de 7 d
+    (NOW, 168.0),                            # el siguiente es estrictamente posterior
+    (NOW - SEMANA, 168.0),
+])
+def test_ventana_caducada_cuenta_desde_el_reinicio_real_con_uso_0(resets_at, horas):
+    assert _margen({"utilization": 0.8, "resets_at": resets_at}) == pytest.approx(100 / horas)
+
+
+def test_ventana_vigente_sin_cambios():
+    assert _margen({"utilization": 0.4, "resets_at": NOW + 10 * 3600}) == pytest.approx(60 / 10)
+
+
+@pytest.mark.parametrize("win", [None, {}, {"utilization": 0.8}, {"utilization": 0.8, "resets_at": None},
+                                 {"utilization": 0.8, "resets_at": "2026-12-31T17:00:00Z"}])
+def test_sin_lectura_o_sin_resets_at_valido_la_semana_entera(win):
+    assert _margen(win) == pytest.approx(100 / 168)
+
+
+def test_caso_correo_del_1_de_enero_gana_a_flash(monkeypatch):
+    v = FakeValkey()
+    v.data["claude:quota:correo"] = json.dumps({"seven_day": {"utilization": 0.7, "resets_at": RESET}})
+    v.data["claude:quota:flash"] = json.dumps(
+        {"seven_day": {"utilization": 0.0, "resets_at": NOW + 146.8 * 3600}})
+    mod = _pod(v, policy={"claude-atlantic": [{"id": "flash", "salto_7d": 90, "salto_5h": 90},
+                                              {"id": "correo", "salto_7d": 100, "salto_5h": 100}]})
+    monkeypatch.setattr(mod.time, "time", lambda: NOW)
+    assert _pick(mod, sid="nueva") == ["correo"]
 
 
 # ── DGX-1535: ventana semanal de Fable (`7d_oi`) y su salto por cuenta ───────────
