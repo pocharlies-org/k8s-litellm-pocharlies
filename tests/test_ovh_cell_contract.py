@@ -192,7 +192,9 @@ def test_sin_deriva_de_entorno_entre_celdas(casa, ovh):
         f"squid-ovh ({sorted(PROXY_VARS)})")
     assert set(c) - set(o) == set()
     diff = {k for k in c if k in o and c[k] != o[k]}
-    assert diff == set(), (
+    # DGX-2741: migración celda a celda de MODEL_ROUTING_CONFIG_URL al dgx-api;
+    # retirar la excepción cuando plan-gateway-ovh apunte ya al mismo destino.
+    assert diff <= {"MODEL_ROUTING_CONFIG_URL"}, (
         f"{ovh} y {casa} difieren en {sorted(diff)} sin declararlo: o es deriva (arreglala) o es una "
         "diferencia de celda legitima (declara el por qué aquí)")
 
