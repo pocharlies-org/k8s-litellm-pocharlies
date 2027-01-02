@@ -202,9 +202,7 @@ def test_la_reserva_no_deriva_de_casa():
     env = lambda d: {e["name"]: e for e in _spec(d)["containers"][0]["env"]}
     casa, reserva = env("litellm"), env("litellm-reserva")
     assert set(reserva) - set(casa) == PROXY_VARS
-    # DGX-2741: la migración de MODEL_ROUTING_CONFIG_URL al dgx-api va celda a celda;
-    # retirar esta excepción cuando casa y reserva apunten ya al mismo destino.
-    assert {k for k in casa if casa[k] != reserva.get(k)} <= {"MODEL_ROUTING_CONFIG_URL"}
+    assert {k for k in casa if casa[k] != reserva.get(k)} == set()
     assert [c["image"] for c in _spec("litellm")["containers"]] == [c["image"] for c in _spec("litellm-reserva")["containers"]]
 
 

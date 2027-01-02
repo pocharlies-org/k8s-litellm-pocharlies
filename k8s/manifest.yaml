@@ -17537,7 +17537,7 @@ spec:
             # degrada sin sticky y el proxy SIGUE arrancando — una feature
             # secundaria no puede tumbar el gateway.
             - { name: SESSION_ROUTER_REDIS_URL, value: "redis://litellm-valkey.litellm.svc.cluster.local:6379/0" }
-            - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
+            - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-api.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
             - name: SESSION_ROUTER_REDIS_PASSWORD
               valueFrom:
                 secretKeyRef: { name: litellm-valkey-creds, key: password, optional: true }
