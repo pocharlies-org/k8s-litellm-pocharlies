@@ -18841,7 +18841,7 @@ spec:
         - name: PLAN_UPSTREAM_BASE
           value: https://token-plan.ap-southeast-1.maas.aliyuncs.com
         - name: MODEL_ROUTING_CONFIG_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/model-routing/config
         - name: DASHSCOPE_API_KEY
           valueFrom:
             secretKeyRef:
