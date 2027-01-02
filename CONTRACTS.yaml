@@ -219,6 +219,25 @@ contracts:
       empty or lost Valkey rebuilds itself from the next requests
       (fail-open). Consumer today: this module only (the dashboard reads
       sticky keys, not this hash).
+  - id: dgx.session-router.config-last.v1
+    kind: schema
+    value: session-router:config:last
+    anchor: "session-router:config:last"
+    role: publisher
+    files:
+      - dev/session_router.py
+      - k8s/manifest.yaml
+    status: active
+    note: >-
+      DGX-2741 (2026-01-02): last good sanitized body of
+      /api/model-routing/config (dgx.model-routing.config.v1) kept in
+      litellm-valkey db 0 by every LiteLLM/gateway process. Written (SET, no
+      TTL, fire-and-forget) only when the sanitized JSON changes; read once at
+      startup before the cache is loaded. A LiteLLM that boots with dgx-api
+      unreachable seeds its config from this key instead of DEFAULT_CONFIG
+      (C4 acceptance criterion); if Valkey also fails it fails open to
+      defaults. Publisher and consumer: this module only. Value is the
+      sanitized config JSON.
   - id: dgx.session-router.alibaba-account-pin.v1
     kind: schema
     value: alibaba_account_pin:v1:<api-key-hash>:<sid>
