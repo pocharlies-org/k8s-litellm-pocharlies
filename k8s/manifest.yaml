@@ -18449,7 +18449,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 type: Opaque
 ---
-# Solo esa: ni leerla, ni crear otras.
+# Solo escribir en esa; no crear otras. Kubernetes contesta al PATCH con el Secret entero: cuentas-login no usa esa respuesta.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
