@@ -221,7 +221,7 @@ va a su gemelo de Alibaba (`RESIDENT_TWINS`: `alibaba-ds41f1214`). `qwen38-flash
 desborda ni usa fallback alguno —ni a Alibaba (DGX-2311) ni local entre abliterados (DGX-2319)—: el error local sale
 visible para que el cliente reintente. La cola admitida por encima de `local_slots` la pone el panel (`queue_slots`,
 «Cola antes de Alibaba» en /model-routing, de 0 a 64); sin dato del panel vale `SESSION_ROUTER_QUEUE_SLOTS` (8, INFRA-2294).
-Con 16 plazas y 8 de cola se desvía al llegar a 24 en vuelo o si
+Con 20 plazas y 8 de cola se desvía al llegar a 28 en vuelo o si
 la cola lleva 20 s sin vaciarse y hay al menos 8 esperando. También afecta a conversaciones empezadas, y una
 sesión mudada solo vuelve si hay plaza libre (DGX-2418). El conteo de tokens (`/v1/messages/count_tokens`) no pasa por `async_pre_call_hook`: el hook
 implementa `async_token_count_model_hook`, que el fork llama antes de resolver el alias, para que vaya al mismo

@@ -472,8 +472,8 @@ data:
     # endpoints: la entrada falla en el acto. Sin ficha de familia en el hook:
     # piensa con el default del servidor (shortcut: ficha DeepSeek en FAMILY_SAMPLING/THINKING_KWARGS cuando llm-ds
     # sirva de forma estable). Sustituye al repunte de INFRA-1794 (`qwen38-flash-next-uncensored` -> este motor).
-    # Tope 8 por pod = 16 entre las dos copias de casa (INFRA-2046; la reserva solo sirve si casa cae); el motor admite
-    # 16 (`--max-num-seqs`, ConfigMap ds41f-tp3-serve, INFRA-2294) y la valvula del session_router desborda a 16.
+    # Tope 10 por pod = 20 entre las dos copias de casa (INFRA-2046; la reserva solo sirve si casa cae); el motor admite
+    # 20 (`--max-num-seqs`, ConfigMap ds41f-tp3-serve, flash20) y la valvula del session_router desborda a 20.
     - model_name: deepseek-v41-flash
       litellm_params: &ds41f_resident_params
         model: openai/deepseek-v4.1-flash
@@ -481,7 +481,7 @@ data:
         api_key: not-used
         timeout: 600
         stream_timeout: 600
-        max_parallel_requests: 8
+        max_parallel_requests: 10
         # INFRA-2294 (28-12, Dani): refusal:1, explícito (security: con él, un POST /refusal al motor no cambia este
         # tráfico).
         extra_body: { cache_salt: "refusal:1" }
@@ -12016,7 +12016,7 @@ data:
                         local_ids.add(row["request_id"])
         # Sin lectura fresca (sidecar mudo, par caído, recién arrancado): solo lo local,
         # que subestima => admite de más en local, la dirección fail-open. El semaphore
-        # 8 por pod sigue topando.
+        # 10 por pod sigue topando.
         if vistos is not None:
             vistos.update(local_ids)
         return local_n + remote_n
@@ -17406,7 +17406,7 @@ spec:
         # al arrancar; que kubelet refresque los ficheros montados no actualiza el
         # router en memoria. El contrato y el --fix viven en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-56b631d05de0
+        config.k8s.e-dani.com/revision: config-bbd2aeed1d2d
         active-requests-api/revision: "20260726-request-history-trace"
         # INFRA-1728 (11-12-2026): sello manual para forzar un rollout. El
         # prisma-query-engine puede quedarse muerto en el pod (reconnect fallido
@@ -18450,7 +18450,7 @@ spec:
         # arreglo del selector rueda tambien el gateway). Cada anotacion lleva el
         # HASH de su ConfigMap; contrato y --fix en
         # tests/test_configmap_revision_bump_contract.py.
-        config.k8s.e-dani.com/revision: config-56b631d05de0
+        config.k8s.e-dani.com/revision: config-bbd2aeed1d2d
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -18768,7 +18768,7 @@ spec:
         app: plan-gateway-ovh
         plan-gateway-proxy: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-56b631d05de0
+        config.k8s.e-dani.com/revision: config-bbd2aeed1d2d
         plan-gateway/revision: plan-gateway-a91df1465915
     spec:
       enableServiceLinks: false
@@ -19325,7 +19325,7 @@ spec:
         app: litellm-reserva
         litellm-celda: "true"
       annotations:
-        config.k8s.e-dani.com/revision: config-56b631d05de0
+        config.k8s.e-dani.com/revision: config-bbd2aeed1d2d
         active-requests-api/revision: 20260726-request-history-trace
         rollout.k8s.e-dani.com/stamp: "2026-12-11T12:05Z"
     spec:

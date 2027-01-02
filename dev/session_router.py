@@ -1770,7 +1770,7 @@ async def _inflight_resident(tracker, vistos=None):
                     local_ids.add(row["request_id"])
     # Sin lectura fresca (sidecar mudo, par caído, recién arrancado): solo lo local,
     # que subestima => admite de más en local, la dirección fail-open. El semaphore
-    # 8 por pod sigue topando.
+    # 10 por pod sigue topando.
     if vistos is not None:
         vistos.update(local_ids)
     return local_n + remote_n
