@@ -230,6 +230,11 @@ CONFIG_TIMEOUT_SECONDS = 0.1
 # backend paga un subprocess kubectl por lectura — un fetch síncrono con tope de
 # 100 ms timeoutearía en cada intento y el panel no propagaría nunca (C8).
 CONFIG_REFRESH_TIMEOUT_SECONDS = 2.0
+# DGX-2741: última config buena que este proceso vio de /api/model-routing/config,
+# guardada en litellm-valkey. Un LiteLLM que arranca con dgx-api caído siembra la
+# caché con esto en vez de los DEFAULT_CONFIG; fail-open si Valkey tampoco contesta.
+# CONTRACT: dgx.session-router.config-last.v1
+CONFIG_LAST_KEY = "session-router:config:last"
 # INFRA-2214: Valkey está en sauvage, a ~33 ms de ubuntu (GET p99 75 ms, máx 274 ms medidos el 27-12): con 100 ms
 # la lectura de pines caducaba con la Valkey sana. Y el bucle del proxy se para 0,5-0,9 s (CPU propia): el plazo
 # vence aunque la respuesta ya haya llegado, así que va por encima de esas paradas.
@@ -605,6 +610,10 @@ DEFAULT_CONFIG = {
 }
 
 _config_cache = {"config": dict(DEFAULT_CONFIG), "expires": 0.0}
+_config_loaded = False
+_config_last_written = [None]
+_config_seed_task = None
+_config_seed_failed = [False]
 _config_refresh_task = None
 _config_client = None
 _config_stream_task = None
@@ -1003,6 +1012,127 @@ def _sanitize(raw):
     return config
 
 
+def _remember_config(raw):
+    """Caché + persistencia de la última config buena (DGX-2741). Guarda en
+    Valkey solo cuando el JSON saneado cambia; la escritura es fire-and-forget."""
+    global _config_loaded
+    config = _sanitize(raw)
+    _config_cache["config"] = config
+    _config_cache["expires"] = time.monotonic() + CONFIG_TTL_SECONDS
+    _config_loaded = True
+    payload = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    if payload != _config_last_written[0]:
+        _config_last_written[0] = payload
+        _schedule(_persist_config(payload))
+
+
+async def _persist_config(payload):
+    try:
+        client = await _redis()
+        if client is None:
+            _config_last_written[0] = None
+            return
+        await asyncio.wait_for(client.set(CONFIG_LAST_KEY, payload),
+                                timeout=STICKY_WRITE_TIMEOUT_SECONDS)
+    except Exception as exc:
+        _config_last_written[0] = None
+        _warn_throttled("config-last", f"session_router: no se pudo guardar la última config ({exc!r})")
+
+
+async def _seed_config_from_redis():
+    """Siembra la caché con la última config guardada. Devuelve True si la aplicó."""
+    global _config_loaded
+    try:
+        client = await _redis()
+        if client is None:
+            return False
+        raw = await asyncio.wait_for(client.get(CONFIG_LAST_KEY), timeout=STICKY_WRITE_TIMEOUT_SECONDS)
+    except Exception as exc:
+        _warn_throttled("config-last", f"session_router: no se pudo leer la última config ({exc!r})")
+        return False
+    if not raw or _config_loaded:
+        return _config_loaded
+    try:
+        candidate = json.loads(raw)
+    except ValueError:
+        candidate = None
+    if not isinstance(candidate, dict):
+        return False
+    config = _sanitize(candidate)
+    _config_cache["config"] = config
+    _config_cache["expires"] = 0.0  # el GET/stream fresco sigue teniendo prioridad
+    _config_loaded = True
+    _config_last_written[0] = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    return True
+
+
+async def _config_guardada():
+    """Un solo intento de siembra al arrancar, acotado al timeout del refresco.
+    Si Valkey no contesta se sigue con los defaults (fail-open) sin repetir la espera."""
+    global _config_seed_task
+    if _config_loaded or _config_seed_failed[0]:
+        return
+    if _config_seed_task is None:
+        _config_seed_task = asyncio.create_task(_seed_config_from_redis())
+    elif _config_seed_task.done():
+        if not _config_loaded:
+            _config_seed_failed[0] = True
+        return
+    try:
+        await asyncio.wait_for(asyncio.shield(_config_seed_task), timeout=CONFIG_REFRESH_TIMEOUT_SECONDS)
+    except Exception:
+        pass
+    if not _config_loaded:
+        _config_seed_failed[0] = True
+
+
+def _config_seed_sync():
+    """Siembra la última config guardada en un hilo al importar el módulo
+    (DGX-2741). El import ocurre antes de aceptar tráfico, así que la primera
+    petición ya ve la config guardada aunque dgx-api esté caído, sin I/O en el
+    camino de la petición. Fail-open: si Valkey no contesta, defaults."""
+    global _config_loaded
+    if _config_loaded:
+        return
+    try:
+        import redis as redis_sync
+        client = redis_sync.Redis.from_url(
+            _redis_url(),
+            socket_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
+            socket_connect_timeout=STICKY_WRITE_TIMEOUT_SECONDS,
+            decode_responses=True,
+        )
+        try:
+            raw = client.get(CONFIG_LAST_KEY)
+        finally:
+            client.close()
+    except Exception as exc:
+        _warn_throttled("config-last", f"session_router: no se pudo leer la última config ({exc!r})")
+        return
+    if not raw or _config_loaded:
+        return
+    try:
+        candidate = json.loads(raw)
+    except ValueError:
+        candidate = None
+    if not isinstance(candidate, dict):
+        return
+    config = _sanitize(candidate)
+    if _config_loaded:
+        return
+    _config_cache["config"] = config
+    _config_cache["expires"] = 0.0
+    _config_loaded = True
+    _config_last_written[0] = json.dumps(config, sort_keys=True, separators=(",", ":"))
+
+
+async def _config_ready():
+    """Alias async de `_config` para el hook y las esperas. La siembra de
+    arranque (DGX-2741) la hace `_config_seed_sync` en un hilo al importar y
+    `warm_config()` en el lifespan; aquí no hay I/O."""
+    return await _config()
+
+
 async def _config():
     """Stale-while-revalidate: el camino de la petición NO hace NINGUNA I/O de
     config — devuelve la caché al instante (defaults seguros en frío) y, si está
@@ -1040,13 +1170,15 @@ async def _refresh_config():
         response.raise_for_status()
         candidate = response.json()
         if isinstance(candidate, dict):
-            _config_cache["config"] = _sanitize(candidate)
+            _remember_config(candidate)
         # candidato no-dict: se conserva el último bueno (segunda red de _sanitize)
     except Exception as exc:
         log.warning(
             "session_router: config de routing no alcanzable (%s); sigo con el último conocido",
             exc,
         )
+        if not _config_loaded:
+            await _config_guardada()
     _config_cache["expires"] = time.monotonic() + CONFIG_TTL_SECONDS
 
 
@@ -1078,7 +1210,7 @@ async def _config_stream():
                 async for data in _sse_configs(response.aiter_lines()):
                     candidate = json.loads(data)
                     if isinstance(candidate, dict):
-                        _config_cache["config"] = _sanitize(candidate)
+                        _remember_config(candidate)
                         _config_stream_live[0] = True
                         espera = 1.0
         except asyncio.CancelledError:
@@ -1453,7 +1585,7 @@ async def _poll_sessions_forever():
         try:
             client = await _redis()
             if client is not None:
-                config = await _config()
+                config = await _config_ready()
                 raw = await asyncio.wait_for(
                     client.hgetall(SESSIONS_HASH_KEY),
                     timeout=KV_POLL_TIMEOUT_SECONDS,
@@ -2199,7 +2331,7 @@ async def _account_weights():
     ultimos validos (rework DGX-639, ver `_pesos_ultimos`)."""
     global _pesos_ultimos
     try:
-        weights = (await _config()).get("alibaba_account_weights")
+        weights = (await _config_ready()).get("alibaba_account_weights")
     except Exception:
         return _pesos_ultimos
     if isinstance(weights, dict):
@@ -2229,7 +2361,9 @@ async def draw_account(accounts):
 async def warm_config():
     """Refresca la config del panel ANTES de aceptar trafico (lifespan del
     gateway, DGX-621): un sorteo en frio sin pesos sale 50/50 y gastaria cupo a
-    ciegas. Nunca lanza: _refresh_config es fail-open por contrato."""
+    ciegas. Nunca lanza: _refresh_config es fail-open por contrato. DGX-2741:
+    si el panel no contesta, siembra primero la última config guardada."""
+    await _config_guardada()
     await _refresh_config()
 
 
@@ -2764,7 +2898,7 @@ async def claude_account_filter(model, healthy_deployments, request_kwargs):
         return healthy_deployments
     request_kwargs = request_kwargs or {}
     alias = _key_alias(request_kwargs)
-    policies = (await _config()).get("claude_accounts") or {}
+    policies = (await _config_ready()).get("claude_accounts") or {}
     if alias not in policies and time.monotonic() - _claude_refresh_at[0] >= 1.0:
         # Config fria (pod recien arrancado) o key nueva en el panel: un refresco
         # en el momento antes de negar, como mucho uno por segundo (una key sin
@@ -2922,7 +3056,7 @@ async def codex_account_filter(model, deployments, request_kwargs):
         account = codex_account((dep.get("model_info") or {}).get("id"))
         if account in profiles:
             by_account[account] = dep
-    config = await _config()
+    config = await _config_ready()
     kwargs = request_kwargs or {}
     alias = _key_alias(kwargs) or "default"
     policy = config.get("codex_accounts_by_key", {}).get(alias, config.get("codex_accounts", []))
@@ -3350,7 +3484,7 @@ async def alibaba_switches():
     ve este módulo: caché SWR de la config del panel, sin I/O en el camino de la
     petición. Fail-open: cualquier fallo = todos encendidos (= antes del 25-09)."""
     try:
-        config = await _config()
+        config = await _config_ready()
         sw = config.get("alibaba") if isinstance(config.get("alibaba"), dict) else {}
         return {k: sw.get(k) is not False for k in DEFAULT_ALIBABA}
     except Exception as exc:
@@ -3363,7 +3497,7 @@ async def apply_company_policy(data, requested_model):
     try:
         if _claude_class(data) != COMPANY_CLASS:
             return False, None
-        config = await _config()
+        config = await _config_ready()
         # SC-2504 (Dani, 16-10): el interruptor es para el trabajo de la compañía (historias, épicas, Requests); el
         # supervisor —el CTO de Hermes— y el rol IT (SC-6212) conservan siempre su respaldo de Alibaba.
         if _hermes_profile(data) in ALIBABA_SIEMPRE or _company_rol(data) in COMPANY_ROL_SIEMPRE:
@@ -3434,7 +3568,7 @@ async def _local_flash_destino(data, sid):
     """Cambia el gemelo de Alibaba al que acaba de desbordar un `local-flash` por el proveedor y modelo del panel.
     La conversación se queda en su primer destino 60 min aunque el panel cambie; luego vuelve a decidir el panel."""
     clave = FLASH_PIN_PREFIX + hashlib.sha1(f"{_key_alias(data)}\x1f{sid}".encode("utf-8", "replace")).hexdigest()[:24]
-    config = await _config()
+    config = await _config_ready()
     destino = await _flash_pin(clave) if sid else None
     nuevo = not destino
     if nuevo:
@@ -3608,7 +3742,7 @@ async def _apply(data, requested_model, tracker, resident_ready, info):
         info["decision"] = "uncensored"
         return False
 
-    config = await _config()
+    config = await _config_ready()
     sid = _session_id(data) or _prefix_affinity_key(data)
     info["sid"] = sid
     # La clase se lee aquí (no dentro de la válvula) para que la línea de
@@ -4031,3 +4165,10 @@ def apply_priority(data):
         body.setdefault("priority", prio)
     except Exception:
         return
+
+
+# DGX-2741: siembra inicial desde litellm-valkey en los procesos con Valkey
+# configurado (litellm, reserva, plan-gateway y canario). En tests sin la
+# variable no se lanza el hilo.
+if os.environ.get("SESSION_ROUTER_REDIS_URL"):
+    threading.Thread(target=_config_seed_sync, name="session-router-config-seed", daemon=True).start()
