@@ -348,3 +348,71 @@ spec:
   - name: http
     port: 4000
     targetPort: 4000
+---
+# DGX-2741 · C2/C4: el canario NO puede hablar con el panel. Solo salen las dependencias
+# reales: DNS, litellm-valkey, postgres, modelos (llm/hindsight/chat y salida pública/tailnet).
+# control-nexus se abre aparte, solo al pod de dgx-api (bloque 4b).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-canary-egress
+  namespace: litellm-canary
+  labels:
+    app: litellm-canary
+spec:
+  podSelector:
+    matchLabels:
+      app: litellm-canary
+  policyTypes:
+  - Egress
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+  - ports:
+    - port: 6379
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: litellm
+  - ports:
+    - port: 5432
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: databases
+  - ports:
+    - port: 8000
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: llm
+  - ports:
+    - port: 8000
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: hindsight
+  - ports:
+    - port: 8080
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: chat
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.42.0.0/16
+        - 10.43.0.0/16
