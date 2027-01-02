@@ -18437,6 +18437,44 @@ data:
         elif scope["type"] == "http":
             await _handle(scope, receive, send)
 ---
+# DGX-2757: las cuentas de Claude que se añaden o renuevan desde la web, una clave `<id>.json` por cuenta
+# (dgx.litellm.claude-cuentas-secret.v1). Aquí va SIN `data` a propósito: el contenido lo escribe paseo/cuentas-login y
+# ArgoCD no toca los campos que git no declara. Sin poda: borrarlo dejaría a LiteLLM sin esas cuentas.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: claude-cuentas
+  namespace: litellm
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+type: Opaque
+---
+# Solo esa: ni leerla, ni crear otras.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: claude-cuentas-escribir
+  namespace: litellm
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["claude-cuentas"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: claude-cuentas-escribir
+  namespace: litellm
+subjects:
+  - kind: ServiceAccount
+    name: cuentas-login
+    namespace: paseo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: claude-cuentas-escribir
+---
 # DGX-1099: un setup-token de Claude (1 año, scope user:inference) por cuenta: items
 # `claude-cuenta-<id>` del vault k8s-pocharlies (campo `token`), por id, forma Connect.
 # Son credenciales de maquina con un solo consumidor en el cluster; security los movio
