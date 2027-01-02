@@ -4118,7 +4118,7 @@ data:
 
     COMPUTE_MODE_URL = os.environ.get(
         "COMPUTE_MODE_URL",
-        "http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode",
+        "http://dgx-api.control-nexus.svc.cluster.local:9002/api/compute/mode",
     ).strip()
     COMPUTE_MODE_CACHE_SECONDS = float(
         os.environ.get("COMPUTE_MODE_CACHE_SECONDS", "5")
@@ -17524,7 +17524,7 @@ spec:
                 fieldRef: { fieldPath: metadata.name }
             - { name: LITELLM_ACTIVE_STALE_AFTER_SEC, value: "900" }
             - { name: LITELLM_DRAIN_TIMEOUT_SEC, value: "660" }
-            - { name: COMPUTE_MODE_URL, value: "http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode" }
+            - { name: COMPUTE_MODE_URL, value: "http://dgx-api.control-nexus.svc.cluster.local:9002/api/compute/mode" }
             - { name: COMPUTE_MODE_CACHE_SECONDS, value: "5" }
             - { name: COMPUTE_MODE_TIMEOUT_SECONDS, value: "10" }
             - { name: COMPUTE_MODE_RETRY_AFTER_SECONDS, value: "5" }
@@ -19429,7 +19429,7 @@ spec:
         - name: LITELLM_DRAIN_TIMEOUT_SEC
           value: '660'
         - name: COMPUTE_MODE_URL
-          value: http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
           value: '5'
         - name: COMPUTE_MODE_TIMEOUT_SECONDS
