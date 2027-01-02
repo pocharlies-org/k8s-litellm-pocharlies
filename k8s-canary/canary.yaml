@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 7826624b9ac08313
+        gate.k8s.e-dani.com/render: ec0b3fe96cd3e063
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -399,6 +399,16 @@ spec:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: chat
+  - ports:
+    - port: 9002
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: control-nexus
+      podSelector:
+        matchLabels:
+          app: dgx-api
   - to:
     - ipBlock:
         cidr: 0.0.0.0/0
