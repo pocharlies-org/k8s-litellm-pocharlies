@@ -111,9 +111,10 @@ def test_litellm_pod_rolls_and_points_at_typed_compute_mode_get():
     anotaciones = doc["spec"]["template"]["metadata"]["annotations"]
     assert anotaciones.get("config.k8s.e-dani.com/revision")
     assert (
-        "http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002"
+        "http://dgx-api.control-nexus.svc.cluster.local:9002"
         "/api/compute/mode"
     ) in text
+    assert "dgx-gpu-mode" not in text
     assert (
         '{ name: COMPUTE_MODE_RETRY_AFTER_SECONDS, value: "5" }'
         in text
