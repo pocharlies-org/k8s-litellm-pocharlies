@@ -18500,7 +18500,7 @@ spec:
             - { name: PLAN_UPSTREAM_BASE, value: "https://token-plan.ap-southeast-1.maas.aliyuncs.com" }
             # Pesos por cuenta del panel (session_router._config, SWR): los mismos
             # que reparten el chat.
-            - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
+            - { name: MODEL_ROUTING_CONFIG_URL, value: "http://dgx-api.control-nexus.svc.cluster.local:9002/api/model-routing/config" }
             # Las dos keys del plan, de los MISMOS Secrets que el proxy
             # (litellm-alibaba y litellm-alibaba-2). `optional`:
             # sin una, el gateway sirve con la otra; sin ninguna responde 503 visible.
