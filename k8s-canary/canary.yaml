@@ -18,7 +18,7 @@ spec:
       labels:
         app: litellm-canary
       annotations:
-        gate.k8s.e-dani.com/render: 125b8a0748f31762
+        gate.k8s.e-dani.com/render: 34f7d9f1ff74ae25
     spec:
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
@@ -107,7 +107,7 @@ spec:
         - name: LITELLM_DRAIN_TIMEOUT_SEC
           value: '20'
         - name: COMPUTE_MODE_URL
-          value: http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
           value: '5'
         - name: COMPUTE_MODE_TIMEOUT_SECONDS
@@ -117,7 +117,7 @@ spec:
         - name: SESSION_ROUTER_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         - name: MODEL_ROUTING_CONFIG_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/model-routing/config
         - name: SESSION_ROUTER_REDIS_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -162,7 +162,7 @@ spec:
         - name: LITELLM_GROK_ALLOWED_KEYS
           value: grok-account,grok-probe
         - name: LITELLM_CHATGPT_ALLOWED_KEYS
-          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,opensky-mac
+          value: hermes,studio-chatgpt,claude-mac,hindsight,claude-atlantic,claude-atlantic-compania,sugiere-prod,claude-cloudblue,nova,jarvis,voz-duplex,codex-mac,orca-atlantic,pm,Supervisor,it,cto,comercial,messages,soporte-skirmshop,Sauvage,secretaria,gate-imagen,opensky-mac,familias-probe
         - name: LITELLM_ANTHROPIC_ALLOWED_KEYS
           value: voz-duplex,nova
         - name: LITELLM_CLAUDE_MYTHOS_ACCOUNTS
