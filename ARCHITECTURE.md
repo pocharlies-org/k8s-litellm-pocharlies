@@ -95,8 +95,10 @@ cliente que también lo renueve. Tras sincronizar los ExternalSecrets y el keepe
 Contrato `dgx.litellm.chatgpt-oauth.v1` (alias `gpt-*`, también los de imagen `gpt-image-*` de DGX-1077, que desde INFRA-2064 rotan de cuenta como los de texto y sin cuenta con hueco contestan 429 «Sin cuota de ChatGPT»; gate `claude-atlantic,claude-atlantic-compania,hermes,studio-chatgpt,claude-mac,hindsight`; solo selección manual).
 
 **Claude por suscripción** (DGX-1099): cada cuenta es una entrada `claude-acct-<id>` de `k8s/manifest.yaml`
-y recibe su credencial del ExternalSecret `litellm-claude-cuentas` (SC-2745). Es la única lista de cuentas que lee el
-router: el alta pasa por aquí, y la cuenta no se usa hasta activarla en el panel. Las virtual keys
+y recibe su credencial del ExternalSecret `litellm-claude-cuentas` (SC-2745). Las cuentas nuevas
+y los tokens de un año renovados desde la web entran por el Secret opcional `claude-cuentas` (una clave `<id>.json` por
+cuenta, contrato `dgx.litellm.claude-cuentas-secret.v1`), montado como directorio en producción, reserva y canario:
+`session_router` los aplica sin reiniciar. En un id del manifiesto, el Secret solo cambia la credencial. Las virtual keys
 de máquina (`claude-atlantic` en el x86, `claude-mac` en el MacBook de casa, `claude-cloudblue` en el de CloudBlue) piden el
 nombre de Anthropic. El panel publica una lista por key en `claude_accounts` de `/api/model-routing/config`
 (Orca y sus bots heredan Atlantic mediante alias); las identidades de servicio de correo y Nova conservan su cuenta
@@ -110,7 +112,7 @@ clase sigue sirviendo para prioridad, métricas y respaldo en Alibaba.
 `claude:park:<id>:<modelo>` con el plazo de `Retry-After` en segundos (60 por defecto); no inhabilita otros modelos.
 Contratos `dgx.litellm.claude-quota.v1` y `dgx.session-router.claude-account-pin.v1`. Un modelo Mythos solo va a las
 cuentas de su lista que tengan Mythos: env `LITELLM_CLAUDE_MYTHOS_ACCOUNTS` (DGX-1713, contrato
-`dgx.litellm.claude-mythos-accounts.v1`); sin ninguna, no tiene cuenta. Sin arista en `router_settings.fallbacks` y sin
+`dgx.litellm.claude-mythos-accounts.v1`) o `mythos: true` en el Secret `claude-cuentas`; sin ninguna, no tiene cuenta. Sin arista en `router_settings.fallbacks` y sin
 mensajes en Langfuse (`turn_off_message_logging`). Desde INFRA-2360 (Dani, 31-12-2026), si ninguna cuenta tiene hueco el
 hook `litellm_strip_params` estampa por petición `fallbacks: ["local-flash"]` (alias local al residente
 `deepseek-v41-flash`, sin proveedor de pago en la cadena; contrato `dgx.litellm.claude-local-fallback.v1`) y el turno lo

@@ -913,25 +913,19 @@ contracts:
     files:
       - dev/session_router.py
       - k8s/manifest.yaml
-    status: removed
-    approved_by: dani 30-12-2026
-    exception:
-      reason: su unico publicador era el alta del panel, retirada entera por orden de Dani (DGX-2714)
-      consumers_checked: >-
-        grep del Secret claude-cuentas en los repos de ~/k8s y en el cluster: solo lo montaban litellm,
-        litellm-reserva y litellm-canary; Secret sin claves el 30-12
-      approved_by: dani 30-12-2026
+      - tests/test_claude_accounts_reload.py
+    status: active
     note: >-
-      RETIRADO 30-12-2026 (DGX-2714). LiteLLM ya no lo monta ni lo lee; el alta de cuentas es el manifiesto.
-      2026-12-28. Publisher: el backend del panel (dgx-infra), al dar de alta cuentas por API.
-      litellm, litellm-reserva y litellm-canary lo montan opcional en /var/run/claude-cuentas
-      (directorio, sin subPath). session_router.sync_claude_accounts lo mira en cada peticion
-      claude-* y, si cambio, aplica con llm_router.apply(ChangeSet) altas, rotaciones y bajas en
-      ese proceso. Cada cuenta entra como `claude-*` con model_info.id claude-acct-<id> (<id> =
-      [a-z0-9][a-z0-9-]{0,31}), sin cabeceras de cliente propias. Un id del manifiesto no se pisa
-      ni se borra. Un fichero sin JSON valido o sin token sk-ant-oat se ignora (una cuenta ya
-      cargada sigue como estaba). `mythos: true` cuenta como estar en
-      LITELLM_CLAUDE_MYTHOS_ACCOUNTS. Que keys la usan sigue saliendo de `claude_accounts`.
+      2027-01-02 (DGX-2757): vuelve la recarga en caliente de 2026-12-28, retirada en DGX-2714: el alta se hace
+      desde la web sin IA. Publisher: el servicio paseo/cuentas-login (x86-host-runtime-pocharlies), al añadir una
+      cuenta o renovar su token de un año. litellm, litellm-reserva y litellm-canary lo montan opcional en
+      /var/run/claude-cuentas (directorio, sin subPath); el del canario es un Secret propio de su namespace.
+      session_router.sync_claude_accounts lo mira en cada peticion claude-* y, si cambio, aplica con
+      llm_router.apply(ChangeSet) altas, rotaciones y bajas en ese proceso. Cada cuenta nueva entra como `claude-*`
+      con model_info.id claude-acct-<id> (<id> = [a-z0-9][a-z0-9-]{0,31}), sin cabeceras de cliente propias. En un id
+      del manifiesto solo cambia la credencial; al quitar la clave vuelve la del manifiesto. Un fichero sin JSON
+      valido o sin token sk-ant-oat se ignora (una cuenta ya cargada sigue como estaba). `mythos: true` cuenta como
+      estar en LITELLM_CLAUDE_MYTHOS_ACCOUNTS. Que keys la usan sigue saliendo de `claude_accounts`.
       Pinned by tests/test_claude_accounts_reload.py.
   - id: dgx.litellm.claude-mythos-accounts.v1
     # kind 'allowlist': es una lista de ids de cuenta (el mismo tipo que las
@@ -961,13 +955,14 @@ contracts:
       y un pin en una cuenta sin Mythos se re-elige (ver dgx.session-router.claude-account-pin.v1).
       Se lee UNA vez al cargar el modulo: cambiarla es un rollout del Deployment. FALLA
       CERRADO: sin definir, vacia o sin ids validos ([a-z0-9-]; lo que no lo es se
-      descarta con aviso de cuantos) ningun Mythos tiene cuenta (lista vacia, como una
+      descarta con aviso de cuantos) y sin cuentas `mythos: true` del Secret, ningun Mythos tiene cuenta (lista vacia, como una
       key sin politica) y un log.warning lo dice; tambien la lista vacia por interseccion
       (ninguna cuenta sana de la key esta en la env). Los demas modelos no la miran. La
       ventana de Fable (salto_fable) sigue siendo solo de Fable: Mythos no trae las
       cabeceras 7d_oi. No cuenta en CLAUDE_ACCOUNT_STATS (dgx.litellm.claude-account-stats.v1
       sigue con sus cinco contadores). Si una suscripcion gana o pierde Mythos, se cambia
-      la env y esta nota. Pinned by tests/test_claude_account_filter.py.
+      la env y esta nota. 2026-12-28: a la env se suman las cuentas de dgx.litellm.claude-cuentas-secret.v1
+      con `mythos: true`. Pinned by tests/test_claude_account_filter.py.
   - id: dgx.litellm.service-alias.chatgpt.v1
     kind: http-route
     value: litellm-chatgpt
