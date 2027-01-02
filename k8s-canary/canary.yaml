@@ -115,7 +115,7 @@ spec:
         - name: LITELLM_DRAIN_TIMEOUT_SEC
           value: '20'
         - name: COMPUTE_MODE_URL
-          value: http://dgx-gpu-mode.control-nexus.svc.cluster.local:9002/api/compute/mode
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/compute/mode
         - name: COMPUTE_MODE_CACHE_SECONDS
           value: '5'
         - name: COMPUTE_MODE_TIMEOUT_SECONDS
