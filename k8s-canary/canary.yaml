@@ -351,7 +351,7 @@ spec:
 ---
 # DGX-2741 · C2/C4: el canario NO puede hablar con el panel. Solo salen las dependencias
 # reales: DNS, litellm-valkey, postgres, modelos (llm/hindsight/chat y salida pública/tailnet).
-# control-nexus se abre aparte, solo al pod de dgx-api (bloque 4b).
+# control-nexus solo abre al pod de dgx-api (bloque 4b): el panel sigue fuera.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -410,6 +410,17 @@ spec:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: chat
+  # DGX-2741 · C2: del panel solo se abre dgx-api, nunca dgx-dashboard-backend.
+  - ports:
+    - port: 9002
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: control-nexus
+      podSelector:
+        matchLabels:
+          app: dgx-api
   - to:
     - ipBlock:
         cidr: 0.0.0.0/0
