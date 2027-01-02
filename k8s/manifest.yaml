@@ -19439,7 +19439,7 @@ spec:
         - name: SESSION_ROUTER_REDIS_URL
           value: redis://litellm-valkey.litellm.svc.cluster.local:6379/0
         - name: MODEL_ROUTING_CONFIG_URL
-          value: http://dgx-dashboard-backend.control-nexus.svc.cluster.local:9002/api/model-routing/config
+          value: http://dgx-api.control-nexus.svc.cluster.local:9002/api/model-routing/config
         - name: SESSION_ROUTER_REDIS_PASSWORD
           valueFrom:
             secretKeyRef:
